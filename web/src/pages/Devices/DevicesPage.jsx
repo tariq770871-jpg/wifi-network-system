@@ -424,7 +424,8 @@ export default function DevicesPage() {
     queryKey: ['devices', 'pending-approval-count'],
     queryFn: devicesApi.pendingApprovalCount,
     enabled: canReview,
-    refetchInterval: canReview ? 10000 : false,
+    // RATE LIMIT: 30s بدل 10s — يقلل استهلاك حد الطلبات دون تأخير ملحوظ للموافقات
+    refetchInterval: canReview ? 30000 : false,
     staleTime: 5000,
   })
   const pendingApprovalCount = pendingCountData?.data?.count ?? 0
@@ -631,8 +632,8 @@ export default function DevicesPage() {
   const { data: discData } = useQuery({
     queryKey: ['discovery-status'],
     queryFn: devicesApi.discoveryStatus,
-    // FEATURE: الجلب التلقائي كل 5 ثوانٍ — نحدّث شريط الحالة بنفس الوتيرة ليظهر العمل فعلياً
-    refetchInterval: 5000,
+    // RATE LIMIT: 20s بدل 5s — كان 5s يستهلك 180 طلباً/15د من حد 200
+    refetchInterval: 20000,
   })
   const disc = discData?.data
 

@@ -6,6 +6,7 @@ import { devicesApi } from '../../services/devices.service'
 import { mapTilesApi } from '../../services/mapTiles.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
+import useFocusTrap from '../../hooks/useFocusTrap'
 import { useMapStartupView } from '../../hooks/useMapStartupView'
 import { MapContainer, Marker, Popup, useMapEvents, useMap } from 'react-leaflet'
 import { Check, X, MapPin, Clock, Loader2, Inbox, Map, Plus, Router, Wifi, Download, Crosshair, Pencil, Trash2 } from 'lucide-react'
@@ -188,6 +189,8 @@ export default function MapPointsPage() {
   const [editorLat, setEditorLat] = useState('')
   const [editorLng, setEditorLng] = useState('')
   const [confirmDialog, setConfirmDialog] = useState(null)
+  const newPointDialogRef = useFocusTrap(!!newPoint, { onClose: () => setNewPoint(null) })
+  const coordDialogRef = useFocusTrap(!!coordEditor, { onClose: () => setCoordEditor(null) })
 
   // القدوم من تفاصيل الجهاز ("عرض على خريطة النظام") → تحليق للجهاز وفتح popup
   useEffect(() => {
@@ -421,6 +424,7 @@ export default function MapPointsPage() {
 
   const layerChip = (active, onClick, icon, label) => (
     <button
+      type="button"
       onClick={onClick}
       aria-pressed={active}
       className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium transition-all duration-200 border ${
@@ -444,19 +448,10 @@ export default function MapPointsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canReview && (
-            <button
-              onClick={() => cacheAllMutation.mutate()}
-              disabled={cacheAllMutation.isPending}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
-              title="حفظ بلاطات حول كل المواقع المعتمدة للعمل دون إنترنت"
-            >
-              {cacheAllMutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-              كاش الخريطة
-            </button>
-          )}
           <button
+            type="button"
             onClick={() => { setAddMode((m) => !m); setNewPoint(null) }}
+            aria-label={addMode ? 'إلغاء وضع إضافة نقطة أو جهاز' : 'إضافة نقطة أو جهاز'}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 shadow-sm ${
               addMode
                 ? 'bg-amber-500 text-white hover:bg-amber-600 shadow-amber-500/25'
@@ -466,6 +461,18 @@ export default function MapPointsPage() {
             {addMode ? <X size={15} /> : <Plus size={15} />}
             {addMode ? 'إلغاء وضع الإضافة' : 'إضافة نقطة / جهاز / اقتراح'}
           </button>
+          {canReview && (
+            <button
+              type="button"
+              onClick={() => cacheAllMutation.mutate()}
+              disabled={cacheAllMutation.isPending}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+              title="حفظ بلاطات حول كل المواقع المعتمدة للعمل دون إنترنت"
+            >
+              {cacheAllMutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+              كاش الخريطة
+            </button>
+          )}
         </div>
       </div>
 
@@ -772,10 +779,10 @@ export default function MapPointsPage() {
       {/* Add Point / Device Modal */}
       {newPoint && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setNewPoint(null)}>
-          <div className="card p-6 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
+          <div ref={newPointDialogRef} tabIndex="-1" role="dialog" aria-modal="true" aria-label="إضافة نقطة أو جهاز" className="card p-6 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-gray-900 dark:text-white">إضافة نقطة / جهاز / اقتراح إحداثية</h3>
-              <button onClick={() => setNewPoint(null)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="إغلاق">
+              <button type="button" onClick={() => setNewPoint(null)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="إغلاق">
                 <X size={18} />
               </button>
             </div>
@@ -914,6 +921,7 @@ export default function MapPointsPage() {
 
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={submitNewPoint}
                 disabled={saving || (saveKind === 'suggestion' ? !suggestDeviceId : !name.trim())}
                 className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-emerald-600 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
@@ -922,6 +930,7 @@ export default function MapPointsPage() {
                 {saveKind === 'device' ? 'حفظ الجهاز' : saveKind === 'suggestion' ? 'إرسال الاقتراح' : 'حفظ النقطة'}
               </button>
               <button
+                type="button"
                 onClick={() => setNewPoint(null)}
                 className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
               >
@@ -935,12 +944,12 @@ export default function MapPointsPage() {
       {/* Coordinate Editor — تعديل أو حذف إحداثية جهاز/نقطة */}
       {coordEditor && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setCoordEditor(null)}>
-          <div className="card p-6 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
+          <div ref={coordDialogRef} tabIndex="-1" role="dialog" aria-modal="true" aria-label="تعديل إحداثية" className="card p-6 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-gray-900 dark:text-white">
                 {coordEditor.kind === 'device' ? 'تعديل إحداثية الجهاز' : 'تعديل إحداثية النقطة'}
               </h3>
-              <button onClick={() => setCoordEditor(null)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
+              <button type="button" onClick={() => setCoordEditor(null)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="إغلاق">
                 <X size={18} />
               </button>
             </div>
@@ -970,6 +979,7 @@ export default function MapPointsPage() {
             )}
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={submitCoordEdit}
                 disabled={saveCoordsMutation.isPending}
                 className="flex-1 flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
@@ -978,6 +988,14 @@ export default function MapPointsPage() {
                 حفظ الإحداثية
               </button>
               <button
+                type="button"
+                onClick={() => setCoordEditor(null)}
+                className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
                 onClick={() => setConfirmDialog({
                   title: 'حذف الإحداثية نهائياً؟',
                   message: `سيُحذف الموقع الحالي لـ «${coordEditor.label}».`,
@@ -995,12 +1013,6 @@ export default function MapPointsPage() {
                 className="flex items-center gap-2 bg-red-500 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-red-600 disabled:opacity-50"
               >
                 <Trash2 size={15} /> حذف
-              </button>
-              <button
-                onClick={() => setCoordEditor(null)}
-                className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"
-              >
-                إلغاء
               </button>
             </div>
           </div>

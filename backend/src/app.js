@@ -56,6 +56,14 @@ app.use(helmet({
     crossOriginEmbedderPolicy: false,
 }));
 
+// SECURITY: بلاطات الخريطة تُضمَّن كصور من أصل مختلف (واجهة 5174 أو Vercel ← Render).
+// نسمح لها وحدها بترويسة CORP = cross-origin، وتبقى بقية المسارات same-origin.
+const allowCrossOriginTiles = (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+};
+app.use(['/map-tiles', '/api/map-tiles'], allowCrossOriginTiles);
+
 // PERFORMANCE: ضغط الاستجابات (gzip/deflate)
 app.use(compression());
 
