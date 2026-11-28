@@ -28,9 +28,11 @@
     "node-routeros": "^1.6.8",
     "pg": "^8.11.3",
     "socket.io": "^4.7.4",
+    "ssh2": "^1.17.0",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.2",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "embedded-postgres": "^18.4.0-beta.17",
@@ -44,5 +46,8 @@
   },
   "overrides": {
     "qs": "^6.15.4"
+  },
+  "allowScripts": {
+    "@embedded-postgres/linux-x64@18.4.0-beta.17": true
   }
 }

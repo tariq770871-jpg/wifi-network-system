@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, useNavigate } from 'react-router-dom'
+import { ShieldAlert } from 'lucide-react'
 import { Toaster } from 'react-hot-toast'
 import ErrorBoundary from './components/ErrorBoundary'
 import LangProvider from './components/LangProvider'
@@ -17,6 +18,10 @@ const DevicesPage = lazy(() => import('./pages/Devices/DevicesPage'))
 const ReportsPage = lazy(() => import('./pages/Reports/ReportsPage'))
 const SettingsPage = lazy(() => import('./pages/Settings/SettingsPage'))
 const UsersPage = lazy(() => import('./pages/Users/UsersPage'))
+// FEATURE: الشبكات/المواقع — صفحة إدارة الشبكات (مبدّل التنقل بين الشبكات في الهيدر)
+const SitesPage = lazy(() => import('./pages/Sites/SitesPage'))
+// FEATURE: مسارات الشبكة — عتبة السقوط والتأكيد والتنبيهات الفورية
+const NetworkRoutesPage = lazy(() => import('./pages/NetworkRoutes/NetworkRoutesPage'))
 
 // UX: حالة تحميل موحدة للـ lazy chunks
 function PageLoader() {
@@ -31,9 +36,30 @@ function PageLoader() {
 
 function RoleRoute({ roles, children }) {
   const { user, isAuthenticated } = useAuthStore()
+  const navigate = useNavigate()
   if (!isAuthenticated || !user) return null
   if (!roles.includes(user.role)) {
-    return <Navigate to="/" replace />
+    // FEATURE: رفض الصلاحية رسالة واضحة — لا إعادة توجيه صامتة تُربك المستخدم
+    return (
+      <div className="flex items-center justify-center p-4" role="alert">
+        <div className="card max-w-lg w-full p-6 sm:p-8 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-300 flex items-center justify-center mx-auto mb-4">
+            <ShieldAlert size={28} />
+          </div>
+          <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white">لا تملك صلاحية فتح هذه الصفحة</h2>
+          <p className="text-sm text-gray-600 dark:text-gray-300 mt-2 leading-relaxed">
+            حسابك الحالي لا يملك الصلاحية اللازمة لهذا القسم. لم يتم فقدان أي بيانات، ويمكنك العودة إلى الصفحة الرئيسية.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="mt-5 min-h-[44px] px-5 rounded-xl bg-primary text-white text-sm font-bold hover:bg-primary-dark transition-colors"
+          >
+            العودة إلى الرئيسية
+          </button>
+        </div>
+      </div>
+    )
   }
   return children
 }
@@ -80,6 +106,9 @@ function App() {
                   path="/users"
                   element={<RoleRoute roles={['admin']}><UsersPage /></RoleRoute>}
                 />
+                {/* FEATURE: الشبكات/المواقع — القراءة للجميع، الإضافة/التعديل/الحذف للمدير (مفروضة في الخلفية) */}
+                <Route path="/sites" element={<SitesPage />} />
+                <Route path="/routes" element={<NetworkRoutesPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>

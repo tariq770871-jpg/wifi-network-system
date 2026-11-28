@@ -53,10 +53,10 @@ describe('Security Hardening', () => {
 
         test('newly registered user cannot access admin-only endpoints', async () => {
             const { token } = await createAuthenticatedUser({ role: 'technician' });
+            // الفني مسموح له بإضافة جهاز (يخضع للموافقة)، لكن الحذف والإدارة بقاء admin فقط
             const res = await request(app)
-                .post('/api/devices')
-                .set('Authorization', `Bearer ${token}`)
-                .send({ name: 'Hacked-Router' });
+                .delete('/api/devices/1')
+                .set('Authorization', `Bearer ${token}`);
             expect(res.status).toBe(403);
         });
     });

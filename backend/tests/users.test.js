@@ -387,4 +387,116 @@ describe('Users API', () => {
             expect(dup.body.error).toContain('مستخدم مسبقاً');
         });
     });
+
+    describe('تفضيل طبقة الخريطة — يُحفظ لكل مستخدم', () => {
+        test('الافتراضي street، وبعد الحفظ يُقرأ من قاعدة البيانات', async () => {
+            const user = await createAuthenticatedUser({ role: 'technician', prefix: 'layer' });
+
+            const before = await request(app)
+                .get('/api/users/me/map-layer')
+                .set('Authorization', `Bearer ${user.token}`);
+            expect(before.status).toBe(200);
+            expect(before.body.data.map_layer).toBe('street');
+
+            const save = await request(app)
+                .put('/api/users/me/map-layer')
+                .set('Authorization', `Bearer ${user.token}`)
+                .send({ map_layer: 'satellite' });
+            expect(save.status).toBe(200);
+            expect(save.body.data.map_layer).toBe('satellite');
+
+            const after = await request(app)
+                .get('/api/users/me/map-layer')
+                .set('Authorization', `Bearer ${user.token}`);
+            expect(after.body.data.map_layer).toBe('satellite');
+
+            const db = await query('SELECT map_layer FROM users WHERE id = $1', [user.id]);
+            expect(db.rows[0].map_layer).toBe('satellite');
+        });
+
+        test('طبقة غير صالحة تُرفض 400', async () => {
+            const { token } = await createAuthenticatedUser({ role: 'admin', prefix: 'layerbad' });
+            const res = await request(app)
+                .put('/api/users/me/map-layer')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ map_layer: 'nonsense' });
+            expect(res.status).toBe(400);
+        });
+    });
+
+    describe('موقع فتح الخريطة — أولويات مستقلة لكل حساب', () => {
+        const header = (token) => ({ Authorization: `Bearer ${token}` });
+
+        test('GPS أولاً مع التكبير، ثم الإحداثية اليدوية، ولا شيء لحساب آخر', async () => {
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'mappointtech' });
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'mappointadmin' });
+            const support = await createAuthenticatedUser({ role: 'support', prefix: 'mappointsupport' });
+
+            const empty = await request(app).get('/api/users/me/map-position').set(header(tech.token));
+            expect(empty.status).toBe(200);
+            expect(empty.body.data).toMatchObject({ gps: null, manual: null, source: null });
+
+            const gpsSave = await request(app)
+                .put('/api/users/me/map-position')
+                .set(header(tech.token))
+                .send({ source: 'gps', lat: 21.5433, lng: 39.1728, zoom: 17 });
+            expect(gpsSave.status).toBe(200);
+            expect(gpsSave.body.data.zoom).toBe(17);
+
+            const manualSave = await request(app)
+                .put('/api/users/me/map-position')
+                .set(header(tech.token))
+                .send({ source: 'manual', lat: 24.11, lng: 45.32, zoom: 12 });
+            expect(manualSave.status).toBe(200);
+
+            const mine = await request(app).get('/api/users/me/map-position').set(header(tech.token));
+            expect(mine.body.data.source).toBe('gps');
+            expect(mine.body.data.gps).toMatchObject({ lat: 21.5433, lng: 39.1728, zoom: 17 });
+            expect(mine.body.data.manual).toMatchObject({ lat: 24.11, lng: 45.32, zoom: 12 });
+
+            // الحساب الآخر لا يرى موقع الأول إطلاقاً
+            const other = await request(app).get('/api/users/me/map-position').set(header(admin.token));
+            expect(other.body.data).toMatchObject({ gps: null, manual: null, source: null });
+
+            // الإدارة تختار إحداثية يدوية فقط → هي أولويتها
+            await request(app)
+                .put('/api/users/me/map-position')
+                .set(header(admin.token))
+                .send({ source: 'manual', lat: 26.5, lng: 49.8, zoom: 14 });
+            const adminView = await request(app).get('/api/users/me/map-position').set(header(admin.token));
+            expect(adminView.body.data.source).toBe('manual');
+            expect(adminView.body.data.gps).toBeNull();
+
+            // الدعم لم يحفظ شيئاً → يبقى بلا موقع (الافتراضي قرار الواجهة)
+            const supportView = await request(app).get('/api/users/me/map-position').set(header(support.token));
+            expect(supportView.body.data.source).toBeNull();
+        });
+
+        test('آخر إرسال GPS للتتبع يُستخدم كأولوية أولى إن لم يُحفظ موقع صريح', async () => {
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'gpstrackview' });
+            await query(
+                'INSERT INTO tracking_logs (user_id, lat, lng) VALUES ($1, $2, $3)',
+                [tech.id, 23.456, 46.789]
+            );
+            const res = await request(app).get('/api/users/me/map-position').set(header(tech.token));
+            expect(res.status).toBe(200);
+            expect(res.body.data.source).toBe('gps');
+            expect(res.body.data.gps).toMatchObject({ lat: 23.456, lng: 46.789, zoom: 16 });
+        });
+
+        test('إحداثيات أو تكبير غير صالحين يُرفضان 400', async () => {
+            const { token } = await createAuthenticatedUser({ role: 'support', prefix: 'mapposbad' });
+            const badCoord = await request(app)
+                .put('/api/users/me/map-position')
+                .set(header(token))
+                .send({ source: 'gps', lat: 200, lng: 10, zoom: 16 });
+            expect(badCoord.status).toBe(400);
+
+            const badSource = await request(app)
+                .put('/api/users/me/map-position')
+                .set(header(token))
+                .send({ source: 'unknown', lat: 24, lng: 46 });
+            expect(badSource.status).toBe(400);
+        });
+    });
 });

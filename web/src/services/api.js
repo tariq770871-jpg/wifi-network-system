@@ -1,4 +1,8 @@
 import axios from 'axios'
+import { reportSuccess, reportNetworkError, startConnectionMonitor } from '../hooks/useConnectionStatus'
+
+// FEATURE: مراقبة الاتصال تعمل من أول طلب API — لا حاجة لتفعيلها من واجهة معينة
+startConnectionMonitor()
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -20,9 +24,21 @@ const api = axios.create({
   withCredentials: true,
 })
 
+// FEATURE: قياس زمن كل طلب لتحديد اتصال بطيء/مقطوع بدل شاشة فارغة مبهِمة
+api.interceptors.request.use((config) => {
+  config.connectionStartedAt = Date.now()
+  return config
+})
+
 api.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    reportSuccess(Date.now() - (response.config?.connectionStartedAt || Date.now()))
+    return response.data
+  },
   (error) => {
+    const elapsed = Date.now() - (error.config?.connectionStartedAt || Date.now())
+    if (error.response) reportSuccess(elapsed)
+    else reportNetworkError()
     if (error.response?.status === 401 && !window.location.pathname.startsWith('/login')) {
       clearAuth()
       window.location.href = '/login'

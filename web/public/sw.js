@@ -3,12 +3,13 @@
  * استراتيجية (محدثة):
  * - التنقل (HTML): Network First — يضمن حصول المستخدم على آخر نسخة دائماً
  * - /assets/* (ملفات مُ hashes): Cache First — محتواها غير متغير
- * - بقية الأصول: Network First مع fallback للكاش عند الانقطاع
+ * - بلاطات الخرائط: Cache First في كاش مستقل — تعمل الخريطة دون إنترنت
  * - API: Network First (مع fallback عند انقطاع الشبكة)
  * - لا نكاشي أبداً: /api/auth (أمان)
  */
-const CACHE_NAME = 'wifi-dashboard-v7';
-const APP_SHELL = ['/manifest.webmanifest', '/logo.svg'];
+const CACHE_NAME = 'wifi-dashboard-v12';
+const TILE_CACHE_NAME = 'wifi-map-tiles-v1';
+const APP_SHELL = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/logo.svg'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -19,7 +20,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) =>
-            Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+            Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== TILE_CACHE_NAME).map((k) => caches.delete(k)))
         ).then(() => self.clients.claim())
     );
 });
@@ -31,20 +32,30 @@ self.addEventListener('fetch', (event) => {
     // نفس المصدر فقط
     if (url.origin !== self.location.origin) return;
 
-    // API: Network First (ما عدا auth)
-    if (url.pathname.startsWith('/api/')) {
-        if (url.pathname.startsWith('/api/auth')) return;
+    // بلاطات الخرائط: Cache First — الكاش المستقل لا يُحذف عند تحديث نسخة التطبيق
+    if (url.pathname.startsWith('/api/map-tiles/') || url.pathname.startsWith('/map-tiles/')) {
         event.respondWith(
-            fetch(request)
-                .then((response) => {
-                    const clone = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            caches.open(TILE_CACHE_NAME).then(async (cache) => {
+                const cached = await cache.match(request);
+                if (cached) return cached;
+                try {
+                    const response = await fetch(request);
+                    if (response.ok && response.type === 'basic') {
+                        cache.put(request, response.clone());
+                    }
                     return response;
-                })
-                .catch(() => caches.match(request))
+                } catch (err) {
+                    const fallback = await cache.match(request);
+                    return fallback || Response.error();
+                }
+            })
         );
         return;
     }
+
+    // API: لا تُخزَّن أبداً — الطلبات المتكررة (قائمة الأجهزة كل ثوانٍ) كانت تُكبّر
+    // مساحة التخزين في المتصفح وتُعيد بيانات قديمة. الشبكة فقط، والباقي في الواجهة.
+    if (url.pathname.startsWith('/api/')) return;
 
     // ملفات الـ assets المُ hashes: Cache First (اسم الملف يتغير مع كل بناء)
     if (url.pathname.startsWith('/assets/')) {
@@ -74,5 +85,47 @@ self.addEventListener('fetch', (event) => {
                 return response;
             })
             .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+    );
+});
+
+/* ─── FEATURE: إشعارات Web Push الحقيقية ───
+ * تصل حتى والتطبيق مغلق؛ الضغط على الإشعار يفتح التطبيق وينتقل إلى الجهاز مباشرة.
+ */
+self.addEventListener('push', (event) => {
+    let payload = {};
+    try {
+        payload = event.data ? event.data.json() : {};
+    } catch (err) {
+        payload = { body: event.data ? event.data.text() : '' };
+    }
+    const options = {
+        body: payload.body || '',
+        icon: payload.icon || '/icon-192.png',
+        badge: payload.badge || '/icon-192.png',
+        tag: payload.tag,
+        renotify: payload.renotify !== false,
+        data: payload.data || {},
+        actions: payload.actions || [{ action: 'open', title: 'عرض التفاصيل' }],
+    };
+    event.waitUntil(self.registration.showNotification(payload.title || 'تنبيه من نظام الشبكة', options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const target = event.notification.data?.url || '/devices';
+    const url = new URL(target, self.location.origin).href;
+    event.waitUntil(
+        (async () => {
+            const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+            for (const client of windows) {
+                if ('focus' in client) {
+                    if (client.url !== url && 'navigate' in client) {
+                        client.navigate(url);
+                    }
+                    return client.focus();
+                }
+            }
+            if (self.clients.openWindow) return self.clients.openWindow(url);
+        })()
     );
 });

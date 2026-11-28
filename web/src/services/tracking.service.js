@@ -1,7 +1,8 @@
 import api from './api'
 
 export const trackingApi = {
-  getLive: () => api.get('/tracking/live'),
+  // FEATURE: شبكة المبدّل العام تُرسل للخادم لتصفية الفنيين الظاهرين على الخريطة
+  getLive: (siteId) => api.get('/tracking/live', { params: siteId ? { site_id: siteId } : {} }),
   getPath: (userId, from, to) => api.get(`/tracking/path/${userId}`, { params: { from, to } }),
   getSignalReadings: (params) => api.get('/tracking/signal', { params }),
   // حالة تتبع المستخدم الحالي (can_track + سبب المنع بدقة)

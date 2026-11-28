@@ -7,20 +7,70 @@
   --color-primary-dark: #1565C0;
   --color-primary-light: #BBDEFB;
   --color-secondary: #424242;
-  --color-success: #4CAF50;
-  --color-warning: #FF9800;
-  --color-danger: #F44336;
-  --color-info: #2196F3;
+  --color-success: #16A34A;
+  --color-warning: #F59E0B;
+  --color-danger: #DC2626;
+  --color-info: #2563EB;
   --color-surface: #F8FAFC;
   --color-surface-dark: #0F172A;
 }
 
+/* ========== Design tokens — هوية موحّدة لكل الصفحات ========== */
+:root {
+  --ui-radius: 14px;
+  --ui-radius-sm: 10px;
+  --ui-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 14px rgba(15, 23, 42, .05);
+  --ui-shadow-hover: 0 6px 20px rgba(15, 23, 42, .10);
+  --ui-border: #e2e8f0;
+  --ui-focus: 0 0 0 3px rgba(25, 118, 210, .20);
+}
+
 /* ========== Base ========== */
+html, body, #root {
+  min-height: 100%;
+  max-width: 100%;
+}
+
 body {
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-family: 'Segoe UI', Tahoma, 'Noto Sans Arabic', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* اتساق عناصر التحكم في كل النماذج والجداول والبطاقات */
+button, input, select, textarea {
+  font-family: inherit;
+  font-size: inherit;
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus);
+}
+
+button:disabled, input:disabled, select:disabled, textarea:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* منع تكسّر الكلمات أو خروج الجداول عن الحواف على الهاتف */
+table { width: 100%; }
+th, td { overflow-wrap: anywhere; }
+h1, h2, h3, h4, p, span, a, label { overflow-wrap: anywhere; }
+img, svg { max-width: 100%; }
+select { max-width: 100%; }
+
+/* أرقام لاتينية واضحة داخل النصوص العربية */
+[dir="ltr"] { unicode-bidi: isolate; }
 
 html {
   transition: background-color 0.3s ease, color 0.3s ease;
@@ -50,9 +100,11 @@ html {
 }
 
 /* ========== Animations ========== */
+/* بدون transform: أي تحويل على عنصر سابق يجعله مرجعاً لـ position:fixed،
+   فتظهر النوافذ المنبثقة خارج الشاشة عند تمرير الصفحة. */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 @keyframes fadeInScale {
   from { opacity: 0; transform: scale(0.95) translateY(8px); }
@@ -126,13 +178,14 @@ html {
 /* ========== Card Styles ========== */
 .card {
   background: white;
-  border-radius: 16px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.06);
-  transition: box-shadow 0.25s ease, transform 0.25s ease;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--ui-shadow);
+  transition: box-shadow 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
 }
 .card:hover {
-  box-shadow: 0 4px 12px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.06);
+  box-shadow: var(--ui-shadow-hover);
+  border-color: #cbd5e1;
 }
 .dark .card {
   background: #1e293b;
@@ -290,6 +343,27 @@ html {
   }
 }
 
+/* جداول الهاتف: عرض أدنى وتلميح واضح بدل أعمدة مضغوطة غير مقروءة.
+   داخل layer base كي لا يتجاوز العرض المضبوط صراحةً في كل صفحة. */
+@layer base {
+  @media (max-width: 640px) {
+    :where(.overflow-x-auto > table) {
+      min-width: 640px;
+    }
+    .overflow-x-auto:has(> table)::before {
+      content: 'اسحب الجدول أفقياً لعرض كل الأعمدة ←';
+      display: block;
+      width: max-content;
+      padding: 6px 12px;
+      font-size: 11px;
+      color: #64748b;
+    }
+    .dark .overflow-x-auto:has(> table)::before {
+      color: #94a3b8;
+    }
+  }
+}
+
 /* تباين أعلى عند تفعيل وضع التباين العالي في النظام */
 @media (prefers-contrast: more) {
   .text-gray-400, .text-gray-500 { color: #374151; }
@@ -315,4 +389,39 @@ html {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border-width: 0;
+}
+
+/* ========== map tracking labels ========== */
+.leaflet-tooltip.tech-marker-label {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  padding: 4px 8px;
+  color: #111827;
+}
+.leaflet-tooltip.tech-marker-label::before {
+  border-top-color: #e5e7eb;
+}
+.dark .leaflet-tooltip.tech-marker-label {
+  background: #1f2937;
+  border-color: #4b5563;
+  color: #f3f4f6;
+}
+.dark .leaflet-tooltip.tech-marker-label::before {
+  border-top-color: #4b5563;
+}
+
+/* ========== fullscreen map (native API fallback inside WebView) ========== */
+.leaflet-container.map-fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  z-index: 999999 !important;
+  border-radius: 0 !important;
+}
+body.map-fullscreen-active {
+  overflow: hidden !important;
 }

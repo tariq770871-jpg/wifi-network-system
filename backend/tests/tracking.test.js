@@ -142,6 +142,38 @@ describe('Tracking API', () => {
             const found = res.body.data.find((t) => t.user_id === techId);
             expect(found).toBeDefined();
             expect(found.lat).toBeCloseTo(24.7136);
+            // الواجهة تعرض الاسم ووقت آخر تحديث بجانب العلامة مباشرة
+            expect(found.full_name).toBe('Test technician');
+            expect(found.last_update).toBeDefined();
+            expect(found.updated_at).toBeDefined();
+        });
+
+        test('live list follows the global site switcher (?site_id)', async () => {
+            const site = await query('SELECT id FROM sites ORDER BY id LIMIT 1');
+            const siteId = site.rows[0].id;
+            const ticket = await query(
+                `INSERT INTO tickets (title, description, customer_name, status, site_id, assigned_to, created_by)
+                 VALUES ($1, $2, $3, 'assigned', $4, $5, $6) RETURNING id`,
+                ['تتبع حسب الشبكة', 'اختبار فلترة الموقع', 'عميل الاختبار', siteId, techId, techId]
+            );
+            await query('UPDATE tracking_logs SET ticket_id = $1 WHERE user_id = $2', [ticket.rows[0].id, techId]);
+
+            const inSite = await request(app)
+                .get(`/api/tracking/live?site_id=${siteId}`)
+                .set('Authorization', `Bearer ${adminToken}`);
+            expect(inSite.status).toBe(200);
+            expect(inSite.body.data.find((t) => t.user_id === techId)).toBeDefined();
+
+            const otherSite = await request(app)
+                .get('/api/tracking/live?site_id=999999')
+                .set('Authorization', `Bearer ${adminToken}`);
+            expect(otherSite.status).toBe(200);
+            expect(otherSite.body.data.find((t) => t.user_id === techId)).toBeUndefined();
+
+            const invalid = await request(app)
+                .get('/api/tracking/live?site_id=abc')
+                .set('Authorization', `Bearer ${adminToken}`);
+            expect(invalid.status).toBe(400);
         });
     });
 });

@@ -97,10 +97,11 @@ const getById = async (req, res) => {
  */
 const create = async (req, res) => {
     try {
-        // الإدارة والدعم تُعتمد نقاطهم تلقائياً — الفنيون يمررونها للمراجعة
-        const initialStatus = ['admin', 'support'].includes(req.user.role) ? 'approved' : 'pending';
-        const point = await MapPointsService.create(req.body, req.user.id, initialStatus);
-        success(res, point, initialStatus === 'approved' ? 'تمت إضافة النقطة واعتمادها على الخريطة' : 'تم إرسال الطلب بنجاح - بانتظار موافقة الإدارة');
+        // كل المقترحات — من أي دور — تبقى معلّقة حتى تعتمدها جهة مخوّلة
+        const point = await MapPointsService.create(req.body, req.user.id);
+        success(res, point, point.device_id
+            ? 'تم إرسال مقترح الإحداثية — يُثبَّت على الجهاز بعد موافقة الجهة المخوّلة'
+            : 'تم إرسال النقطة — تظهر على الخريطة بعد موافقة الجهة المخوّلة');
     } catch (err) {
         respondError(req, res, err);
     }
@@ -135,8 +136,22 @@ const create = async (req, res) => {
 const review = async (req, res) => {
     try {
         const point = await MapPointsService.review(req.params.id, req.body.status, req.user.id);
-        const message = req.body.status === 'approved' ? 'تمت الموافقة على النقطة' : 'تم رفض النقطة';
+        const message = req.body.status === 'approved'
+            ? (point.device_id ? 'تمت الموافقة — أصبحت الإحداثية رسمية للجهاز' : 'تمت الموافقة على النقطة')
+            : 'تم رفض النقطة';
         success(res, point, message);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** تعديل إحداثية نقطة/مقترح — صاحب المقترح المعلّق أو جهة مخوّلة */
+const updatePoint = async (req, res) => {
+    try {
+        const point = await MapPointsService.update(req.params.id, req.body, req.user);
+        success(res, point, point.device_id
+            ? 'تم تعديل المقترح — يبقى معلّقاً حتى تُعتمد الإحداثية'
+            : 'تم تعديل النقطة');
     } catch (err) {
         respondError(req, res, err);
     }
@@ -160,11 +175,11 @@ const review = async (req, res) => {
  */
 const deletePoint = async (req, res) => {
     try {
-        await MapPointsService.delete(req.params.id);
-        success(res, null, 'تم حذف النقطة');
+        await MapPointsService.delete(req.params.id, req.user);
+        success(res, null, 'تم حذف النقطة أو المقترح');
     } catch (err) {
         respondError(req, res, err);
     }
 };
 
-module.exports = { getAll, getById, create, review, getMyRequests, delete: deletePoint };
+module.exports = { getAll, getById, create, review, update: updatePoint, getMyRequests, delete: deletePoint };

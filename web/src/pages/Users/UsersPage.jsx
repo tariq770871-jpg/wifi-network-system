@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useLocation } from 'react-router-dom'
 import { usersApi } from '../../services/users.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import {
   Search, Edit, ToggleLeft, ToggleRight, X, UserPlus,
-  Shield, ShieldCheck, Wrench, Loader2, Users, Inbox, KeyRound, Trash2, AlertTriangle
+  Shield, ShieldCheck, Wrench, Loader2, Users, Inbox, KeyRound, Trash2
 } from 'lucide-react'
+import ConfirmDialog from '../../components/ConfirmDialog'
 import toast from 'react-hot-toast'
 
 const roleIcons = { admin: Shield, support: ShieldCheck, technician: Wrench }
@@ -36,6 +38,13 @@ export default function UsersPage() {
   const [resetPassword, setResetPassword] = useState('')
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.user)
+  const location = useLocation()
+
+  // FEATURE: البحث العام في الهيدر يفتح صفحة المستخدمين والكلمة جاهزة في حقل البحث
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(location.search).get('search')
+    if (fromUrl != null) setSearch(fromUrl)
+  }, [location.search])
 
   // الشكل الصحيح لاستجابة GET /users: { data: { items: [...], pagination } }
   // البحث يذهب للخادم (يعمل عبر كل الصفحات) — debounce بسيط عبر queryKey
@@ -429,44 +438,23 @@ export default function UsersPage() {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deletingUser && (
-        <div className="fixed inset-0 bg-black/40 dark:bg-black/60 modal-backdrop flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md border border-gray-200 dark:border-gray-700 animate-fade-in-scale">
-            <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400"><AlertTriangle size={20} /></div>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">حذف المستخدم نهائياً؟</h2>
-            </div>
-            <div className="p-5 space-y-4">
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                أنت على وشك حذف حساب <span className="font-bold">{deletingUser.full_name}</span> (<span dir="ltr">@{deletingUser.username}</span>) نهائياً. لا يمكن التراجع عن هذا الإجراء.
-              </p>
-              <ul className="text-xs text-gray-500 dark:text-gray-400 space-y-1.5 list-disc list-inside bg-gray-50 dark:bg-gray-700/40 rounded-xl p-3.5">
-                <li>لن يستطيع المستخدم تسجيل الدخول بعد الآن</li>
-                <li>سجلات تتبعه السابقة تُحذف نهائياً</li>
-                <li>تذاكره ونقاطه تبقى في النظام دون ربط بحسابه</li>
-                <li>حساب آخر مدير نشط في النظام محمي من الحذف</li>
-              </ul>
-              <div className="flex gap-3 pt-1">
-                <button
-                  onClick={handleDeleteConfirm}
-                  disabled={deleteMutation.isPending}
-                  className="flex-1 bg-red-600 hover:bg-red-700 text-white py-2.5 rounded-xl text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition-colors"
-                >
-                  {deleteMutation.isPending ? <><Loader2 size={16} className="animate-spin" /> جاري الحذف...</> : 'نعم، احذف نهائياً'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeletingUser(null)}
-                  className="px-6 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium transition-colors"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Confirmation Modal — النافذة الموحّدة نفسها المستخدمة في باقي الصفحات */}
+      <ConfirmDialog
+        open={!!deletingUser}
+        title="حذف المستخدم نهائياً؟"
+        message={`أنت على وشك حذف حساب ${deletingUser?.full_name || ''} (@${deletingUser?.username || ''}) نهائياً. لا يمكن التراجع.`}
+        details={[
+          'لن يستطيع المستخدم تسجيل الدخول بعد الآن',
+          'سجلات تتبعه السابقة تُحذف نهائياً',
+          'تذاكره ونقاطه تبقى في النظام دون ربط بحسابه',
+          'حساب آخر مدير نشط في النظام محمي من الحذف',
+        ]}
+        confirmLabel="نعم، احذف نهائياً"
+        tone="danger"
+        busy={deleteMutation.isPending}
+        onClose={() => setDeletingUser(null)}
+        onConfirm={handleDeleteConfirm}
+      />
 
       {/* Reset Password Modal */}
       {resetTarget && (

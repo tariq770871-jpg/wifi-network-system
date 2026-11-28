@@ -1,5 +1,6 @@
 const request = require('supertest');
 const { app } = require('../src/app');
+const { query } = require('../src/shared/db');
 const { createAuthenticatedUser } = require('./helpers/auth');
 
 describe('Devices API (MikroTik integration)', () => {
@@ -143,10 +144,10 @@ describe('Devices API (MikroTik integration)', () => {
             const res = await request(app)
                 .put(`/api/devices/${id}`)
                 .set('Authorization', `Bearer ${token}`)
-                .send({ name: 'New-Name', status: 'maintenance' });
+                .send({ name: 'New-Name', status: 'online' });
             expect(res.status).toBe(200);
             expect(res.body.data.name).toBe('New-Name');
-            expect(res.body.data.status).toBe('maintenance');
+            expect(res.body.data.status).toBe('online');
         });
 
         test('DELETE /api/devices/:id deletes device', async () => {
@@ -161,18 +162,70 @@ describe('Devices API (MikroTik integration)', () => {
             expect(res.status).toBe(200);
         });
 
-        test('technician cannot create or delete devices (RBAC)', async () => {
-            const { token: techToken } = await createAuthenticatedUser({ role: 'technician', prefix: 'dev' });
-            const createRes = await request(app)
-                .post('/api/devices')
-                .set('Authorization', `Bearer ${techToken}`)
-                .send({ name: 'Should-Fail' });
-            expect(createRes.status).toBe(403);
+        test('GET /api/devices sort: IP رقمي وليس نصي، واسم/حقل غير مسموح يُرفض', async () => {
+            const tag = Date.now();
+            const rows = [
+                { name: `Sort-${tag}-Z`, ip_address: '10.0.0.10' },
+                { name: `Sort-${tag}-A`, ip_address: '10.0.0.2' },
+                { name: `Sort-${tag}-M`, ip_address: '10.0.0.1' },
+            ];
+            const ids = [];
+            try {
+                for (const row of rows) {
+                    const created = await request(app)
+                        .post('/api/devices')
+                        .set('Authorization', `Bearer ${token}`)
+                        .send(row);
+                    expect(created.status).toBe(201);
+                    ids.push(created.body.data.id);
+                }
 
-            const deleteRes = await request(app)
-                .delete('/api/devices/1')
-                .set('Authorization', `Bearer ${techToken}`);
-            expect(deleteRes.status).toBe(403);
+                const byIpAsc = await request(app)
+                    .get(`/api/devices?search=Sort-${tag}&all=true&sort_by=ip&sort_dir=asc`)
+                    .set('Authorization', `Bearer ${token}`);
+                expect(byIpAsc.status).toBe(200);
+                expect(byIpAsc.body.data.items.map((d) => d.ip_address)).toEqual(['10.0.0.1', '10.0.0.2', '10.0.0.10']);
+
+                const byIpDesc = await request(app)
+                    .get(`/api/devices?search=Sort-${tag}&all=true&sort_by=ip&sort_dir=desc`)
+                    .set('Authorization', `Bearer ${token}`);
+                expect(byIpDesc.body.data.items.map((d) => d.ip_address)).toEqual(['10.0.0.10', '10.0.0.2', '10.0.0.1']);
+
+                const byName = await request(app)
+                    .get(`/api/devices?search=Sort-${tag}&all=true&sort_by=name&sort_dir=asc`)
+                    .set('Authorization', `Bearer ${token}`);
+                expect(byName.body.data.items.map((d) => d.name)).toEqual([
+                    `Sort-${tag}-A`, `Sort-${tag}-M`, `Sort-${tag}-Z`,
+                ]);
+
+                const rejected = await request(app)
+                    .get('/api/devices?sort_by=not_allowed')
+                    .set('Authorization', `Bearer ${token}`);
+                expect(rejected.status).toBe(400);
+            } finally {
+                if (ids.length) await query('DELETE FROM devices WHERE id = ANY($1)', [ids]);
+            }
+        });
+
+        test('technician can add a pending device but cannot delete devices (RBAC)', async () => {
+            const { token: techToken } = await createAuthenticatedUser({ role: 'technician', prefix: 'dev' });
+            let createdId = null;
+            try {
+                const createRes = await request(app)
+                    .post('/api/devices')
+                    .set('Authorization', `Bearer ${techToken}`)
+                    .send({ name: 'Tech-Added-For-Approval' });
+                expect(createRes.status).toBe(201);
+                expect(createRes.body.data.approval_status).toBe('pending');
+                createdId = createRes.body.data.id;
+
+                const deleteRes = await request(app)
+                    .delete(`/api/devices/${createdId}`)
+                    .set('Authorization', `Bearer ${techToken}`);
+                expect(deleteRes.status).toBe(403);
+            } finally {
+                if (createdId) await query('DELETE FROM devices WHERE id = $1', [createdId]);
+            }
         });
     });
 
@@ -291,6 +344,79 @@ describe('Devices API (MikroTik integration)', () => {
             expect(res.body.data.items.every((d) => d.coordinate_source === 'gps')).toBe(true);
         });
 
+        // FEATURE: "المركبة هذا الشهر" — الفلتر والعدّاد وبيان الداشبورد يتفقون ويحترمون الشبكة
+        test('installed_this_month filter, count endpoint and dashboard field agree', async () => {
+            const site = await query(
+                `INSERT INTO sites (name, location, created_at) VALUES ($1, $2, NOW()) RETURNING id`,
+                ['شبكة اختبار الشهرية', 'اختبار']
+            );
+            const siteId = site.rows[0].id;
+            const nowDevice = await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ name: 'Monthly-Now', site_id: siteId, installed_at: new Date().toISOString() });
+            await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ name: 'Monthly-Old', site_id: siteId, installed_at: '2020-01-15T00:00:00.000Z' });
+            expect(nowDevice.status).toBe(201);
+
+            const list = await request(app)
+                .get(`/api/devices?device_filter=installed_this_month&site_id=${siteId}`)
+                .set('Authorization', `Bearer ${token}`);
+            expect(list.status).toBe(200);
+            const names = list.body.data.items.map((d) => d.name);
+            expect(names).toContain('Monthly-Now');
+            expect(names).not.toContain('Monthly-Old');
+
+            const count = await request(app)
+                .get(`/api/devices/monthly-installs/count?site_id=${siteId}`)
+                .set('Authorization', `Bearer ${token}`);
+            expect(count.status).toBe(200);
+            expect(count.body.data.count).toBe(1);
+
+            const dashboard = await request(app)
+                .get(`/api/reports/dashboard?site_id=${siteId}`)
+                .set('Authorization', `Bearer ${token}`);
+            expect(dashboard.status).toBe(200);
+            expect(dashboard.body.data.devices.installed_this_month).toBe(1);
+        });
+
+        // FEATURE: شارة "جديد" — تُحسب من أول ظهور وتبقى 7 أيام ثم تختفي تلقائياً
+        test('is_new flag is true on first appearance and false after 7 days', async () => {
+            const created = await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ name: 'New-Badge-Device' });
+            const id = created.body.data.id;
+
+            const fresh = await request(app)
+                .get(`/api/devices/${id}`)
+                .set('Authorization', `Bearer ${token}`);
+            expect(fresh.status).toBe(200);
+            expect(fresh.body.data.is_new).toBe(true);
+            expect(fresh.body.data.new_until).not.toBeNull();
+
+            await query(`UPDATE devices SET neighbor_matched_at = NOW() - INTERVAL '8 days' WHERE id = $1`, [id]);
+            const old = await request(app)
+                .get(`/api/devices/${id}`)
+                .set('Authorization', `Bearer ${token}`);
+            expect(old.body.data.is_new).toBe(false);
+        });
+
+        test('PUT without installed_at keeps the original installation date', async () => {
+            const created = await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ name: 'Keep-Install-Date', installed_at: '2026-08-15T00:00:00.000Z' });
+            const res = await request(app)
+                .put(`/api/devices/${created.body.data.id}`)
+                .set('Authorization', `Bearer ${token}`)
+                .send({ notes: 'صيانة عادية بدون تغيير التاريخ' });
+            expect(res.status).toBe(200);
+            expect(new Date(res.body.data.installed_at).toISOString().slice(0, 10)).toBe('2026-08-15');
+        });
+
         test('PUT updates extended fields (model + installed_at)', async () => {
             const created = await request(app)
                 .post('/api/devices')
@@ -314,6 +440,215 @@ describe('Devices API (MikroTik integration)', () => {
             const item = res.body.data.items[0];
             expect(item.installed_by_name).toContain('Test technician');
         });
+    });
+});
+
+describe('طفت اليوم ←→ الصيانة (وسم + تأكيد + فلاتر + عرض كامل)', () => {
+    let token;
+    let techToken;
+    const suffix = Date.now();
+
+    beforeAll(async () => {
+        ({ token } = await createAuthenticatedUser({ role: 'admin', prefix: 'offtoday' }));
+        ({ token: techToken } = await createAuthenticatedUser({ role: 'technician', prefix: 'offtech' }));
+    });
+
+    test('أول انقطاع يُوسم، والعودة تُبقي الوسم وتجعل الجهاز مرشحاً للصيانة', async () => {
+        const created = await request(app)
+            .post('/api/devices')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ name: `OfflineToday-${suffix}`, status: 'online' });
+        expect(created.status).toBe(201);
+        const id = created.body.data.id;
+        expect(created.body.data.offline_since).toBeNull();
+        expect(created.body.data.maintenance_at).toBeNull();
+
+        const off = await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'offline' });
+        expect(off.status).toBe(200);
+        expect(off.body.data.offline_since).not.toBeNull();
+
+        const back = await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'online' });
+        expect(back.status).toBe(200);
+        expect(back.body.data.offline_since).toBe(off.body.data.offline_since);
+        expect(back.body.data.maintenance_at).toBeNull();
+
+        const one = await request(app)
+            .get(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(one.status).toBe(200);
+        expect(one.body.data.maintenance_candidate).toBe(true);
+
+        const today = await request(app)
+            .get('/api/devices?device_filter=offline_today&all=true')
+            .set('Authorization', `Bearer ${token}`);
+        expect(today.body.data.items.some((d) => d.id === id)).toBe(true);
+
+        const maintenance = await request(app)
+            .get('/api/devices?device_filter=maintenance_today&all=true')
+            .set('Authorization', `Bearer ${token}`);
+        expect(maintenance.body.data.items.some((d) => d.id === id)).toBe(false);
+    });
+
+    test('جهاز يُنشأ غير متصل يُوسم تلقائياً ويظهر عليه زر تأكيد الصيانة', async () => {
+        const created = await request(app)
+            .post('/api/devices')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ name: `PlainOffline-${suffix}`, status: 'offline' });
+        expect(created.status).toBe(201);
+        const id = created.body.data.id;
+        expect(created.body.data.offline_since).not.toBeNull();
+
+        const one = await request(app)
+            .get(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(one.body.data.maintenance_candidate).toBe(true);
+
+        const confirmed = await request(app)
+            .post(`/api/devices/${id}/confirm-maintenance`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(confirmed.status).toBe(200);
+        expect(confirmed.body.data.status).toBe('offline');
+        expect(confirmed.body.data.maintenance_at).not.toBeNull();
+    });
+
+    test('تجاهل الصيانة يخفي الأزرار فقط، ويعودان عند انقطاع جديد', async () => {
+        const created = await request(app)
+            .post('/api/devices')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ name: `IgnoreMaint-${suffix}`, status: 'online' });
+        expect(created.status).toBe(201);
+        const id = created.body.data.id;
+
+        const off = await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'offline' });
+        expect(off.status).toBe(200);
+        const marker = off.body.data.offline_since;
+        expect(marker).not.toBeNull();
+
+        let one = await request(app)
+            .get(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(one.body.data.maintenance_candidate).toBe(true);
+
+        const ignored = await request(app)
+            .post(`/api/devices/${id}/ignore-maintenance`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(ignored.status).toBe(200);
+        expect(ignored.body.data.status).toBe('offline');
+        expect(ignored.body.data.maintenance_at).toBeNull();
+        expect(ignored.body.data.offline_since).toBe(marker);
+        expect(ignored.body.data.offline_ignored_at).not.toBeNull();
+
+        one = await request(app)
+            .get(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(one.body.data.maintenance_candidate).toBe(false);
+
+        // التأكيد مرفوض بعد التجاهل
+        const blocked = await request(app)
+            .post(`/api/devices/${id}/confirm-maintenance`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(blocked.status).toBe(409);
+
+        // انقطاع جديد (متصل ثم غير متصل) يُعيد الأزرار
+        await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'online' });
+        const reoff = await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'offline' });
+        expect(reoff.body.data.offline_ignored_at).toBeNull();
+
+        one = await request(app)
+            .get(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(one.body.data.maintenance_candidate).toBe(true);
+    });
+
+    test('تأكيد الصيانة: admin فقط، 409 للتكرار، 404 لجهاز غير موجود، وتحديث الفلاتر', async () => {
+        const created = await request(app)
+            .post('/api/devices')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ name: `ConfirmMaint-${suffix}`, status: 'online' });
+        expect(created.status).toBe(201);
+        const id = created.body.data.id;
+        await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'offline' });
+        await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ status: 'online' });
+
+        const denied = await request(app)
+            .post(`/api/devices/${id}/confirm-maintenance`)
+            .set('Authorization', `Bearer ${techToken}`);
+        expect(denied.status).toBe(403);
+
+        const missing = await request(app)
+            .post('/api/devices/999999/confirm-maintenance')
+            .set('Authorization', `Bearer ${token}`);
+        expect(missing.status).toBe(404);
+
+        const confirmed = await request(app)
+            .post(`/api/devices/${id}/confirm-maintenance`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(confirmed.status).toBe(200);
+        // FEATURE: تأكيد الصيانة لا يلمس حالة الاتصال الحقيقية
+        expect(confirmed.body.data.status).toBe('online');
+        expect(confirmed.body.data.maintenance_at).not.toBeNull();
+        expect(confirmed.body.data.offline_since).toBeNull();
+
+        const one = await request(app)
+            .get(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(one.body.data.maintenance_candidate).toBe(false);
+
+        const again = await request(app)
+            .post(`/api/devices/${id}/confirm-maintenance`)
+            .set('Authorization', `Bearer ${token}`);
+        expect(again.status).toBe(409);
+
+        const today = await request(app)
+            .get('/api/devices?device_filter=offline_today&all=true')
+            .set('Authorization', `Bearer ${token}`);
+        expect(today.body.data.items.some((d) => d.id === id)).toBe(false);
+
+        const maintenance = await request(app)
+            .get('/api/devices?device_filter=maintenance_today&all=true')
+            .set('Authorization', `Bearer ${token}`);
+        expect(maintenance.body.data.items.some((d) => d.id === id)).toBe(true);
+    });
+
+    test('?all=true يعيد كل المطابقين بلا سقف 100', async () => {
+        const tag = `AllDevices-${suffix}`;
+        await query(
+            `INSERT INTO devices (name, status)
+             SELECT $1 || '-' || g, 'offline' FROM generate_series(1, 105) g`,
+            [tag]
+        );
+        try {
+            const res = await request(app)
+                .get(`/api/devices?search=${tag}&all=true`)
+                .set('Authorization', `Bearer ${token}`);
+            expect(res.status).toBe(200);
+            expect(res.body.data.items.length).toBeGreaterThan(100);
+            expect(res.body.data.items.length).toBe(res.body.data.pagination.total);
+            expect(res.body.data.pagination).toMatchObject({ page: 1, pages: 1, all: true });
+        } finally {
+            await query('DELETE FROM devices WHERE name LIKE $1', [`${tag}-%`]);
+        }
     });
 });
 

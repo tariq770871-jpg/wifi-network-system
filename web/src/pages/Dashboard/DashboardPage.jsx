@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { reportsApi } from '../../services/reports.service'
+import { sitesApi } from '../../services/sites.service'
+import { useSiteStore } from '../../hooks/useSiteStore'
+import { useAuthStore } from '../../hooks/useAuth'
 import StatCard from '../../components/StatCard'
 import {
   Ticket,
@@ -16,13 +19,36 @@ import {
   WifiOff,
   Wrench,
   Map as MapIcon,
+  LayoutDashboard,
+  Network,
+  GitBranch,
+  BarChart3,
+  CalendarCheck,
 } from 'lucide-react'
 
+// FEATURE: أزرار انتقال سريع للتبويبات الرئيسية — تظهر أعلى الداشبورد
+const QUICK_NAV = [
+  { to: '/', label: 'الرئيسية', icon: LayoutDashboard, roles: ['admin', 'support', 'technician'] },
+  { to: '/tickets', label: 'البلاغات', icon: Ticket, roles: ['admin', 'support', 'technician'] },
+  { to: '/tracking', label: 'التتبع', icon: MapPin, roles: ['admin', 'support', 'technician'] },
+  { to: '/map-points', label: 'الخريطة', icon: MapIcon, roles: ['admin', 'support', 'technician'] },
+  { to: '/devices', label: 'الأجهزة', icon: Router, roles: ['admin', 'support', 'technician'] },
+  { to: '/sites', label: 'الشبكات', icon: Network, roles: ['admin', 'support', 'technician'] },
+  { to: '/routes', label: 'المسارات', icon: GitBranch, roles: ['admin', 'support', 'technician'] },
+  { to: '/reports', label: 'التقارير', icon: BarChart3, roles: ['admin', 'support'] },
+]
+
 export default function DashboardPage() {
+  // FEATURE: الداشبورد معزول حسب الشبكة المختارة (شاشة الاختيار أو المبدّل أعلى الشاشة)
+  const { selectedSiteId } = useSiteStore()
+  const { user } = useAuthStore()
   const { data: statsData, isLoading, isError } = useQuery({
-    queryKey: ['dashboard'],
-    queryFn: reportsApi.getDashboard,
+    queryKey: ['dashboard', selectedSiteId],
+    queryFn: () => reportsApi.getDashboard(selectedSiteId !== 'all' ? { site_id: Number(selectedSiteId) } : {}),
   })
+  const { data: sitesRaw } = useQuery({ queryKey: ['sites'], queryFn: () => sitesApi.getAll() })
+  const currentSite = (Array.isArray(sitesRaw?.data?.items) ? sitesRaw.data.items : [])
+    .find((s) => String(s.id) === String(selectedSiteId))
 
   if (isError) {
     return (
@@ -71,29 +97,58 @@ export default function DashboardPage() {
         <div className="absolute bottom-0 right-0 w-48 h-48 bg-white/5 rounded-full translate-x-1/4 translate-y-1/4" />
         <div className="relative z-10">
           <h1 className="text-2xl md:text-3xl font-bold">لوحة التحكم</h1>
-          <p className="text-blue-100 mt-1 text-sm md:text-base">مرحباً بك في نظام إدارة شبكات WiFi</p>
+          <p className="text-blue-100 mt-1 text-sm md:text-base">
+            مرحباً بك في نظام إدارة شبكات WiFi{currentSite ? ` — شبكة: ${currentSite.name}` : ' — كل الشبكات'}
+          </p>
         </div>
+      </div>
+
+      {/* FEATURE: أزرار انتقال سريع — قابلة للتمرير أفقياً على الهاتف دون ضغط البيانات */}
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin" role="navigation" aria-label="الانتقال السريع">
+        {QUICK_NAV.filter(item => item.roles.includes(user?.role || 'technician')).map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              to === '/'
+                ? 'bg-primary text-white shadow-sm'
+                : 'card hover:text-primary hover:shadow-md'
+            }`}
+          >
+            <Icon size={14} /> {label}
+          </Link>
+        ))}
       </div>
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
-        <StatCard title="إجمالي البلاغات" value={totalCount} icon={Ticket} color="blue" index={0} />
-        <StatCard title="قيد الانتظار" value={pendingCount} icon={Clock} color="orange" index={1} />
-        <StatCard title="قيد التنفيذ" value={inProgressCount} icon={Activity} color="purple" index={2} />
-        <StatCard title="مكتملة" value={completedCount} icon={CheckCircle} color="green" index={3} />
+        <StatCard title="إجمالي البلاغات" value={totalCount} icon={Ticket} color="blue" index={0} to="/tickets" />
+        <StatCard title="قيد الانتظار" value={pendingCount} icon={Clock} color="orange" index={1} to="/tickets" />
+        <StatCard title="قيد التنفيذ" value={inProgressCount} icon={Activity} color="purple" index={2} to="/tickets" />
+        <StatCard title="مكتملة" value={completedCount} icon={CheckCircle} color="green" index={3} to="/tickets" />
       </div>
 
       {/* Devices Cards — مزامنة مباشرة مع تبويب الأجهزة */}
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400">حالة الأجهزة</h2>
+        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400">حالة الأجهزة</h2>
+            {/* FEATURE: مؤشر مختصر من بيانات الداشبورد نفسها — بلا طلب إضافي، ومرتبط بالشبكة المختارة */}
+            <Link
+              to="/devices?device_filter=installed_this_month"
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/20"
+              title="عرض الأجهزة المركّبة هذا الشهر في شبكة المبدّل"
+            >
+              <CalendarCheck size={12} /> المركبة هذا الشهر: {devices.installed_this_month || 0}
+            </Link>
+          </div>
           <Link to="/devices" className="text-xs font-medium text-primary hover:underline">فتح تبويب الأجهزة ←</Link>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
-          <StatCard title="إجمالي الأجهزة" value={devices.total || 0} icon={Router} color="blue" index={0} />
-          <StatCard title="أجهزة متصلة" value={devices.online || 0} icon={Wifi} color="green" index={1} />
-          <StatCard title="غير متصلة" value={devices.offline || 0} icon={WifiOff} color="orange" index={2} />
-          <StatCard title="قيد الصيانة" value={devices.maintenance || 0} icon={Wrench} color="purple" index={3} />
+          <StatCard title="إجمالي الأجهزة" value={devices.total || 0} icon={Router} color="blue" index={0} to="/devices" />
+          <StatCard title="أجهزة متصلة" value={devices.online || 0} icon={Wifi} color="green" index={1} to="/devices" />
+          <StatCard title="غير متصلة" value={devices.offline || 0} icon={WifiOff} color="orange" index={2} to="/devices" />
+          <StatCard title="قيد الصيانة" value={devices.maintenance || 0} icon={Wrench} color="purple" index={3} to="/devices" />
         </div>
       </div>
 

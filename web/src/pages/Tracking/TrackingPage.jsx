@@ -2,11 +2,13 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { trackingApi } from '../../services/tracking.service'
 import { useAuthStore } from '../../hooks/useAuth'
-import { MapContainer, Marker, Popup } from 'react-leaflet'
+import { useSiteStore } from '../../hooks/useSiteStore'
+import { useMapStartupView } from '../../hooks/useMapStartupView'
+import { MapContainer, Marker, Popup, Tooltip } from 'react-leaflet'
 import { Battery, Navigation, AlertTriangle, RefreshCw, Loader2, MapPin, WifiOff, Play, Square, ShieldOff, Clock } from 'lucide-react'
 import L from '../../lib/leaflet-setup'
 import toast from 'react-hot-toast'
-import { LocateControl, LayerToggle } from '../../components/MapControls'
+import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
 
 // رسائل أخطاء الموقع الجغرافي من المتصفح (codes من GeolocationPositionError)
 const GEO_ERROR_MESSAGES = {
@@ -28,6 +30,11 @@ function extractApiError(err) {
 export default function TrackingPage() {
   const { user } = useAuthStore()
   const queryClient = useQueryClient()
+  // FEATURE: خريطة التتبع تتبع نفس شبكة المبدّل العام (لا مخيّر ثانٍ داخل الصفحة)
+  const { selectedSiteId } = useSiteStore()
+  const siteFilter = selectedSiteId !== 'all' ? Number(selectedSiteId) : null
+  // أولوية الفتح لكل حساب: GPS ← آخر إحداثية اختارها الحساب ← الافتراضي
+  const startupView = useMapStartupView()
   const [selectedTech, setSelectedTech] = useState(null)
   const [refreshInterval, setRefreshInterval] = useState(10)
   // آلة حالة البث: watchRunning = المراقبة تعمل | savedOnce = نجح أول حفظ على الخادم
@@ -51,8 +58,8 @@ export default function TrackingPage() {
   const trackStatus = statusData?.data || null
 
   const { data: liveDataRaw, isLoading, isError } = useQuery({
-    queryKey: ['live-tracking'],
-    queryFn: trackingApi.getLive,
+    queryKey: ['live-tracking', siteFilter],
+    queryFn: () => trackingApi.getLive(siteFilter),
     refetchInterval: refreshInterval * 1000,
     enabled: !isTechnician,
   })
@@ -189,7 +196,9 @@ export default function TrackingPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">التتبع الحي</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-            {isTechnician ? 'شارك موقعك مع الإدارة في الوقت الحقيقي' : 'متابعة مواقع الفنيين في الوقت الحقيقي'}
+            {isTechnician
+              ? 'شارك موقعك مع الإدارة في الوقت الحقيقي'
+              : (siteFilter ? 'متابعة مواقع الفنيين في الشبكة المختارة أعلى الشاشة' : 'متابعة مواقع الفنيين في كل الشبكات')}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -359,16 +368,33 @@ export default function TrackingPage() {
 
         {/* Map */}
         <div className="flex-1 card overflow-hidden min-h-[300px]">
-          <MapContainer center={[24.7136, 46.6753]} zoom={13} style={{ height: '100%', width: '100%' }} className="z-10">
+          {!startupView ? (
+            <div className="h-full w-full flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              <Loader2 size={16} className="animate-spin" /> جارٍ تجهيز الخريطة...
+            </div>
+          ) : (
+          <MapContainer center={startupView.center} zoom={startupView.zoom} style={{ height: '100%', width: '100%' }} className="z-10">
             {/* Default street layer - will be managed by LayerToggle */}
+            <MapViewportSaver />
             <LocateControl />
+            <FullscreenControl />
+            <AddDeviceControl />
             <LayerToggle />
             {!isTechnician && technicians.map((tech) => (
               tech.lat && tech.lng && (
                 <Marker key={tech.user_id || tech.id} position={[tech.lat, tech.lng]}>
+                  {/* الاسم ووقت آخر تحديث ظاهران بجانب العلامة دائماً — لا يلزم فتح النافذة */}
+                  <Tooltip permanent direction="top" offset={[0, -10]} opacity={1} className="tech-marker-label">
+                    <div dir="rtl" className="text-right leading-tight">
+                      <div className="font-bold text-xs text-gray-900 dark:text-gray-100">{tech.full_name || tech.username || 'فني'}</div>
+                      <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
+                        آخر تحديث: {tech.last_update ? new Date(tech.last_update).toLocaleTimeString('ar-SA') : '-'}
+                      </div>
+                    </div>
+                  </Tooltip>
                   <Popup>
                     <div className="text-right min-w-[180px]">
-                      <div className="font-bold text-sm">{tech.full_name}</div>
+                      <div className="font-bold text-sm">{tech.full_name || tech.username || 'فني'}</div>
                       <div className={`text-xs mt-0.5 ${getStatusTextColor(tech)}`}>{getStatusText(tech)}</div>
                       <div className="mt-2 text-xs text-gray-500 space-y-1">
                         <div className="flex items-center gap-1.5"><Battery size={11} /> البطارية: {tech.battery}%</div>
@@ -381,6 +407,7 @@ export default function TrackingPage() {
               )
             ))}
           </MapContainer>
+          )}
         </div>
       </div>
     </div>

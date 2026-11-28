@@ -5,14 +5,65 @@
 const { query } = require('../../shared/db');
 const { parsePagination, buildMeta } = require('../../shared/utils/pagination');
 const mikrotik = require('./mikrotik.service');
+const provisioning = require('./provisioning.service');
 
-/** جلب كل الأجهزة مع ترقيم صفحات وترشيح (الحالة/النوع/مصدر الإحداثية) وبحث نصي */
+// FEATURE: ?all=true يتجاوز سقف الصفحات الافتراضي (100) لكن بسقف آمن ثابت،
+// حتى لا تُرسل قائمة ضخمة بلا حد مع كل تحديث دوري للواجهة.
+const UNLIMITED_LIMIT = 1000;
+
+// ترتيب آمن من جهة الخادم (قائمة بيضاء فقط — لا يُمرَّر أي نص من المستخدم إلى SQL)
+// IP يُرتَّب رقمياً بالأوكتتات: 10.0.0.2 قبل 10.0.0.10
+const DEVICE_SORT_COLUMNS = {
+    name: 'LOWER(d.name)',
+    ip: `CASE WHEN d.ip_address ~ '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$'
+              THEN split_part(d.ip_address, '.', 1)::bigint * 4294967296
+                 + split_part(d.ip_address, '.', 2)::bigint * 16777216
+                 + split_part(d.ip_address, '.', 3)::bigint * 65536
+                 + split_part(d.ip_address, '.', 4)::bigint
+              ELSE NULL END`,
+    mac: `LOWER(REPLACE(REPLACE(d.mac_address, ':', ''), '-', ''))`,
+    status: 'd.status',
+    last_seen: 'd.last_seen',
+    // FEATURE: "المسار" — اسم المسار المُسند إلى الجهاز فعلياً (فرز أبجدي آمن)
+    route: `LOWER(COALESCE(r.name, ''))`,
+};
+
+// الأعمدة المعادة موحّدة بين القائمة والتفاصيل — تشمل حالة "طفت اليوم" → الصيانة
+const DEVICE_SELECT_COLUMNS = `
+                d.id, d.name, d.device_number, d.visible_network_number, d.customer_name, d.customer_phone,
+                d.device_type, d.model, d.manufacturer, d.serial_number, d.mac_address,
+                d.ip_address, d.location_lat, d.location_lng, d.location_address, d.coordinate_source, d.gps_accuracy,
+                d.installed_at, d.installed_by, installer.full_name AS installed_by_name,
+                d.status, d.is_mikrotik_linked, d.mikrotik_username, d.mikrotik_api_port, d.mikrotik_mode,
+                d.last_ssid, d.last_seen, d.notes, d.created_at, d.updated_at, d.created_by,
+                creator.full_name AS created_by_name,
+                d.approval_status, d.approval_requested_at, d.approved_by, d.approved_at, d.rejection_reason,
+                d.site_id, s.name AS site_name,
+                d.route_id, r.name AS route_name,
+                d.hostname, d.discovery_source, d.discovered_from, d.interface_name,
+                d.signal_strength, d.is_auto_discovered, d.discovery_updated_at,
+                d.offline_since, d.maintenance_at, d.offline_ignored_at,
+                d.is_home_device, d.home_assigned_at, d.home_assigned_by,
+                d.is_external_device, d.external_assigned_at, d.external_assigned_by,
+                d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at,
+                -- FEATURE: شارة "جديد" لمدة 7 أيام من أول ظهور فعلي (المطابقة مع Neighbors أو الإنشاء)
+                (COALESCE(d.neighbor_matched_at, d.created_at) >= NOW() - INTERVAL '7 days') AS is_new,
+                COALESCE(d.neighbor_matched_at, d.created_at) + INTERVAL '7 days' AS new_until,
+                (d.is_home_device = false AND d.maintenance_at IS NULL
+                 AND (d.status = 'offline' OR d.offline_since IS NOT NULL)
+                 AND d.offline_ignored_at IS NULL) AS maintenance_candidate`;
+
+/** جلب كل الأجهزة مع ترقيم صفحات وترشيح (الحالة/النوع/مصدر الإحداثية/فلتر الاكتشاف) وبحث نصي */
 async function listDevices(queryParams = {}) {
     const status = queryParams.status;
     const device_type = queryParams.device_type;
     const coordinate_source = queryParams.coordinate_source;
+    const device_filter = queryParams.device_filter;
     const search = (queryParams.search || '').trim();
-    const { page, limit, offset } = parsePagination(queryParams);
+    // FEATURE: ?all=true يعيد كل المطابقين بلا سقف (يتجاوز حد الترقيم الافتراضي 100)
+    const isAll = queryParams.all === 'true' || queryParams.all === true;
+    const paginationQuery = isAll ? { ...queryParams, page: 1, limit: UNLIMITED_LIMIT } : queryParams;
+    const { page, limit, offset } = parsePagination(paginationQuery, UNLIMITED_LIMIT);
 
     const conditions = [];
     const params = [];
@@ -29,6 +80,57 @@ async function listDevices(queryParams = {}) {
         params.push(coordinate_source);
         conditions.push(`d.coordinate_source = $${params.length}`);
     }
+    // FEATURE: فلترة حسب الشبكة/الموقع (?site_id=N) — مبدّل الشبكات في الواجهة
+    if (queryParams.site_id) {
+        params.push(Number(queryParams.site_id));
+        conditions.push(`d.site_id = $${params.length}`);
+    }
+    // FEATURE: فلتر حالة الموافقة ('pending' | 'approved') — يستخدمه تبويب «بانتظار الموافقة»
+    if (queryParams.approval_status === 'pending' || queryParams.approval_status === 'approved') {
+        params.push(queryParams.approval_status);
+        conditions.push(`d.approval_status = $${params.length}`);
+    }
+    // FEATURE: فلترة حسب المسار (?route_id=N أو route_id=none للأجهزة غير المُصنّفة)
+    if (queryParams.route_id) {
+        if (queryParams.route_id === 'none') {
+            conditions.push('d.route_id IS NULL');
+        } else {
+            params.push(Number(queryParams.route_id));
+            conditions.push(`d.route_id = $${params.length}`);
+        }
+    }
+    // FEATURE: فلتر عرض الأجهزة حسب حالة الاكتشاف من MikroTik
+    // active         = الأجهزة الشغالة (الظاهرة في Neighbors/ARP/DHCP/WiFi من آخر مزامنة)
+    // offline_24h    = المنقطعة خلال آخر 24 ساعة (آخر ظهور قبل أقل من 24 ساعة)
+    // offline_gt_24h = المنقطعة أكثر من 24 ساعة (أو لم يُرصّد لها آخر ظهور)
+    // maintenance_today = كل الأجهزة قيد الصيانة حتى تُغيَّر حالتها (اسم الفلتر قديم لأسباب التوافق)
+    // home_devices     = الأجهزة المصنّفة منزلياً (مستثناة من الصيانة الميدانية)
+    if (device_filter === 'pending_approval') {
+        conditions.push(`d.approval_status = 'pending'`);
+    } else if (device_filter === 'active') {
+        conditions.push(`d.status = 'online'`);
+    } else if (device_filter === 'offline_24h') {
+        conditions.push(`d.status = 'offline' AND d.last_seen >= NOW() - INTERVAL '24 hours'`);
+    } else if (device_filter === 'offline_gt_24h') {
+        conditions.push(`d.status = 'offline' AND (d.last_seen IS NULL OR d.last_seen < NOW() - INTERVAL '24 hours')`);
+    } else if (device_filter === 'offline_today') {
+        // FEATURE: "طفت اليوم" — الوسم يبقى بعد العودة للاتصال حتى تأكيد الصيانة
+        // الأجهزة المصنّفة "منزلية" مستثناة من الصيانة الميدانية فلا تظهر هنا
+        conditions.push(`d.is_home_device = false AND d.offline_since IS NOT NULL AND d.offline_since >= CURRENT_DATE`);
+    } else if (device_filter === 'maintenance_today') {
+        // FEATURE: الصيانة تُدار بعَلم مستقل عن حالة الاتصال الحقيقية (متصل/غير متصل)
+        conditions.push(`d.maintenance_at IS NOT NULL AND COALESCE(d.is_home_device, false) = false`);
+    } else if (device_filter === 'home_devices') {
+        // FEATURE: تبويب "الأجهزة المنزلية" — كل المصنّفة منزلياً بغض النظر عن حالتها
+        conditions.push(`d.is_home_device = true`);
+    } else if (device_filter === 'external_devices') {
+        // FEATURE: تبويب "الأجهزة الخارجية" — كل المصنّفة خارجياً بغض النظر عن حالتها
+        conditions.push(`d.is_external_device = true`);
+    } else if (device_filter === 'installed_this_month') {
+        // FEATURE: تبويب "المركبة هذا الشهر" — حدود الشهر الحالي وفق توقيت الخادم
+        conditions.push(`d.installed_at >= date_trunc('month', CURRENT_TIMESTAMP)
+                         AND d.installed_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'`);
+    }
     // فلتر الأجهزة ذات الموقع فقط — تُستخدم لرسم الأجهزة على الخريطة (مزامنة تبويب الخريطة)
     if (queryParams.has_location === 'true' || queryParams.has_location === true) {
         conditions.push('d.location_lat IS NOT NULL AND d.location_lng IS NOT NULL');
@@ -37,37 +139,70 @@ async function listDevices(queryParams = {}) {
     if (search) {
         params.push(`%${search}%`);
         const p = `$${params.length}`;
-        conditions.push(`(d.name ILIKE ${p} OR d.model ILIKE ${p} OR d.manufacturer ILIKE ${p}
+        conditions.push(`(d.name ILIKE ${p} OR d.device_number ILIKE ${p} OR d.visible_network_number ILIKE ${p}
+                         OR d.customer_name ILIKE ${p} OR d.customer_phone ILIKE ${p}
+                         OR d.model ILIKE ${p} OR d.manufacturer ILIKE ${p}
                          OR d.serial_number ILIKE ${p} OR d.mac_address ILIKE ${p} OR d.ip_address ILIKE ${p})`);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    // FEATURE: ترتيب تفاعلي من الخادم — يعمل مع البحث والفلاتر قبل LIMIT/OFFSET
+    const sortKey = Object.prototype.hasOwnProperty.call(DEVICE_SORT_COLUMNS, queryParams.sort_by)
+        ? queryParams.sort_by
+        : null;
+    const sortDir = queryParams.sort_dir === 'desc' ? 'DESC' : 'ASC';
+    const orderBy = sortKey
+        ? `${DEVICE_SORT_COLUMNS[sortKey]} ${sortDir} NULLS LAST, d.id ${sortDir}`
+        : 'd.created_at DESC, d.id DESC';
     const countResult = await query(`SELECT COUNT(*)::int AS total FROM devices d ${where}`, params);
     const result = await query(
-        `SELECT d.id, d.name, d.device_type, d.model, d.manufacturer, d.serial_number, d.mac_address,
-                d.ip_address, d.location_lat, d.location_lng, d.coordinate_source, d.gps_accuracy,
-                d.installed_at, d.installed_by, installer.full_name AS installed_by_name,
-                d.status, d.is_mikrotik_linked, d.mikrotik_username, d.mikrotik_api_port,
-                d.last_ssid, d.last_seen, d.notes, d.created_at, d.updated_at
+        `SELECT ${DEVICE_SELECT_COLUMNS}
          FROM devices d
          LEFT JOIN users installer ON installer.id = d.installed_by
+          LEFT JOIN users creator ON creator.id = d.created_by
+         LEFT JOIN sites s ON s.id = d.site_id
+         LEFT JOIN network_routes r ON r.id = d.route_id
          ${where}
-         ORDER BY d.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+         ORDER BY ${orderBy} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, limit, offset]
     );
-    return { items: result.rows, pagination: buildMeta(page, limit, countResult.rows[0].total) };
+    const total = countResult.rows[0].total;
+    return {
+        items: result.rows,
+        pagination: isAll
+            ? { page: 1, limit: total, total, pages: 1, all: true }
+            : buildMeta(page, limit, total),
+    };
+}
+
+/** FEATURE: عدّاد خفيف للأجهزة بانتظار الموافقة — COUNT فقط بلا حمولة */
+async function countPendingApproval() {
+    const result = await query(`SELECT COUNT(*)::int AS count FROM devices WHERE approval_status = 'pending'`);
+    return result.rows[0].count;
+}
+
+/** FEATURE: عدّاد خفيف للأجهزة المركّبة هذا الشهر — اختيارياً ضمن شبكة واحدة (COUNT فقط بلا حمولة) */
+async function countInstalledThisMonth(siteId = null) {
+    const params = [];
+    let where = `d.installed_at >= date_trunc('month', CURRENT_TIMESTAMP)
+                 AND d.installed_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'`;
+    if (siteId) {
+        params.push(Number(siteId));
+        where += ` AND d.site_id = $${params.length}`;
+    }
+    const result = await query(`SELECT COUNT(*)::int AS count FROM devices d WHERE ${where}`, params);
+    return result.rows[0].count;
 }
 
 /** جلب جهاز واحد بالتفاصيل الكاملة (يشمل اسم الفني المركّب) */
 async function getDevice(id) {
     const result = await query(
-        `SELECT d.id, d.name, d.device_type, d.model, d.manufacturer, d.serial_number, d.mac_address,
-                d.ip_address, d.location_lat, d.location_lng, d.coordinate_source, d.gps_accuracy,
-                d.installed_at, d.installed_by, installer.full_name AS installed_by_name,
-                d.status, d.is_mikrotik_linked, d.mikrotik_username, d.mikrotik_api_port,
-                d.last_ssid, d.last_seen, d.notes, d.created_at, d.updated_at
+        `SELECT ${DEVICE_SELECT_COLUMNS}
          FROM devices d
          LEFT JOIN users installer ON installer.id = d.installed_by
+          LEFT JOIN users creator ON creator.id = d.created_by
+         LEFT JOIN sites s ON s.id = d.site_id
+         LEFT JOIN network_routes r ON r.id = d.route_id
          WHERE d.id = $1`,
         [id]
     );
@@ -80,55 +215,156 @@ async function getDeviceRaw(id) {
     return result.rows[0] || null;
 }
 
-/** إنشاء جهاز جديد (مع تشفير كلمة مرور MikroTik إن وُجدت) */
-async function createDevice({ name, device_type, model, manufacturer, serial_number, mac_address,
-                              ip_address, location_lat, location_lng, coordinate_source, gps_accuracy,
-                              installed_at, installed_by, status,
-                              is_mikrotik_linked, mikrotik_username, mikrotik_api_port,
-                              mikrotik_password, notes, created_by }) {
+/** FEATURE: المسار المُسند يجب أن يكون موجوداً ومنتمياً إلى شبكة الجهاز إن وُجدت شبكة */
+async function resolveRouteSite(routeId, siteId) {
+    if (routeId == null || routeId === '') return siteId || null;
+    const res = await query('SELECT id, site_id FROM network_routes WHERE id = $1', [routeId]);
+    if (!res.rowCount) {
+        const err = new Error('المسار المحدد غير موجود');
+        err.statusCode = 400;
+        throw err;
+    }
+    const routeSite = res.rows[0].site_id;
+    if (siteId != null && routeSite != null && Number(routeSite) !== Number(siteId)) {
+        const err = new Error('المسار المحدد ليس تابعاً لشبكة الجهاز — اختر مساراً من الشبكة نفسها');
+        err.statusCode = 400;
+        throw err;
+    }
+    return siteId ?? routeSite;
+}
+
+/** إنشاء جهاز جديد: مطابقة فورية مع Neighbors، أو حفظه محضّراً مسبقاً حتى أول ظهور */
+async function createDevice({ name, device_number, visible_network_number, customer_name, customer_phone,
+                              device_type, model, manufacturer, serial_number, mac_address,
+                              ip_address, location_lat, location_lng, location_address,
+                              coordinate_source, gps_accuracy, installed_at, installed_by, status,
+                              site_id, route_id, is_external_device, is_mikrotik_linked,
+                              mikrotik_username, mikrotik_api_port, mikrotik_mode,
+                              mikrotik_password, notes, created_by, created_by_role }) {
+    const effectiveSite = await resolveRouteSite(route_id ?? null, site_id ?? null);
+    // FEATURE: أجهزة الفني تظهر فوراً بشارة انتظار، ولا تُفعّل من Neighbors قبل موافقة المدير/الدعم
+    const isPendingApproval = created_by_role === 'technician';
     const encrypted = is_mikrotik_linked && mikrotik_password
         ? mikrotik.encryptPassword(mikrotik_password)
         : null;
+    const finalName = String(name || device_number || 'جهاز').trim();
+    const finalMac = provisioning.normalizeMac(mac_address);
+    const initialStatus = status || 'offline';
+    const finalInstalledAt = installed_at || new Date().toISOString();
+
+    const technician = {
+        name: finalName, device_number, visible_network_number, customer_name, customer_phone,
+        model, manufacturer, serial_number, mac_address: finalMac, ip_address,
+        location_lat, location_lng, location_address, coordinate_source, gps_accuracy,
+        installed_at: finalInstalledAt, installed_by, status: initialStatus,
+        site_id: effectiveSite, route_id, is_external_device, notes, created_by,
+    };
+
+    // المطابقة من لقطة Neighbors المحفوظة — لا اتصال إضافي بالراوتر عند الإضافة
+    const neighbor = isPendingApproval ? null : await provisioning.findNeighborSnapshot({
+        name: finalName, device_number, visible_network_number, mac_address: finalMac, ip_address,
+    }).catch(() => null);
+
+    // إن كان Neighbor مرتبطاً بجهاز موجود فندمج بيانات الفني فيه بدل إنشاء نسخة مكررة
+    if (neighbor) {
+        const existing = await provisioning.findDeviceForNeighbor(neighbor).catch(() => null);
+        if (existing) {
+            const merged = await provisioning.mergeDeviceWithNeighbor(existing.id, technician, neighbor);
+            const result = sanitize(merged);
+            result.neighbor_matched_now = true;
+            result.merged_existing_device = true;
+            return result;
+        }
+    }
 
     const result = await query(
-        `INSERT INTO devices (name, device_type, model, manufacturer, serial_number, mac_address,
-                              ip_address, location_lat, location_lng, coordinate_source, gps_accuracy,
-                              installed_at, installed_by, status,
-                              is_mikrotik_linked, mikrotik_username, mikrotik_api_port,
-                              mikrotik_password_encrypted, notes, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
-        [name, device_type || 'router', model || null, manufacturer || null, serial_number || null,
-         mac_address ? mac_address.toUpperCase() : null,
-         ip_address || null, location_lat ?? null, location_lng ?? null,
-         // مصدر الإحداثية يستنتج تلقائياً إن لم يُحدد: GPS عند دقة موثقة، وإلا يدوي
+        `INSERT INTO devices (name, device_number, visible_network_number, customer_name, customer_phone,
+                              device_type, model, manufacturer, serial_number, mac_address,
+                              ip_address, location_lat, location_lng, location_address,
+                              coordinate_source, gps_accuracy, installed_at, installed_by, status,
+                              site_id, route_id, is_external_device, is_mikrotik_linked,
+                              mikrotik_username, mikrotik_api_port, mikrotik_mode,
+                              mikrotik_password_encrypted, notes, created_by, offline_since,
+                              is_pre_provisioned, pre_provisioned_at, neighbor_matched_at,
+                               approval_status, approval_requested_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35) RETURNING *`,
+        [finalName, device_number || null, visible_network_number || null, customer_name || null,
+         customer_phone || null, device_type || 'router', model || null, manufacturer || null,
+         serial_number || null, finalMac, ip_address || null, location_lat ?? null, location_lng ?? null,
+         location_address || null,
          coordinate_source || (gps_accuracy != null && location_lat != null ? 'gps' : 'manual'),
-         gps_accuracy ?? null,
-         installed_at || null, installed_by || null,
-         status || 'offline',
+         gps_accuracy ?? null, finalInstalledAt, installed_by || null, initialStatus,
+         effectiveSite, route_id ?? null, is_external_device === true ? true : null,
          !!is_mikrotik_linked, mikrotik_username || 'monitor', mikrotik_api_port || 8728,
-         encrypted, notes || null, created_by || null]
+         mikrotik_mode === 'ssh' ? 'ssh' : 'api', encrypted, notes || null, created_by || null,
+         initialStatus === 'offline' ? new Date().toISOString() : null,
+         !neighbor, neighbor ? null : new Date().toISOString(), neighbor ? new Date().toISOString() : null,
+         isPendingApproval ? 'pending' : 'approved', isPendingApproval ? new Date().toISOString() : null]
     );
-    return sanitize(result.rows[0]);
+
+    let device = sanitize(result.rows[0]);
+    if (neighbor) {
+        const merged = await provisioning.mergeDeviceWithNeighbor(device.id, technician, neighbor);
+        device = sanitize(merged);
+        device.neighbor_matched_now = true;
+    }
+    return device;
 }
 
 /** تحديث جهاز موجود */
 async function updateDevice(id, fields) {
-    const allowed = ['name', 'device_type', 'model', 'manufacturer', 'serial_number', 'mac_address',
-                     'ip_address', 'location_lat', 'location_lng', 'coordinate_source', 'gps_accuracy',
+    const allowed = ['name', 'device_number', 'visible_network_number', 'customer_name', 'customer_phone',
+                     'device_type', 'model', 'manufacturer', 'serial_number', 'mac_address',
+                     'ip_address', 'location_lat', 'location_lng', 'location_address',
+                     'coordinate_source', 'gps_accuracy',
                      'installed_at', 'installed_by', 'status',
-                     'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'notes'];
+                     'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'mikrotik_mode', 'notes', 'site_id', 'route_id', 'is_external_device'];
+    // FEATURE: تغيير الشبكة/المسار معاً — نتحقق من التوافق ونحدّث الشبكة تلقائياً إن أُسند مسار جديد
+    if (fields.route_id !== undefined || fields.site_id !== undefined) {
+        const current = await query('SELECT site_id, route_id FROM devices WHERE id = $1', [id]);
+        if (!current.rowCount) return null;
+        const cur = current.rows[0];
+        // إسناد جهاز إلى مسار آخر ينقله تلقائياً إلى شبكة ذلك المسار ما لم تُحدَّد شبكة صراحةً
+        const nextSite = fields.site_id !== undefined
+            ? (fields.site_id || null)
+            : (fields.route_id !== undefined && fields.route_id != null ? null : cur.site_id);
+        const nextRoute = fields.route_id !== undefined ? (fields.route_id || null) : cur.route_id;
+        fields = { ...fields, site_id: await resolveRouteSite(nextRoute, nextSite) };
+    }
+    // وضع الاتصال يُطبّع: فقط 'api' أو 'ssh' — أي قيمة أخرى تعود api
+    if (fields.mikrotik_mode !== undefined) {
+        fields.mikrotik_mode = fields.mikrotik_mode === 'ssh' ? 'ssh' : 'api';
+    }
+    // أُزيل تصنيف «داخلي»: false يُحوّل إلى «بدون تحديد»، وtrue وحده يعني خارجي
+    if (fields.is_external_device !== undefined) {
+        fields = { ...fields, is_external_device: fields.is_external_device === true ? true : null };
+    }
     const sets = [];
     const params = [];
     for (const key of allowed) {
         if (fields[key] !== undefined) {
-            params.push(key === 'mac_address' && fields[key] ? String(fields[key]).toUpperCase() : fields[key]);
+            params.push(key === 'mac_address' && fields[key]
+                ? (provisioning.normalizeMac(fields[key]) || String(fields[key]).toUpperCase())
+                : fields[key]);
             sets.push(`${key} = $${params.length}`);
         }
+    }
+    // إزالة التصنيف الخارجي تُطهّر طوابع التعيين أيضاً
+    if (fields.is_external_device === null) {
+        sets.push('external_assigned_at = NULL', 'external_assigned_by = NULL');
     }
     // كلمة المرور تُعالج بشكل خاص (تشفير)
     if (fields.mikrotik_password) {
         params.push(mikrotik.encryptPassword(fields.mikrotik_password));
         sets.push(`mikrotik_password_encrypted = $${params.length}`);
+    }
+    // FEATURE: أول انقطاع يدوي اليوم يُوسم؛ الوسم يبقى بعد العودة حتى تأكيد/تجاهل الصيانة
+    // أي انقطاع جديد (من online إلى offline) يُلغي التجاهل السابق ويعيد الأزرار
+    if (fields.status === 'offline') {
+        sets.push(`offline_since = CASE WHEN status = 'online'
+            THEN CASE WHEN offline_since IS NOT NULL AND offline_since >= CURRENT_DATE THEN offline_since ELSE NOW() END
+            ELSE offline_since END`);
+        sets.push(`offline_ignored_at = CASE WHEN status = 'online' THEN NULL ELSE offline_ignored_at END`);
     }
     if (sets.length === 0) return null;
 
@@ -140,8 +376,62 @@ async function updateDevice(id, fields) {
     return result.rows[0] ? sanitize(result.rows[0]) : null;
 }
 
+/** FEATURE: نقل جماعي لمجموعة أجهزة إلى مسار (أو إزالة الإسناد بـ route_id = null) */
+async function bulkAssignRoute(deviceIds, routeId) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { updated: 0 };
+    let siteId = null;
+    if (routeId != null && routeId !== '') {
+        const res = await query('SELECT id, site_id FROM network_routes WHERE id = $1', [routeId]);
+        if (!res.rowCount) {
+            const err = new Error('المسار المحدد غير موجود');
+            err.statusCode = 400;
+            throw err;
+        }
+        siteId = res.rows[0].site_id;
+    }
+    const res = await query(
+        `UPDATE devices
+            SET route_id = $1, site_id = COALESCE($2, site_id), updated_at = NOW()
+          WHERE id = ANY($3::int[])
+          RETURNING id`,
+        [routeId == null || routeId === '' ? null : routeId, siteId, ids]
+    );
+    return { updated: res.rowCount };
+}
+
+/**
+ * FEATURE: مراجعة جهاز أضافه فني — الموافقة تُفعّله، والرفض يحذف الجهاز المعلّق.
+ * يعمل فقط على الأجهزة التي لا تزال pending حتى لا تُعاد مراجعة جهاز مقبول.
+ */
+async function reviewApproval(id, action, reviewerId = null) {
+    const current = await query('SELECT * FROM devices WHERE id = $1', [id]);
+    if (!current.rowCount) return { notFound: true };
+    const device = current.rows[0];
+    if (device.approval_status !== 'pending') return { notPending: true, device: sanitize(device) };
+
+    if (action === 'approve') {
+        const res = await query(
+            `UPDATE devices
+                SET approval_status = 'approved', approved_by = $2, approved_at = NOW(),
+                    rejection_reason = NULL, updated_at = NOW()
+              WHERE id = $1 AND approval_status = 'pending' RETURNING *`,
+            [id, reviewerId == null ? null : Number(reviewerId)]
+        );
+        return { device: sanitize(res.rows[0]) };
+    }
+
+    // الرفض يحذف الجهاز المعلّق — نُنظّف أولاً السجلات المرتبطة به حتى لا يمنع المفتاح الخارجي الحذف
+    await query('DELETE FROM subscriptions WHERE device_id = $1', [id]);
+    await query('DELETE FROM map_points WHERE device_id = $1', [id]);
+    const removed = await deleteDevice(id);
+    return { deleted: removed };
+}
+
 /** حذف جهاز */
 async function deleteDevice(id) {
+    // FEATURE: لا يُترك جهاز الارتكاز معلقاً في المسارات بعد حذف الجهاز
+    await query('UPDATE network_routes SET anchor_device_id = NULL WHERE anchor_device_id = $1', [id]);
     const result = await query('DELETE FROM devices WHERE id = $1 RETURNING id', [id]);
     return result.rows[0] || null;
 }
@@ -153,12 +443,130 @@ async function markSeen(id, { ssid, status } = {}) {
          SET last_seen = NOW(),
              last_ssid = COALESCE($2, last_ssid),
              status = COALESCE($3, status),
+             offline_since = CASE WHEN $3 = 'offline' AND status = 'online'
+                 THEN CASE WHEN offline_since IS NOT NULL AND offline_since >= CURRENT_DATE THEN offline_since ELSE NOW() END
+                 ELSE offline_since END,
              updated_at = NOW()
          WHERE id = $1
-         RETURNING id, last_ssid, status, last_seen`,
+         RETURNING id, last_ssid, status, last_seen, offline_since, maintenance_at`,
         [id, ssid || null, status || null]
     );
     return result.rows[0] || null;
+}
+
+/** تأكيد الصيانة لأي جهاز غير متصل أو انقطع اليوم (عاد للاتصال أو لا) — admin فقط على مستوى المسار */
+async function confirmMaintenance(id) {
+    const existing = await query(
+        'SELECT id, status, offline_since, maintenance_at, is_home_device, offline_ignored_at FROM devices WHERE id = $1',
+        [id]
+    );
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.maintenance_at) return { alreadyConfirmed: true, device: sanitize(row) };
+    if (row.is_home_device) return { notCandidate: true, device: sanitize(row) };
+    // أي جهاز غير متصل الآن مقبول، لكن المتجاهَل يُرفض حتى انقطاع جديد
+    if ((row.status !== 'offline' && !row.offline_since) || row.offline_ignored_at) {
+        return { notCandidate: true, device: sanitize(row) };
+    }
+
+    const result = await query(
+        `UPDATE devices
+         SET maintenance_at = NOW(), offline_since = NULL, updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/**
+ * FEATURE: تجاهل مرشح الصيانة — يُخفي أزرار تأكيد الصيانة/التعيين المنزلي دون تغيير
+ * حالة الاتصال أو إنشاء صيانة. يعود الزر عند انقطاع جديد فقط.
+ */
+async function ignoreMaintenance(id) {
+    const existing = await query(
+        'SELECT id, status, offline_since, maintenance_at, is_home_device, offline_ignored_at FROM devices WHERE id = $1',
+        [id]
+    );
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.maintenance_at || row.is_home_device) return { notCandidate: true, device: sanitize(row) };
+    if (row.offline_ignored_at) return { unchanged: true, device: sanitize(row) };
+    if (row.status !== 'offline' && !row.offline_since) return { notCandidate: true, device: sanitize(row) };
+
+    // يخفي أزرار الصيانة فقط — لا يلمس الحالة ولا offline_since ولا maintenance_at
+    const result = await query(
+        `UPDATE devices
+         SET offline_ignored_at = NOW(), updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/**
+ * FEATURE: تعيين/إلغاء تصنيف "جهاز منزلي" (مستثنى من الصيانة الميدانية).
+ * الجهاز يبقى في قائمة الأجهزة، لكنه يخرج من مرشح "طفت اليوم"/المرشحين للصيانة.
+ */
+async function setHomeStatus(id, isHome, assignedBy = null) {
+    const existing = await query('SELECT id, is_home_device FROM devices WHERE id = $1', [id]);
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.is_home_device === isHome) return { unchanged: true, device: sanitize(row) };
+
+    const result = await query(
+        `UPDATE devices
+         SET is_home_device = $2,
+             home_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
+             home_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id, isHome, assignedBy == null ? null : Number(assignedBy)]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/**
+ * FEATURE: تعيين/إزالة تصنيف "جهاز خارجي" فقط — لا يوجد تصنيف "داخلي"؛
+ * إلغاء الخارجي يعيد الجهاز إلى «بدون تحديد».
+ */
+async function setExternalStatus(id, isExternal, assignedBy = null) {
+    const next = isExternal === true;
+    const existing = await query('SELECT id, is_external_device FROM devices WHERE id = $1', [id]);
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.is_external_device === next) return { unchanged: true, device: sanitize(row) };
+
+    const result = await query(
+        `UPDATE devices
+         SET is_external_device = CASE WHEN $2 THEN true ELSE NULL END,
+             external_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
+             external_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id, next, assignedBy == null ? null : Number(assignedBy)]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/** FEATURE: إتمام الصيانة — إعادة الجهاز إلى الحالة النشطة فعلياً بعد الإصلاح */
+async function resumeFromMaintenance(id) {
+    const existing = await query('SELECT id, maintenance_at FROM devices WHERE id = $1', [id]);
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (!row.maintenance_at) return { notMaintenance: true, device: sanitize(row) };
+
+    const result = await query(
+        `UPDATE devices
+         SET maintenance_at = NULL,
+             status = 'online',
+             offline_since = NULL,
+             offline_ignored_at = NULL,
+             last_seen = NOW(),
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+    );
+    return { device: sanitize(result.rows[0]) };
 }
 
 /** إخفاء الحقول الحساسة قبل إرجاع الجهاز للعميل */
@@ -196,12 +604,21 @@ async function getDeviceResources(id) {
 
 module.exports = {
     listDevices,
+    countPendingApproval,
+    countInstalledThisMonth,
     getDevice,
     getDeviceRaw,
     createDevice,
     updateDevice,
+    bulkAssignRoute,
     deleteDevice,
+    reviewApproval,
     markSeen,
+    confirmMaintenance,
+    ignoreMaintenance,
+    setHomeStatus,
+    setExternalStatus,
+    resumeFromMaintenance,
     testDeviceConnection,
     getDeviceResources,
     sanitize,

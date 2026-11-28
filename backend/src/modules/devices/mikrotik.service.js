@@ -6,14 +6,22 @@
  *
  * الوظائف:
  *  - تشفير/فك تشفير كلمات مرور MikroTik (AES)
- *  - الاتصال بجهاز MikroTik عبر RouterOS API
+ *  - الاتصال بجهاز MikroTik عبر RouterOS API (المنفذ 8728) أو SSH (وضع ssh)
  *  - قراءة SSID للواجهات اللاسلكية
  *  - قراءة موارد الجهاز (CPU / الذاكرة / مدة التشغيل / الجهد إن وجد)
  *  - اختبار الاتصال
+ *
+ * وضع الاتصال (device.mikrotik_mode):
+ *  - 'api' (افتراضي): RouterOS API عبر خدمة api — المنفذ الافتراضي 8728
+ *  - 'ssh' : اتصال SSH مشفّر عبر خدمة ssh — المنفذ الافتراضي 22 — مخصص
+ *    لإصدارات RouterOS 6 ولمن لا يريد تفعيل خدمة api إطلاقاً
+ *    (قرار صاحب النظام: راوتره 6.48.6 ولا يريد تفعيل api)
+ *  المصدر الوحيد لبيانات الاكتشاف في الوضعين: /ip neighbor فقط.
  */
 const CryptoJS = require('crypto-js');
 const { RouterOSAPI } = require('node-routeros');
 const config = require('../../shared/config');
+const sshTransport = require('./routeros-ssh.service');
 
 // SECURITY: لا يوجد مفتاح افتراضي — الإنتاج يفشل فوراً بلا مفتاح صريح قوي
 // (المفتاح الافتراضي القديم 'default_key_change_me' كان يسمح بفك تشفير كلمات المرور المخزنة)
@@ -64,15 +72,40 @@ function decryptPassword(encrypted) {
     }
 }
 
+/** وضع اتصال الجهاز: 'api' أو 'ssh' — أي قيمة غير معروفة تعامل كـ api */
+function deviceMode(device) {
+    return String(device && device.mikrotik_mode) === 'ssh' ? 'ssh' : 'api';
+}
+
+/** استخراج المضيف والمنفذ في حال تم إدخال رابط يحوي منفذاً (host:port) */
+function parseHostAndPort(rawHost, currentPort, defaultPort) {
+    if (!rawHost) return { host: '', port: Number(currentPort) || defaultPort };
+    let host = String(rawHost).trim();
+    let port = Number(currentPort) || defaultPort;
+    if (host.includes(':') && !host.includes('::') && host.split(':').length === 2) {
+        const parts = host.split(':');
+        host = parts[0].trim();
+        const p = parseInt(parts[1], 10);
+        if (p > 0 && p <= 65535) port = p;
+    }
+    return { host, port };
+}
+
 /** إنشاء اتصال RouterOS من بيانات جهاز مخزنة */
 function buildConnection(device) {
-    return new RouterOSAPI({
-        host: device.ip_address,
-        port: device.mikrotik_api_port || 8728,
+    const { host, port } = parseHostAndPort(device.ip_address, device.mikrotik_api_port, 8728);
+    const conn = new RouterOSAPI({
+        host,
+        port,
         user: device.mikrotik_username || 'monitor',
         password: decryptPassword(device.mikrotik_password_encrypted),
         timeout: 5000,
     });
+    // منع انهيار الخادم: المكتبة تُصدر 'error' على EventEmitter بلا مستمع بعد نجاح الاتصال،
+    // وأي انقطاع مفاجئ للراوتر كان يسبب Uncaught Exception ويُوقف كل المراقبة.
+    conn.on('error', () => {});
+    conn.on('timeout', () => {});
+    return conn;
 }
 
 /**
@@ -85,6 +118,15 @@ async function getSSID(device) {
     if (!device.mikrotik_password_encrypted) {
         console.warn(`[MikroTik] لا توجد كلمة مرور للجهاز ${device.ip_address}`);
         return null;
+    }
+
+    if (deviceMode(device) === 'ssh') {
+        try {
+            return await sshTransport.getSSIDSsh(device);
+        } catch (e) {
+            console.error(`[MikroTik/SSH] خطأ SSID ${device.ip_address}: ${e.message}`);
+            return null;
+        }
     }
 
     const conn = buildConnection(device);
@@ -114,6 +156,15 @@ async function getSSID(device) {
 async function getResources(device) {
     if (!device.is_mikrotik_linked || !device.ip_address) return null;
     if (!device.mikrotik_password_encrypted) return null;
+
+    if (deviceMode(device) === 'ssh') {
+        try {
+            return await sshTransport.getResourcesSsh(device);
+        } catch (e) {
+            console.error(`[MikroTik/SSH] خطأ قراءة الموارد ${device.ip_address}: ${e.message}`);
+            return null;
+        }
+    }
 
     const conn = buildConnection(device);
     try {
@@ -152,6 +203,14 @@ async function testConnection(device) {
     if (!device.mikrotik_password_encrypted) {
         return { success: false, error: 'لا توجد كلمة مرور MikroTik محفوظة' };
     }
+    if (deviceMode(device) === 'ssh') {
+        // مثل فرع api: الفشل يعيد نتيجة لا ترمي — رسالة عربية واضحة
+        try {
+            return await sshTransport.testConnectionSsh(device);
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    }
     try {
         const conn = buildConnection(device);
         try {
@@ -171,10 +230,81 @@ async function testConnection(device) {
     }
 }
 
+/**
+ * FEATURE: قراءة بيانات اكتشاف الأجهزة من الراوتر
+ * ------------------------------------------------
+ * المصدر الوحيد للبيانات: تبويب Neighbors في Winbox
+ * (/ip neighbor — اكتشاف MNDP/LLDP، نفس القائمة التي يراها المستخدم).
+ *
+ * قرار صريح بطلب صاحب النظام — لا يُقرأ نهائياً ولا يتدخل في هذا الموضوع:
+ *  - جدول التسجيلات اللاسلكية (Active / registration-table)
+ *  - قوة الإشارة بأي شكل
+ *  - جدول ARP ومستأجرو DHCP
+ *
+ * تُقرأ /interface/print فقط لاستخراج عناوين MAC الخاصة بالراوتر نفسه
+ * واستبعادها من النتائج كي لا يظهر الراوتر كجهاز مكتشَف — لا تضيف أي جهاز.
+ *
+ * @param {object} device صف الجهاز المرتبط من قاعدة البيانات (ip/port/user/password مشفرة)
+ * @returns {Promise<{entries: Array, errors: string[]}>} entries = أجهزة Neighbors، errors = أخطاء غير قاتلة
+ */
+async function fetchDiscoveryData(device) {
+    if (!device.ip_address) throw new Error('لا يوجد عنوان IP للراوتر');
+    if (!device.mikrotik_password_encrypted) throw new Error('لا توجد كلمة مرور MikroTik محفوظة للراوتر');
+
+    // وضع ssh: نفس العقد (entries/errors) لكن عبر اتصال SSH مشفّر
+    if (deviceMode(device) === 'ssh') return sshTransport.fetchDiscoveryDataSsh(device);
+
+    const conn = buildConnection(device);
+    const errors = [];
+    try {
+        await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
+
+        const readTable = async (cmd, label) => {
+            try {
+                const rows = await withTimeout(conn.write(cmd), OPERATION_TIMEOUT_MS, label);
+                return Array.isArray(rows) ? rows : [];
+            } catch (e) {
+                errors.push(`${label}: ${e.message}`);
+                return [];
+            }
+        };
+
+        // عناوين MAC للراوتر نفسه — لاستبعاد الراوتر من النتائج فقط (لا تضيف أي جهاز)
+        const interfaces = await readTable('/interface/print', 'الواجهات');
+        const ownMacs = new Set(
+            interfaces.map((i) => String(i['mac-address'] || '').trim().toUpperCase().replace(/-/g, ':')).filter(Boolean)
+        );
+
+        // المصدر الوحيد: تبويب Neighbors (MNDP/LLDP) — حرفياً ما يظهر في Winbox
+        const neighbors = await readTable('/ip/neighbor/print', 'Neighbors');
+
+        const entries = [];
+        for (const row of neighbors) {
+            const mac = String(row['mac-address'] || '').trim().toUpperCase().replace(/-/g, ':');
+            if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) || ownMacs.has(mac)) continue;
+            entries.push({
+                mac,
+                ip: row.address || null,
+                identity: row.identity || null,
+                hostname: row.identity || row['board-name'] || null,
+                interface: row.interface || null,
+                source: 'neighbor',
+            });
+        }
+
+        return { entries, errors };
+    } finally {
+        await safeClose(conn);
+    }
+}
+
 module.exports = {
     encryptPassword,
     decryptPassword,
+    parseHostAndPort,
+    deviceMode,
     getSSID,
     getResources,
     testConnection,
+    fetchDiscoveryData,
 };

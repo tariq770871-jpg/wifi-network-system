@@ -13,15 +13,16 @@ const MAX_LIMIT = 100;
 
 /**
  * @param {object} query - req.query
+ * @param {number} [maxLimit] - حد خاص بالوحدة (الافتراضي MAX_LIMIT للوحدات الأخرى)
  * @returns {{ page: number, limit: number, offset: number }}
  */
-function parsePagination(query = {}) {
+function parsePagination(query = {}, maxLimit = MAX_LIMIT) {
     let page = parseInt(query.page, 10);
     let limit = parseInt(query.limit, 10);
 
     if (!Number.isFinite(page) || page < 1) page = 1;
     if (!Number.isFinite(limit) || limit < 1) limit = DEFAULT_LIMIT;
-    if (limit > MAX_LIMIT) limit = MAX_LIMIT;
+    if (limit > maxLimit) limit = maxLimit;
 
     return { page, limit, offset: (page - 1) * limit };
 }

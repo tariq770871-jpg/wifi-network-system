@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/api_service.dart';
@@ -15,18 +16,24 @@ class _TicketsListScreenState extends State<TicketsListScreen> {
   List<dynamic> _tickets = [];
   bool _loading = true;
   String? _error;
+  bool _isTechnician = false;
+  int? _claimingId;
 
   @override
   void initState() {
     super.initState();
     _loadTickets();
+    _detectRole();
   }
 
   Future<void> _loadTickets() async {
     try {
       final response = await apiService.get('/tickets');
+      // BUGFIX: GET /tickets يعيد { items, pagination } وليس مصفوفة مباشرة —
+      // الكود السابق كان يضع الكائن كاملاً فتظهر بطاقات فاسدة بدل البلاغات
+      final data = response['data'];
       setState(() {
-        _tickets = response['data'] ?? [];
+        _tickets = data is List ? data : (data is Map ? (data['items'] ?? []) : []);
         _loading = false;
       });
     } catch (e) {
@@ -34,6 +41,48 @@ class _TicketsListScreenState extends State<TicketsListScreen> {
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  // FEATURE: تبنّي البلاغ — نستنتج دور المستخدم من حمّلة التوكن (بدون حزم خارجية)
+  Future<void> _detectRole() async {
+    try {
+      final token = await apiService.getToken();
+      if (token == null) return;
+      final parts = token.split('.');
+      if (parts.length != 3) return;
+      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final data = jsonDecode(payload);
+      if (mounted && data is Map && data['role'] == 'technician') {
+        setState(() => _isTechnician = true);
+      }
+    } catch (_) {
+      // توكن غير قابل للفك — يبقى زر التبني مخفياً، والخادم هو حارس الصلاحيات النهائي
+    }
+  }
+
+  Future<void> _claimTicket(int id) async {
+    setState(() => _claimingId = id);
+    try {
+      await apiService.post('/tickets/$id/claim');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تبنّي البلاغ — أصبح معيَّناً لك'), backgroundColor: Colors.green),
+        );
+      }
+      await _loadTickets();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      await _loadTickets();
+    } finally {
+      if (mounted) setState(() => _claimingId = null);
     }
   }
 
@@ -135,6 +184,26 @@ class _TicketsListScreenState extends State<TicketsListScreen> {
                         ],
                       ],
                     ),
+                    // FEATURE: تبنّي البلاغ — زر حجز البلاغ المتاح للفني
+                    if (_isTechnician && ticket['status'] == 'pending' && ticket['assigned_to'] == null) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: _claimingId == ticket['id']
+                            ? const Center(
+                                child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                              )
+                            : ElevatedButton.icon(
+                                onPressed: () => _claimTicket(ticket['id']),
+                                icon: const Icon(Icons.volunteer_activism, size: 18),
+                                label: const Text('تبنّي البلاغ'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.amber.shade600,
+                                  foregroundColor: Colors.white,
+                                ),
+                              ),
+                      ),
+                    ],
                   ],
                 ),
               ),

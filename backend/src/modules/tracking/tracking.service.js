@@ -1,4 +1,5 @@
 const { query } = require('../../shared/db');
+const { scheduleCoordinateCache } = require('../map-tiles/map-tiles.service');
 
 class TrackingService {
     /**
@@ -64,13 +65,23 @@ class TrackingService {
             [userId, lat, lng, heading, speed, battery, signal_dbm, ticket_id]
         );
 
-        return result.rows[0];
+        const log = result.rows[0];
+        // كل إحداثية يرسلها الفني تُحفظ بلاطاتها حول الموقع للعمل دون إنترنت لاحقاً
+        scheduleCoordinateCache({ lat: log.lat, lng: log.lng });
+        return log;
     }
 
     /**
      * Get last known location of all technicians
      */
-    static async getLiveLocations() {
+    static async getLiveLocations(siteId = null) {
+        const params = [];
+        let siteFilter = '';
+        if (siteId) {
+            params.push(Number(siteId));
+            // الموقع المرتبط ببلاغ في الشبكة المختارة فقط — بلا إرجاع كل الفنيين
+            siteFilter = ` AND t.site_id = $${params.length}`;
+        }
         const result = await query(`
             SELECT DISTINCT ON (tl.user_id)
                 tl.user_id,
@@ -81,15 +92,19 @@ class TrackingService {
                 tl.battery,
                 tl.signal_dbm,
                 tl.ticket_id,
+                t.site_id,
                 tl.created_at as last_update,
+                tl.created_at as updated_at,
                 u.full_name,
+                u.username,
                 u.tracking_enabled,
                 u.tracking_veto
             FROM tracking_logs tl
             JOIN users u ON tl.user_id = u.id
-            WHERE u.role = 'technician'
+            LEFT JOIN tickets t ON t.id = tl.ticket_id
+            WHERE u.role = 'technician'${siteFilter}
             ORDER BY tl.user_id, tl.created_at DESC
-        `);
+        `, params);
 
         return result.rows;
     }

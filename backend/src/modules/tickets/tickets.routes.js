@@ -12,6 +12,7 @@ router.get('/',
     [
         query('status').optional().isIn(['pending', 'assigned', 'in_progress', 'completed', 'cancelled']),
         query('assigned_to').optional().isInt({ min: 1 }),
+        query('site_id').optional().isInt({ min: 1 }).withMessage('معرف الشبكة غير صالح'),
         query('page').optional().isInt({ min: 1 }),
         query('limit').optional().isInt({ min: 1, max: 100 }),
     ],
@@ -33,6 +34,7 @@ router.post('/',
         body('priority').optional().isIn(['low', 'medium', 'high', 'urgent']).withMessage('أولوية غير صالحة'),
         body('location_lat').optional().isFloat({ min: -90, max: 90 }),
         body('location_lng').optional().isFloat({ min: -180, max: 180 }),
+        body('site_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرف الشبكة غير صالح'),
     ],
     validateRequest,
     authorize('admin', 'support'),
@@ -44,6 +46,7 @@ router.put('/:id',
         body('title').optional().trim().notEmpty().isLength({ max: 200 }),
         body('status').optional().isIn(['pending', 'assigned', 'in_progress', 'completed', 'cancelled']),
         body('priority').optional().isIn(['low', 'medium', 'high', 'urgent']),
+        body('site_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرف الشبكة غير صالح'),
     ],
     validateRequest,
     // SECURITY: كان مفتوحاً لأي فني — يستطيع تعديل أي بلاغ وتغيير حالته وحتى أولويته
@@ -69,5 +72,7 @@ router.post('/:id/assign',
 );
 router.post('/:id/start', [param('id').isInt({ min: 1 })], validateRequest, authorize('technician'), ticketsController.start);
 router.post('/:id/complete', [param('id').isInt({ min: 1 })], validateRequest, authorize('technician'), ticketsController.complete);
+// FEATURE: تبنّي البلاغ — الفني يتبنّى بلاغاً في انتظار لم يُعيَّن لأي فني (يتحول إلى "معيّن")
+router.post('/:id/claim', [param('id').isInt({ min: 1 })], validateRequest, authorize('technician'), ticketsController.claim);
 
 module.exports = router;

@@ -130,7 +130,7 @@ MIKROTIK_TIMEOUT_MS=8000
 - ✅ **سجلات JSON منظمة + Request-ID correlation (جديد)**
 - ✅ **دليل عمليات: نسخ احتياطي، استعادة، rollback (OPERATIONS.md)**
 - ✅ RTL عربي كامل
-- ✅ خريطة قمر صناعي + OpenStreetMap
+- ✅ خريطة شوارع + قمر صناعي (Esri) مع كاش محلي للعمل دون إنترنت
 
 ## الترخيص
 MIT License

@@ -3,7 +3,7 @@ const router = express.Router();
 const { body, param, query } = require('express-validator');
 const { authenticate, authorize } = require('../../shared/middleware/auth');
 const { validateRequest } = require('../../shared/middleware/validate');
-const { getAll, getById, update, controlTracking, vetoTracking, create, remove, resetPassword } = require('./users.controller');
+const { getAll, getById, update, controlTracking, vetoTracking, create, remove, resetPassword, getMapLayer, updateMapLayer, getMapPosition, updateMapPosition } = require('./users.controller');
 
 router.get('/',
     [
@@ -29,6 +29,27 @@ router.post('/',
     authenticate,
     authorize('admin'),
     create
+);
+// تفضيل طبقة الخريطة — يجب أن يسبق /:id حتى لا يلتقطه تحقق المعرّف الرقمي
+router.get('/me/map-layer', authenticate, getMapLayer);
+router.put('/me/map-layer',
+    [body('map_layer').isIn(['street', 'satellite', 'offline']).withMessage('طبقة الخريطة غير صالحة')],
+    validateRequest,
+    authenticate,
+    updateMapLayer
+);
+// موقع فتح الخريطة لكل حساب على حدة — يسبق /:id حتى لا يلتقطه تحقق المعرّف الرقمي
+router.get('/me/map-position', authenticate, getMapPosition);
+router.put('/me/map-position',
+    [
+        body('source').isIn(['gps', 'manual']).withMessage('نوع الموقع يجب أن يكون gps أو manual'),
+        body('lat').isFloat({ min: -90, max: 90 }).withMessage('خط العرض غير صالح'),
+        body('lng').isFloat({ min: -180, max: 180 }).withMessage('خط الطول غير صالح'),
+        body('zoom').optional().isInt({ min: 3, max: 19 }).withMessage('مستوى التكبير غير صالح'),
+    ],
+    validateRequest,
+    authenticate,
+    updateMapPosition
 );
 router.get('/:id', [param('id').isInt({ min: 1 })], validateRequest, authenticate, getById);
 router.put('/:id',

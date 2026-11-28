@@ -29,8 +29,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   </React.StrictMode>,
 )
 
-// PWA: تسجيل Service Worker (offline + installable)
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// PWA/Web Push: تسجيل Service Worker دائماً (بما في ذلك الخادم المُعروض عبر الروابط العامة)
+// حتى تصل الإشعارات والتنبيهات عند إغلاق التاب أو سكون الجهاز.
+if ('serviceWorker' in navigator && import.meta.env.VITE_PWA !== 'false') {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')

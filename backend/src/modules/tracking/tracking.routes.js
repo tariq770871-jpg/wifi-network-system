@@ -24,7 +24,14 @@ router.post('/log',
     authorize('technician'),
     logLocation
 );
-router.get('/live', authenticate, authorize('admin', 'support'), getLiveLocations);
+// FEATURE: ?site_id=N يقيّد الفنيين الظاهرين بشبكة البلاغ المرتبط بمواقعهم
+router.get('/live',
+    [query('site_id').optional().isInt({ min: 1 }).withMessage('معرف الشبكة غير صالح')],
+    validateRequest,
+    authenticate,
+    authorize('admin', 'support'),
+    getLiveLocations
+);
 router.get('/path/:userId',
     [
         param('userId').isInt({ min: 1 }),

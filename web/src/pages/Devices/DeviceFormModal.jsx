@@ -1,57 +1,134 @@
 import { useState, useEffect } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
+import { networkRoutesApi } from '../../services/network-routes.service'
+import { sitesApi } from '../../services/sites.service'
+import { usersApi } from '../../services/users.service'
+import { useAuthStore } from '../../hooks/useAuth'
+import { useSiteStore } from '../../hooks/useSiteStore'
 import LocationPicker from './LocationPicker'
 import toast from 'react-hot-toast'
 import { X, Router, Loader2 } from 'lucide-react'
 
-const DEVICE_TYPES = [
-  { value: 'router', label: 'راوتر' },
-  { value: 'switch', label: 'سويتش' },
-  { value: 'access_point', label: 'نقطة وصول' },
-  { value: 'antenna', label: 'هوائي' },
-  { value: 'other', label: 'أخرى' },
-]
-const STATUSES = [
-  { value: 'online', label: 'متصل' },
-  { value: 'offline', label: 'غير متصل' },
-  { value: 'maintenance', label: 'صيانة' },
-]
-const COORD_SOURCES = [
-  { value: 'gps', label: 'GPS' },
-  { value: 'manual', label: 'يدوي' },
-  { value: 'mikrotik', label: 'MikroTik' },
-]
-
 const inputCls = 'w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/60 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-primary/40 focus:border-primary outline-none transition-all'
 
-const EMPTY = {
-  name: '', device_type: 'router', model: '', manufacturer: '', serial_number: '',
-  mac_address: '', ip_address: '', status: 'offline', notes: '',
-  location: null, // { lat, lng, source, accuracy }
-  installed_at: '', is_mikrotik_linked: false, mikrotik_username: 'monitor',
-  mikrotik_api_port: 8728, mikrotik_password: '',
+// FEATURE: آخر إحداثية يدوية — تُستخدم لتسريع إضافة أجهزة متقاربة ميدانياً
+const LAST_MANUAL_LOCATION_KEY = 'wifi_last_manual_location'
+
+function readLastManualLocation() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_MANUAL_LOCATION_KEY) || 'null')
+    if (!v || !Number.isFinite(Number(v.lat)) || !Number.isFinite(Number(v.lng))) return null
+    return { lat: Number(v.lat), lng: Number(v.lng), source: 'manual', accuracy: null }
+  } catch {
+    return null
+  }
 }
 
-/** نموذج إضافة/تعديل جهاز — كل بيانات الجهاز + منتقي الموقع GPS/يدوي */
+// FEATURE: تاريخ اليوم بالتوقيت المحلي (لا UTC) حتى لا ينزلق يوم التركيب عند الفرق الزمني
+function todayLocal() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+const EMPTY = {
+  name: '',
+  device_number: '',
+  visible_network_number: '',
+  customer_name: '',
+  customer_phone: '',
+  device_type: 'router',
+  model: '',
+  notes: '',
+  installed_by: '',
+  location: null,
+  location_address: '',
+  // قيم مخفية محفوظة للتوافق مع البيانات القديمة — اختيارية بالكامل في النموذج المبسّط
+  ip_address: '',
+  status: 'offline',
+  site_id: '',
+  route_id: '',
+  // '' = بدون تحديد (اختياري)، 'true' = خارجي — أُزيل تصنيف «داخلي»
+  is_external_device: '',
+  installed_at: '',
+  manufacturer: '',
+  serial_number: '',
+  mac_address: '',
+}
+
+/** نموذج إضافة/تعديل جهاز مبسّط: بيانات الفني فقط + الموقع، والمطابقة الفنية تتم تلقائياً */
 export default function DeviceFormModal({ device, onClose, canEdit }) {
   const isEdit = !!device
   const [form, setForm] = useState(EMPTY)
   const [errors, setErrors] = useState({})
+  const [touched, setTouched] = useState({})
+  const [submitted, setSubmitted] = useState(false)
+  const [manualFocusToken, setManualFocusToken] = useState(0)
+  const [restoredLocation, setRestoredLocation] = useState(false)
+  // التاريخ الأصلي عند التعديل — يُترَك كما هو في التعديلات العادية
+  const [originalInstalledAt, setOriginalInstalledAt] = useState('')
   const queryClient = useQueryClient()
+  const currentUser = useAuthStore((s) => s.user)
+  const { selectedSiteId } = useSiteStore()
+
+  // FEATURE: اختيار الشبكة صريح في النموذج — قراءته متاحة لجميع الأدوار (الفني أيضاً)
+  const { data: sitesRaw } = useQuery({
+    queryKey: ['sites', 'device-form'],
+    queryFn: () => sitesApi.getAll({ limit: 100 }),
+  })
+  const sitesPayload = sitesRaw?.data?.items ?? sitesRaw?.data ?? []
+  const siteOptions = Array.isArray(sitesPayload) ? sitesPayload : []
+
+  const { data: usersRaw } = useQuery({
+    queryKey: ['users', 'installers'],
+    queryFn: () => usersApi.getAll({ limit: 100 }),
+  })
+  const usersPayload = usersRaw?.data?.items ?? usersRaw?.data ?? []
+  const users = Array.isArray(usersPayload) ? usersPayload : []
+  const installers = users.filter((u) => ['technician', 'admin', 'support'].includes(u.role))
+
+  // FEATURE: اختيار المسار عند الإضافة/التعديل — المسار يحدد شبكة الجهاز تلقائياً في الخادم
+  const { data: routesData } = useQuery({
+    queryKey: ['network-routes', 'device-form'],
+    queryFn: () => networkRoutesApi.getAll(),
+  })
+  const fetchedRoutes = Array.isArray(routesData?.data) ? routesData.data : []
+  const routeOptions = fetchedRoutes.some((r) => String(r.id) === String(device?.route_id))
+    ? fetchedRoutes
+    : (device?.route_id
+      ? [...fetchedRoutes, {
+          id: device.route_id,
+          name: device.route_name || `مسار ${device.route_id}`,
+          site_id: device.site_id,
+          site_name: device.site_name || null,
+        }]
+      : fetchedRoutes)
 
   useEffect(() => {
     if (device) {
+      const installedAt = device.installed_at ? String(device.installed_at).slice(0, 10) : ''
+      setOriginalInstalledAt(installedAt)
       setForm({
+        ...EMPTY,
         name: device.name || '',
+        device_number: device.device_number || device.name || '',
+        visible_network_number: device.visible_network_number || '',
+        customer_name: device.customer_name || '',
+        customer_phone: device.customer_phone || '',
         device_type: device.device_type || 'router',
         model: device.model || '',
+        notes: device.notes || '',
+        installed_by: device.installed_by ? String(device.installed_by) : '',
+        location_address: device.location_address || '',
+        ip_address: device.ip_address || '',
+        status: device.status || 'offline',
+        site_id: device.site_id ? String(device.site_id) : '',
+        route_id: device.route_id ? String(device.route_id) : '',
+        is_external_device: device.is_external_device === true ? 'true' : '',
+        installed_at: installedAt,
         manufacturer: device.manufacturer || '',
         serial_number: device.serial_number || '',
         mac_address: device.mac_address || '',
-        ip_address: device.ip_address || '',
-        status: device.status || 'offline',
-        notes: device.notes || '',
         location: device.location_lat != null && device.location_lng != null
           ? {
               lat: device.location_lat,
@@ -60,59 +137,112 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
               accuracy: device.gps_accuracy ?? null,
             }
           : null,
-        installed_at: device.installed_at ? String(device.installed_at).slice(0, 10) : '',
-        is_mikrotik_linked: !!device.is_mikrotik_linked,
-        mikrotik_username: device.mikrotik_username || 'monitor',
-        mikrotik_api_port: device.mikrotik_api_port || 8728,
-        mikrotik_password: '', // لا تُعرض أبداً — تُكتب فقط عند التغيير
       })
+    } else {
+      setOriginalInstalledAt('')
+      setRestoredLocation(false)
+      setForm((f) => ({
+        ...f,
+        // FEATURE: الشبكة الافتراضية هي الشبكة المختارة في المبدّل العام، وقابلة للتغيير هنا
+        site_id: f.site_id || (selectedSiteId !== 'all' && selectedSiteId ? String(selectedSiteId) : ''),
+        installed_by: currentUser?.id ? String(currentUser.id) : '',
+        // FEATURE: تعبئة تلقائية بتاريخ اليوم عند الإضافة — قابلة للتعديل يدوياً
+        installed_at: todayLocal(),
+      }))
+      // استعادة آخر إحداثية يدوية في جهاز جديد فقط — التعديل لا يلمس موقع الجهاز الحالي
+      const saved = readLastManualLocation()
+      if (saved) {
+        setForm((f) => ({ ...f, location: saved }))
+        setRestoredLocation(true)
+      }
     }
-  }, [device])
+  }, [device, currentUser?.id, selectedSiteId])
 
   const mutation = useMutation({
     mutationFn: (payload) => (isEdit ? devicesApi.update(device.id, payload) : devicesApi.create(payload)),
     onSuccess: (resp) => {
-      // مزامنة عابرة للتبويبات: كل مساحة عرض للجهاز تُحدّث فوراً
       queryClient.invalidateQueries({ queryKey: ['devices'] })
       queryClient.invalidateQueries({ queryKey: ['devices-map'] })
       queryClient.invalidateQueries({ queryKey: ['map-points'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      toast.success(isEdit ? 'تم تحديث الجهاز — تزامنت القائمة والخريطة والداشبورد' : 'تمت إضافة الجهاز — يظهر الآن في الأجهزة والخريطة والداشبورد')
+      queryClient.invalidateQueries({ queryKey: ['network-routes'] })
+      const matched = !!resp?.data?.neighbor_matched_now
+      const pending = resp?.data?.approval_status === 'pending'
+      toast.success(pending
+        ? 'تم إرسال الجهاز للمدير/الدعم — يظهر الآن بشارة «بانتظار الموافقة»'
+        : matched
+          ? 'تمت إضافة الجهاز ومطابقته مع الأجهزة الظاهرة في MikroTik فوراً'
+          : (isEdit
+            ? 'تم تحديث الجهاز — تزامنت القائمة والخريطة والداشبورد'
+            : 'تم حفظ الجهاز — سيُفعّل تلقائياً عند أول ظهور له في MikroTik'))
       onClose()
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الحفظ', { duration: 6000 }),
   })
 
-  const set = (key, val) => setForm((f) => ({ ...f, [key]: val }))
+  function fieldError(key, raw) {
+    const value = String(raw ?? '').trim()
+    if (key === 'device_number' && !value) return 'رقم الجهاز مطلوب — اكتب الاسم أو الرقم الظاهر للفني'
+    if (key === 'customer_phone' && value && !/^[0-9+\-\s()]{5,30}$/.test(value)) {
+      return 'رقم التلفون غير صالح — استخدم أرقاماً ورموز الهاتف فقط'
+    }
+    return ''
+  }
 
-  const handlePick = (loc) => {
+  const set = (key, val) => {
+    setForm((f) => ({ ...f, [key]: val }))
+    setTouched((t) => ({ ...t, [key]: true }))
+    setErrors((e) => ({ ...e, [key]: fieldError(key, val) }))
+  }
+
+  const errorFor = (key) => (submitted || touched[key]) ? errors[key] : null
+
+  // اختيار مسار من شبكة أخرى يحدّث شبكة الجهاز معه — الخادم يرفض أي تعارض بينهما
+  const changeRoute = (routeId) => {
+    const route = routeOptions.find((r) => String(r.id) === routeId)
     setForm((f) => ({
       ...f,
-      location: loc,
-      // الدقة تُحفظ تلقائياً مع مصدر GPS
-      ...(loc.source === 'gps' ? {} : {}),
+      route_id: routeId,
+      site_id: route?.site_id ? String(route.site_id) : f.site_id,
     }))
+  }
+  // تغيير الشبكة يدوياً يلغي المسار إن كان تابعاً لشبكة أخرى (الخادم يمنع التعارض بينهما)
+  const changeSite = (siteId) => {
+    const route = routeOptions.find((r) => String(r.id) === String(form.route_id))
+    setForm((f) => ({
+      ...f,
+      site_id: siteId,
+      route_id: route && siteId && String(route.site_id ?? '') !== String(siteId) ? '' : f.route_id,
+    }))
+  }
+  const weakGps = form.location?.source === 'gps' && form.location.accuracy != null && form.location.accuracy > 50
+
+  const handlePick = (loc) => {
+    setForm((f) => ({ ...f, location: loc }))
+    setRestoredLocation(false)
     setErrors((e) => ({ ...e, location: undefined }))
+    if (loc?.source === 'manual' && loc.lat != null && loc.lng != null) {
+      try {
+        localStorage.setItem(LAST_MANUAL_LOCATION_KEY, JSON.stringify({ lat: loc.lat, lng: loc.lng }))
+      } catch { /* التخزين غير متاح — النموذج يعمل بالذاكرة فقط */ }
+    }
+  }
+
+  // زر واضح لمسح الإحداثية المحفوظة قبل إضافة جهاز في موقع بعيد تماماً
+  const clearSavedLocation = () => {
+    setForm((f) => ({ ...f, location: null }))
+    setRestoredLocation(false)
+    try { localStorage.removeItem(LAST_MANUAL_LOCATION_KEY) } catch { /* تجاهل */ }
   }
 
   const validate = () => {
-    const e = {}
-    if (!form.name.trim()) e.name = 'اسم الجهاز مطلوب'
-    if (form.ip_address && !/^\d{1,3}(\.\d{1,3}){3}$/.test(form.ip_address) && !form.ip_address.includes(':')) {
-      e.ip_address = 'عنوان IP غير صالح'
+    const e = {
+      device_number: fieldError('device_number', form.device_number),
+      customer_phone: fieldError('customer_phone', form.customer_phone),
     }
-    const mac = form.mac_address.trim()
-    if (mac && !/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(mac)) {
-      e.mac_address = 'الصيغة المطلوبة AA:BB:CC:DD:EE:FF'
-    }
-    if (form.is_mikrotik_linked && !form.ip_address.trim()) {
-      e.ip_address = 'عنوان IP مطلوب لربط MikroTik'
-    }
-    if (form.location?.source !== 'gps' && form.location) {
-      // تحديد يدوي — لا دقة
-    }
+    setSubmitted(true)
     setErrors(e)
-    return Object.keys(e).length === 0
+    return !e.device_number && !e.customer_phone
   }
 
   const submit = (ev) => {
@@ -122,35 +252,46 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
       return
     }
     const payload = {
-      name: form.name.trim(),
+      name: form.device_number.trim(),
+      device_number: form.device_number.trim(),
+      visible_network_number: form.visible_network_number.trim() || null,
+      customer_name: form.customer_name.trim() || null,
+      customer_phone: form.customer_phone.trim() || null,
       device_type: form.device_type,
       model: form.model.trim() || null,
+      notes: form.notes.trim() || null,
+      installed_by: form.installed_by ? Number(form.installed_by) : null,
+      location_lat: form.location?.lat ?? null,
+      location_lng: form.location?.lng ?? null,
+      location_address: form.location_address.trim() || null,
+      coordinate_source: form.location ? form.location.source : null,
+      gps_accuracy: form.location?.source === 'gps' ? form.location.accuracy : null,
+      // FEATURE: التعديل العادي لا يلمس تاريخ التركيب الأصلي؛ الزر/الحقل وحدهما يغيّرانه
+      ...(isEdit && form.installed_at === originalInstalledAt ? {} : { installed_at: form.installed_at || null }),
+      // قيم مخفية اختيارية تُحفظ كما كانت عند التعديل
+      ip_address: form.ip_address.trim() || null,
+      status: form.status,
+      site_id: form.site_id ? Number(form.site_id) : null,
+      route_id: form.route_id ? Number(form.route_id) : null,
+      // التصنيف اختياري تماماً: خارجي فقط أو بدون تحديد (لا تصنيف داخلي)
+      is_external_device: form.is_external_device === 'true' ? true : null,
       manufacturer: form.manufacturer.trim() || null,
       serial_number: form.serial_number.trim() || null,
       mac_address: form.mac_address.trim() || null,
-      ip_address: form.ip_address.trim() || null,
-      status: form.status,
-      notes: form.notes.trim() || null,
-      location_lat: form.location?.lat ?? null,
-      location_lng: form.location?.lng ?? null,
-      // مصدر الإحداثية + الدقة: GPS يحفظ الدقة المقاسة، اليدوي بلا دقة
-      coordinate_source: form.location ? form.location.source : null,
-      gps_accuracy: form.location?.source === 'gps' ? form.location.accuracy : null,
-      installed_at: form.installed_at || null,
-      is_mikrotik_linked: form.is_mikrotik_linked,
-      mikrotik_username: form.mikrotik_username,
-      mikrotik_api_port: Number(form.mikrotik_api_port) || 8728,
-      ...(form.mikrotik_password ? { mikrotik_password: form.mikrotik_password } : {}),
     }
     mutation.mutate(payload)
   }
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={isEdit ? 'تعديل جهاز' : 'إضافة جهاز'}>
-      <div className="absolute inset-0 bg-black/50 modal-backdrop" onClick={onClose} />
-      <div className="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto animate-fade-in-scale">
-        {/* Header */}
-        <div className="sticky top-0 bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700/50 px-5 py-4 flex items-center justify-between z-10">
+    <div
+      className="fixed inset-0 z-[1000] overflow-y-auto bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center p-2 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEdit ? 'تعديل جهاز' : 'إضافة جهاز'}
+    >
+      <div className="fixed inset-0" onClick={onClose} />
+      <div className="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-2xl my-auto max-h-[90vh] flex flex-col overflow-hidden animate-fade-in-scale z-10 border border-gray-100 dark:border-gray-700">
+        <div className="flex-shrink-0 bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700/50 px-5 py-3.5 flex items-center justify-between z-10">
           <div className="flex items-center gap-2.5">
             <div className="gradient-primary p-2 rounded-lg text-white"><Router size={18} /></div>
             <h2 className="font-bold text-gray-900 dark:text-white">{isEdit ? `تعديل الجهاز: ${device?.name}` : 'إضافة جهاز جديد'}</h2>
@@ -160,127 +301,213 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
           </button>
         </div>
 
-        <form onSubmit={submit} className="p-5 space-y-4">
-          {/* البيانات الأساسية */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="device-name" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">اسم الجهاز *</label>
-              <input id="device-name" className={inputCls} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="مثال: راوتر الحي الرئيسي" />
-              {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">نوع الجهاز</label>
-              <select className={inputCls} value={form.device_type} onChange={(e) => set('device_type', e.target.value)}>
-                {DEVICE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الموديل</label>
-              <input className={inputCls} value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="مثال: hAP ac²" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الشركة المصنّعة</label>
-              <input className={inputCls} value={form.manufacturer} onChange={(e) => set('manufacturer', e.target.value)} placeholder="مثال: MikroTik" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الرقم التسلسلي</label>
-              <input className={inputCls} value={form.serial_number} onChange={(e) => set('serial_number', e.target.value)} placeholder="مثال: HEE8-XXXX" dir="ltr" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">عنوان MAC</label>
-              <input className={inputCls} value={form.mac_address} onChange={(e) => set('mac_address', e.target.value)} placeholder="AA:BB:CC:DD:EE:FF" dir="ltr" />
-              {errors.mac_address && <p className="text-xs text-red-500 mt-1">{errors.mac_address}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">عنوان IP</label>
-              <input className={inputCls} value={form.ip_address} onChange={(e) => set('ip_address', e.target.value)} placeholder="192.168.88.1" dir="ltr" />
-              {errors.ip_address && <p className="text-xs text-red-500 mt-1">{errors.ip_address}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الحالة</label>
-              <select className={inputCls} value={form.status} onChange={(e) => set('status', e.target.value)}>
-                {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">تاريخ التركيب</label>
-              <input type="date" className={inputCls} value={form.installed_at} onChange={(e) => set('installed_at', e.target.value)} />
-            </div>
-          </div>
+        <div className="flex-1 overflow-y-auto p-5">
+          <form id="device-modal-form" onSubmit={submit} className="space-y-4">
+            {/* الحقول الأساسية — تظهر أولاً وتتحقق فور الكتابة */}
+            <section className="rounded-2xl border border-emerald-200 dark:border-emerald-700/50 bg-emerald-50/50 dark:bg-emerald-500/5 p-3 sm:p-4">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <h3 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">الحقول الأساسية</h3>
+                <span className="text-[10px] text-emerald-700/70 dark:text-emerald-400/70">حقل واحد مطلوب فقط، والباقي اختياري</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                <div>
+                  <label htmlFor="device-number" className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">رقم الجهاز *</label>
+                  <input
+                    id="device-number"
+                    className={`${inputCls} ${errorFor('device_number') ? 'border-red-400 focus:ring-red-400/30' : ''}`}
+                    value={form.device_number}
+                    onChange={(e) => set('device_number', e.target.value)}
+                    onBlur={() => setTouched((t) => ({ ...t, device_number: true }))}
+                    placeholder="مثال: DEV-105 أو MK_10.0.0.107"
+                    aria-invalid={!!errorFor('device_number')}
+                  />
+                  {errorFor('device_number') && <p className="text-[11px] text-red-500 mt-1">{errorFor('device_number')}</p>}
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="device-model" className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">نوع الجهاز / الموديل</label>
+                  <input id="device-model" className={inputCls} value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="مثال: MikroTik hAP ac² أو سويتش 8 منافذ" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">اسم العميل الرباعي</label>
+                  <input className={inputCls} value={form.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="الاسم الرباعي للعميل" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم تلفون العميل</label>
+                  <input
+                    className={`${inputCls} ${errorFor('customer_phone') ? 'border-red-400 focus:ring-red-400/30' : ''}`}
+                    value={form.customer_phone}
+                    onChange={(e) => set('customer_phone', e.target.value)}
+                    onBlur={() => setTouched((t) => ({ ...t, customer_phone: true }))}
+                    placeholder="05xxxxxxxx"
+                    dir="ltr"
+                    aria-invalid={!!errorFor('customer_phone')}
+                  />
+                  {errorFor('customer_phone') && <p className="text-[11px] text-red-500 mt-1">{errorFor('customer_phone')}</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الفني المركّب</label>
+                  <select className={inputCls} value={form.installed_by} onChange={(e) => set('installed_by', e.target.value)}>
+                    <option value="">بدون تحديد</option>
+                    {installers.map((u) => <option key={u.id} value={String(u.id)}>{u.full_name || u.username}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="device-site" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الشبكة</label>
+                  <select id="device-site" className={inputCls} value={form.site_id} onChange={(e) => changeSite(e.target.value)}>
+                    <option value="">بدون شبكة</option>
+                    {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
+                  </select>
+                  <p className="text-[10px] text-gray-400 mt-1">الشبكة المختارة في الأعلى هي الافتراضية — يمكنك تغييرها هنا</p>
+                </div>
+                <div>
+                  <label htmlFor="device-route" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">المسار (اختياري)</label>
+                  <select id="device-route" className={inputCls} value={form.route_id} onChange={(e) => changeRoute(e.target.value)}>
+                    <option value="">بدون مسار</option>
+                    {routeOptions.map((r) => (
+                      <option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-gray-400 mt-1">اختيار المسار يحدّد شبكة الجهاز تلقائياً</p>
+                </div>
+                <div className="sm:col-span-2 flex items-end gap-2 flex-wrap">
+                  <div className="flex-1 min-w-[160px]">
+                    <label htmlFor="installed-at" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">تاريخ التركيب</label>
+                    <input
+                      id="installed-at"
+                      type="date"
+                      dir="ltr"
+                      className={inputCls}
+                      value={form.installed_at}
+                      onChange={(e) => set('installed_at', e.target.value)}
+                      aria-label="تاريخ التركيب"
+                    />
+                  </div>
+                  {isEdit && (
+                    <button
+                      type="button"
+                      onClick={() => set('installed_at', todayLocal())}
+                      title="يحدّث تاريخ التركيب فقط بدون لمس بقية بيانات الجهاز"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-bold border border-emerald-200 dark:border-emerald-600/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors whitespace-nowrap"
+                    >
+                      تعيين كتركيب جديد اليوم
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
 
-          {/* الموقع */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
-              موقع الجهاز
-              {form.location?.source === 'gps' && form.location.accuracy != null && (
-                <span className="text-emerald-600 dark:text-emerald-400 font-normal"> — دقة GPS: ±{form.location.accuracy}م</span>
+            {/* الموقع — GPS مع بيان الدقة، والتحديد اليدوي متاح من البداية */}
+            <section className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 sm:p-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                <label className="text-xs font-bold text-gray-700 dark:text-gray-200">الموقع (اختياري)</label>
+                {form.location?.source === 'gps' && (
+                  <span className={`text-[11px] font-bold rounded-lg px-2 py-1 ${weakGps ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'}`}>
+                    {weakGps ? 'GPS بدقة منخفضة' : 'GPS'} {form.location.accuracy != null ? `±${form.location.accuracy}م` : ''}
+                  </span>
+                )}
+                {form.location?.source === 'manual' && (
+                  <span className="text-[11px] font-bold rounded-lg px-2 py-1 bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">تحديد يدوي</span>
+                )}
+              </div>
+
+              {weakGps && (
+                <div className="mb-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-800/50 dark:bg-amber-500/10 dark:text-amber-200" role="status">
+                  <span className="flex-1">دقة GPS ضعيفة (±{form.location.accuracy}م). حدّد الموقع يدوياً على الخريطة للحصول على إحداثية أدق.</span>
+                  <button
+                    type="button"
+                    onClick={() => setManualFocusToken((v) => v + 1)}
+                    className="min-h-[44px] px-3 rounded-lg bg-amber-500 text-white font-bold hover:bg-amber-600 transition-colors flex-shrink-0"
+                  >
+                    تحديد يدوي الآن
+                  </button>
+                </div>
               )}
-            </label>
-            <LocationPicker value={form.location} onPick={handlePick} />
-            {form.location && (
-              <div className="flex items-center gap-2 mt-2">
-                <span className="text-xs text-gray-500 dark:text-gray-400 font-mono" dir="ltr">
-                  {form.location.lat.toFixed(6)}, {form.location.lng.toFixed(6)}
-                </span>
-                <button type="button" onClick={() => set('location', null)} className="text-xs text-red-500 hover:underline">
-                  إزالة الموقع
-                </button>
-              </div>
-            )}
-          </div>
 
-          {/* MikroTik */}
-          <div className="border border-gray-100 dark:border-gray-700/50 rounded-xl p-4 space-y-3">
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.is_mikrotik_linked}
-                onChange={(e) => set('is_mikrotik_linked', e.target.checked)}
-                className="w-4 h-4 rounded accent-primary"
+              {restoredLocation && form.location && (
+                <div className="mb-2 flex items-start gap-2 flex-wrap rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] leading-relaxed text-blue-800 dark:border-blue-800/50 dark:bg-blue-500/10 dark:text-blue-200" role="status">
+                  <span className="flex-1 min-w-[180px]">
+                    استخدمنا آخر إحداثية يدوية محفوظة لتسريع الإضافة. إن كان الجهاز في موقع بعيد تماماً، امسحها وحدّد موقعه من الخريطة.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearSavedLocation}
+                    className="min-h-[44px] px-3 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 transition-colors"
+                  >
+                    مسح المحفوظة
+                  </button>
+                </div>
+              )}
+
+              <LocationPicker
+                value={form.location}
+                onPick={handlePick}
+                manualFocusToken={manualFocusToken}
               />
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">ربط بجهاز MikroTik (مراقبة حية)</span>
-            </label>
-            {form.is_mikrotik_linked && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {form.location && (
+                <div className="flex items-center justify-between gap-2 mt-2 flex-wrap">
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-mono" dir="ltr">
+                    {form.location.lat.toFixed(6)}, {form.location.lng.toFixed(6)}
+                  </span>
+                  <button type="button" onClick={clearSavedLocation} className="min-h-[44px] px-3 text-xs text-red-500 hover:underline" title="تُحذف أيضاً الإحداثية المحفوظة حتى لا تظهر مجدداً">
+                    إزالة الموقع والمحفوظ
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* باقي الحقول اختيارية بالكامل — مطوية حتى يبقى النموذج سريعاً */}
+            <details className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3">
+              <summary className="cursor-pointer min-h-[44px] flex items-center text-xs font-bold text-gray-600 dark:text-gray-300">
+                بيانات إضافية (اختيارية) — رقم الشبكة، العنوان، التصنيف، ملاحظة
+              </summary>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">مستخدم API</label>
-                  <input className={inputCls} value={form.mikrotik_username} onChange={(e) => set('mikrotik_username', e.target.value)} dir="ltr" />
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم الشبكة الظاهرة</label>
+                  <input className={inputCls} value={form.visible_network_number} onChange={(e) => set('visible_network_number', e.target.value)} placeholder="رقم الشبكة كما يظهر للفني" dir="ltr" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">منفذ API</label>
-                  <input type="number" min="1" max="65535" className={inputCls} value={form.mikrotik_api_port} onChange={(e) => set('mikrotik_api_port', e.target.value)} dir="ltr" />
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">التصنيف</label>
+                  <select className={inputCls} value={form.is_external_device} onChange={(e) => set('is_external_device', e.target.value)}>
+                    <option value="">بدون تحديد</option>
+                    <option value="true">خارجي</option>
+                  </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
-                    كلمة المرور {isEdit && <span className="font-normal text-gray-400">(اتركها فارغة للإبقاء)</span>}
-                  </label>
-                  <input type="password" className={inputCls} value={form.mikrotik_password} onChange={(e) => set('mikrotik_password', e.target.value)} dir="ltr" autoComplete="new-password" />
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">العنوان</label>
+                  <input className={inputCls} value={form.location_address} onChange={(e) => set('location_address', e.target.value)} placeholder="الحي / الشارع / أقرب معلم" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">ملاحظة</label>
+                  <textarea className={inputCls} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="أي تفاصيل إضافية عن الجهاز أو التركيب…" />
                 </div>
               </div>
-            )}
-          </div>
+            </details>
 
-          {/* ملاحظات */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">ملاحظات</label>
-            <textarea className={inputCls} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="أي تفاصيل إضافية عن الجهاز أو التركيب…" />
-          </div>
+            <p className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400 bg-blue-50/70 dark:bg-blue-500/10 rounded-lg px-3 py-2">
+              سيُطابق الجهاز مع MikroTik Neighbors بالاسم أو الهوية أو IP أو MAC، وإن لم يظهر بعد فسيُفعَّل تلقائياً عند أول ظهور له.
+            </p>
+          </form>
+        </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/50">
-            <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              disabled={mutation.isPending}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/25 transition-all disabled:opacity-60"
-            >
-              {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
-              {isEdit ? 'حفظ التعديلات' : 'إضافة الجهاز'}
-            </button>
-          </div>
-        </form>
+        <div className="flex-shrink-0 bg-gray-50 dark:bg-gray-900/70 border-t border-gray-100 dark:border-gray-700/50 px-5 py-3.5 flex items-center justify-end gap-2 z-10">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+          >
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            form="device-modal-form"
+            disabled={mutation.isPending || (canEdit === false)}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/25 transition-all disabled:opacity-60 cursor-pointer"
+          >
+            {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+            {isEdit ? 'حفظ التعديلات' : 'إضافة الجهاز'}
+          </button>
+        </div>
       </div>
     </div>
   )

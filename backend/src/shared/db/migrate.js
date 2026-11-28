@@ -93,7 +93,7 @@ const migrations = [
         gps_accuracy DOUBLE PRECISION,
         installed_at TIMESTAMP WITH TIME ZONE,
         installed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-        status VARCHAR(20) DEFAULT 'offline' CHECK (status IN ('online', 'offline', 'maintenance')),
+        status VARCHAR(20) DEFAULT 'offline' CHECK (status IN ('online', 'offline')),
         is_mikrotik_linked BOOLEAN DEFAULT false,
         mikrotik_username VARCHAR(50) DEFAULT 'monitor',
         mikrotik_api_port INTEGER DEFAULT 8728,
@@ -177,7 +177,299 @@ const migrations = [
     )`,
     `CREATE INDEX IF NOT EXISTS subscriptions_status_idx ON subscriptions (status)`,
     `CREATE INDEX IF NOT EXISTS subscriptions_end_date_idx ON subscriptions (end_date)`,
-    `CREATE INDEX IF NOT EXISTS subscriptions_device_idx ON subscriptions (device_id)`
+    `CREATE INDEX IF NOT EXISTS subscriptions_device_idx ON subscriptions (device_id)`,
+
+    // ─── FEATURE: الشبكات/المواقع (Sites) — تجميع البلاغات والأجهزة حسب شبكة العملاء ───
+    // كل "شبكة" عند العميل = موقع تشغيل مستقل له راوتراته وبلاغاته؛ الفريق الفني واحد للجميع
+    `CREATE TABLE IF NOT EXISTS sites (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        location VARCHAR(200),
+        notes TEXT,
+        is_active BOOLEAN DEFAULT true,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    // ─── FEATURE: ربط الشبكة/الموقع بأجهزة MikroTik ───
+    // نفس نمط حقول الربط في جدول devices: api (8728) أو ssh (22)، وكلمة المرور مشفّرة.
+    // ADD COLUMN IF NOT EXISTS آمن تماماً على المواقع الحالية (2, 3, 12, 13) وأجهزتها.
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_host VARCHAR(255)`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_port INTEGER DEFAULT 8728`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_username VARCHAR(50)`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_password_encrypted TEXT`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_mode VARCHAR(10) DEFAULT 'api'`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_enabled BOOLEAN DEFAULT false`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS last_sync_at TIMESTAMP WITH TIME ZONE`,
+    `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'sites_mikrotik_mode_check') THEN
+            ALTER TABLE sites ADD CONSTRAINT sites_mikrotik_mode_check
+                CHECK (mikrotik_mode IN ('api', 'ssh'));
+        END IF;
+    END $$`,
+    // ربط البلاغات والأجهزة بالشبكة (nullable — البيانات القديمة تبقى بلا شبكة وتظهر في "الكل")
+    `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS tickets_site_idx ON tickets (site_id)`,
+    `CREATE INDEX IF NOT EXISTS devices_site_idx ON devices (site_id)`,
+
+    // ─── FEATURE: اكتشاف الأجهزة تلقائياً من MikroTik (Neighbors/ARP/DHCP/WiFi) ───
+    // بيانات الاكتشاف: اسم الجهاز على الشبكة، المصدر، الراوتر المكتشِف، الواجهة، قوة الإشارة
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS hostname VARCHAR(100)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS discovery_source VARCHAR(30)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS discovered_from VARCHAR(45)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS interface_name VARCHAR(100)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS signal_strength VARCHAR(50)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS is_auto_discovered BOOLEAN DEFAULT false`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS discovery_updated_at TIMESTAMP WITH TIME ZONE`,
+    `CREATE INDEX IF NOT EXISTS devices_status_idx ON devices (status)`,
+    `CREATE INDEX IF NOT EXISTS devices_last_seen_idx ON devices (last_seen)`,
+    `CREATE INDEX IF NOT EXISTS devices_discovery_idx ON devices (discovery_source)`,
+    // إعدادات عامة (مفتاح/قيمة) — فترة الجلب التلقائي من MikroTik (الافتراضي 5 ثوانٍ = 5s)
+    `CREATE TABLE IF NOT EXISTS app_settings (
+        key VARCHAR(100) PRIMARY KEY,
+        value TEXT,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    // القيد القديم يقبل الفترات الدقائقية فقط — يُزال أولاً قبل كتابة أي قيمة بالثواني
+    `ALTER TABLE app_settings DROP CONSTRAINT IF EXISTS app_settings_discovery_interval_check`,
+    `INSERT INTO app_settings (key, value) VALUES ('discovery_auto_interval_minutes', '5s')
+     ON CONFLICT (key) DO NOTHING`,
+    // توحيد القيم القديمة المخزّنة بالأرقام (دقائق) إلى مفاتيح الفترات الجديدة، مع الحفاظ على اختيار المستخدم
+    `UPDATE app_settings SET value = CASE value
+        WHEN '0' THEN 'off' WHEN '1' THEN '1m' WHEN '3' THEN '3m'
+        WHEN '5' THEN '5m' WHEN '10' THEN '10m' WHEN '30' THEN '30m' WHEN '60' THEN '1h'
+     END, updated_at = NOW()
+     WHERE key = 'discovery_auto_interval_minutes' AND value ~ '^[0-9]+$'`,
+    // الافتراضي الحالي 5s — نُحدّث القيم الافتراضية القديمة فقط ونحترم اختيار المستخدم الصريح
+    `UPDATE app_settings SET value = '5s', updated_at = NOW()
+      WHERE key = 'discovery_auto_interval_minutes' AND value IN ('1m', '10s')`,
+    // القيد يُعاد إنشاؤه ليقبل كل الفترات السريعة واليدوية
+    `DO $$ BEGIN
+        ALTER TABLE app_settings ADD CONSTRAINT app_settings_discovery_interval_check
+            CHECK (key <> 'discovery_auto_interval_minutes'
+                   OR value IN ('off', '5s', '10s', '15s', '30s', '1m', '3m', '5m', '10m', '30m', '1h'));
+     END $$`,
+    // سجل عمليات جلب الأجهزة — آخر عملية تُعرض في تبويب الأجهزة
+    `CREATE TABLE IF NOT EXISTS discovery_sync_log (
+        id SERIAL PRIMARY KEY,
+        started_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        finished_at TIMESTAMP WITH TIME ZONE,
+        status VARCHAR(20) DEFAULT 'running',
+        trigger_type VARCHAR(20) DEFAULT 'manual',
+        routers_total INTEGER DEFAULT 0,
+        routers_ok INTEGER DEFAULT 0,
+        routers_failed INTEGER DEFAULT 0,
+        seen_count INTEGER DEFAULT 0,
+        new_count INTEGER DEFAULT 0,
+        updated_count INTEGER DEFAULT 0,
+        offline_count INTEGER DEFAULT 0,
+        error TEXT,
+        details JSONB
+    )`,
+    // ─── FEATURE: وضع اتصال MikroTik — 'api' (افتراضي، 8728) أو 'ssh' (22) ───
+    // لماذا؟ صاحب النظام لديه RouterOS 6.48.6 ولا يريد تفعيل خدمة api —
+    // وضع ssh يقرأ نفس جدول /ip neighbor عبر اتصال SSH مشفّر.
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS mikrotik_mode VARCHAR(10) DEFAULT 'api'`,
+    `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'devices_mikrotik_mode_check') THEN
+            ALTER TABLE devices ADD CONSTRAINT devices_mikrotik_mode_check
+                CHECK (mikrotik_mode IN ('api', 'ssh'));
+        END IF;
+    END $$`,
+    // دعم روابط الوصول عن بعد والدومينات (MikroTik Cloud DDNS)
+    `ALTER TABLE devices ALTER COLUMN ip_address TYPE VARCHAR(255)`,
+    // ─── FEATURE: تتبع "طفت اليوم" → الصيانة ───
+    // offline_since يبقى محفوظاً بعد العودة للاتصال حتى تأكيد الصيانة،
+    // وmaintenance_at يُضبط عند التأكيد ويُفرَّغ معه offline_since.
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS offline_since TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS maintenance_at TIMESTAMPTZ`,
+    `CREATE INDEX IF NOT EXISTS devices_offline_since_idx ON devices (offline_since)`,
+    // ─── FEATURE: تصنيف "جهاز منزلي" (مستثنى من الصيانة الميدانية) ───
+    // يبقى الجهاز ظاهراً في قائمة الأجهزة، لكنه يختفي من مرشحي الصيانة.
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS is_home_device BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS home_assigned_at TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS home_assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS devices_home_idx ON devices (is_home_device)`,
+    // ─── FEATURE: تصنيف "جهاز خارجي" ───
+    // تصنيف مستقل عن "منزلي": خارجي أو بدون تحديد — أُزيل تصنيف "داخلي".
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS is_external_device BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS external_assigned_at TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS external_assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS devices_external_idx ON devices (is_external_device)`,
+    // ─── FEATURE: فصل حالة الاتصال الحقيقية عن الصيانة ───
+    // أي جهاز كان status='maintenance' يعود إلى حالته الحقيقية من آخر ظهور،
+    // ويبقى في الصيانة عبر maintenance_at (يُضبط إن لم يكن موجوداً).
+    `UPDATE devices
+        SET status = CASE WHEN last_seen >= NOW() - INTERVAL '24 hours' THEN 'online' ELSE 'offline' END,
+            maintenance_at = COALESCE(maintenance_at, NOW()),
+            updated_at = NOW()
+      WHERE status = 'maintenance'`,
+    `ALTER TABLE devices DROP CONSTRAINT IF EXISTS devices_status_check`,
+    `ALTER TABLE devices ADD CONSTRAINT devices_status_check CHECK (status IN ('online', 'offline'))`,
+    // ─── FEATURE: زر "تجاهل" لمرشح الصيانة ───
+    // offline_ignored_at يخفي أزرار الصيانة حتى انقطاع جديد؛ يُمسح عند كل انقطاع فعلي.
+    // لا يغيّر estado الاتصال ولا ينشئ صيانة، ولا يلمس offline_since.
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS offline_ignored_at TIMESTAMPTZ`,
+    `CREATE INDEX IF NOT EXISTS devices_offline_ignored_idx ON devices (offline_ignored_at)`,
+
+    // ─── FEATURE: الخرائط والتتبع والإحداثيات ───
+    // تفضيل طبقة الخريطة لكل مستخدم — يُحفظ في قاعدة البيانات فينتقل بين الأجهزة والجلسات.
+    // القيمة الافتراضية 'street' لا تلمس المستخدمين الحاليين.
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_layer VARCHAR(20) NOT NULL DEFAULT 'street'`,
+    `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_map_layer_check') THEN
+            ALTER TABLE users DROP CONSTRAINT users_map_layer_check;
+        END IF;
+        ALTER TABLE users ADD CONSTRAINT users_map_layer_check
+            CHECK (map_layer IN ('street', 'satellite', 'offline'));
+     END $$`,
+    // اقتراحات الإحداثيات: تُربط بالجهاز إن وُجد، وتبقى pending حتى اعتماد جهة مخوّلة.
+    // تُضاف الأعمدة بـ IF NOT EXISTS فقط — لا حذف ولا تعديل لأي صف موجود (بما فيها المواقع 2/3/12/13).
+    `ALTER TABLE map_points ADD COLUMN IF NOT EXISTS device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL`,
+    `ALTER TABLE map_points ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS map_points_device_idx ON map_points (device_id)`,
+    `CREATE INDEX IF NOT EXISTS map_points_status_idx ON map_points (status)`,
+    // الإحداثية المعتمدة تُوسم بمصدر جديد يميّزها عن GPS/اليدوي/MikroTik
+    `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'devices_coordinate_source_check') THEN
+            ALTER TABLE devices DROP CONSTRAINT devices_coordinate_source_check;
+        END IF;
+        ALTER TABLE devices ADD CONSTRAINT devices_coordinate_source_check
+            CHECK (coordinate_source IN ('gps', 'manual', 'mikrotik', 'suggestion'));
+     END $$`,
+    // سجل المناطق التي جُمعت بلاطاتها للعمل دون إنترنت (قراءة الحالة وعرضها للمستخدم)
+    `CREATE TABLE IF NOT EXISTS map_tile_cache_areas (
+        id SERIAL PRIMARY KEY,
+        lat DOUBLE PRECISION NOT NULL,
+        lng DOUBLE PRECISION NOT NULL,
+        radius_m INTEGER NOT NULL DEFAULT 1000,
+        layer VARCHAR(20) NOT NULL DEFAULT 'street',
+        zoom_min INTEGER NOT NULL DEFAULT 12,
+        zoom_max INTEGER NOT NULL DEFAULT 17,
+        tile_count INTEGER NOT NULL DEFAULT 0,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS map_tile_cache_areas_point_idx ON map_tile_cache_areas (lat, lng)`,
+    `CREATE INDEX IF NOT EXISTS map_tile_cache_areas_created_idx ON map_tile_cache_areas (created_at DESC)`,
+
+    // FEATURE: مسارات الشبكة — عتبة السقوط + جهاز الارتكاز + تأكيد قبل اعتماد الحالة
+    `CREATE TABLE IF NOT EXISTS network_routes (
+        id SERIAL PRIMARY KEY,
+        site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+        name VARCHAR(120) NOT NULL,
+        outage_threshold_pct NUMERIC(5,2) NOT NULL DEFAULT 70
+            CHECK (outage_threshold_pct > 0 AND outage_threshold_pct <= 100),
+        anchor_device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+        confirm_cycles INTEGER NOT NULL DEFAULT 2 CHECK (confirm_cycles >= 1),
+        confirm_seconds INTEGER NOT NULL DEFAULT 60 CHECK (confirm_seconds >= 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'healthy'
+            CHECK (status IN ('healthy', 'partial_outage', 'full_outage')),
+        pending_status VARCHAR(20),
+        pending_since TIMESTAMP WITH TIME ZONE,
+        pending_hits INTEGER NOT NULL DEFAULT 0,
+        last_checked_at TIMESTAMP WITH TIME ZONE,
+        last_status_change_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        notes TEXT,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    // FEATURE: التأكيد الافتراضي بدورتين متتاليتين (يُطبَّق أيضاً على قاعدة موجودة)
+    `ALTER TABLE network_routes ALTER COLUMN confirm_cycles SET DEFAULT 2`,
+    `CREATE INDEX IF NOT EXISTS network_routes_site_idx ON network_routes (site_id)`,
+    `CREATE INDEX IF NOT EXISTS network_routes_status_idx ON network_routes (status)`,
+    // FEATURE: إسناد كل جهاز إلى مسار صريح (اختياري) — يسمح بالنقل الجماعي وتصفية "بدون مسار"
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS route_id INTEGER REFERENCES network_routes(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS devices_route_id_idx ON devices (route_id)`,
+
+    // FEATURE: سجل التنبيهات المرتبطة بالمسارات (يُعرض في الواجهة ويُبثّ فورياً)
+    `CREATE TABLE IF NOT EXISTS network_route_alerts (
+        id SERIAL PRIMARY KEY,
+        route_id INTEGER NOT NULL REFERENCES network_routes(id) ON DELETE CASCADE,
+        site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+        event_type VARCHAR(30) NOT NULL
+            CHECK (event_type IN ('full_outage', 'partial_outage', 'recovered')),
+        status VARCHAR(20) NOT NULL,
+        offline_count INTEGER NOT NULL DEFAULT 0,
+        total_devices INTEGER NOT NULL DEFAULT 0,
+        offline_devices JSONB NOT NULL DEFAULT '[]'::jsonb,
+        message TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS network_route_alerts_route_idx ON network_route_alerts (route_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS network_route_alerts_created_idx ON network_route_alerts (created_at DESC)`,
+
+    // ─── FEATURE: إشعارات Web Push (تصل للهاتف/المتصفح حتى والتاب مغلق) ───
+    `CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        device_label VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        UNIQUE (user_id, endpoint)
+    )`,
+    `CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions (user_id)`,
+
+    // ─── FEATURE: نموذج إضافة مبسّط + مطابقة الأجهزة مع Neighbors ───
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS device_number VARCHAR(100)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS visible_network_number VARCHAR(100)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS customer_name VARCHAR(150)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS customer_phone VARCHAR(30)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_address VARCHAR(500)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS is_pre_provisioned BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS pre_provisioned_at TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS neighbor_matched_at TIMESTAMPTZ`,
+    `CREATE INDEX IF NOT EXISTS devices_device_number_idx ON devices (device_number)`,
+    `CREATE INDEX IF NOT EXISTS devices_customer_phone_idx ON devices (customer_phone)`,
+    `CREATE INDEX IF NOT EXISTS devices_pre_provisioned_idx ON devices (is_pre_provisioned)`,
+
+    // لقطة Neighbors الأخيرة — تُستخدم للمطابقة الفورية عند إضافة جهاز دون اتصال جديد بالراوتر
+    `CREATE TABLE IF NOT EXISTS neighbor_observations (
+        mac VARCHAR(17) PRIMARY KEY,
+        ip_address VARCHAR(255),
+        neighbor_identity VARCHAR(100),
+        hostname VARCHAR(100),
+        interface_name VARCHAR(100),
+        discovered_from VARCHAR(255),
+        site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+        source VARCHAR(30) DEFAULT 'neighbor',
+        last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS neighbor_observations_ip_idx ON neighbor_observations (ip_address)`,
+    `CREATE INDEX IF NOT EXISTS neighbor_observations_identity_idx ON neighbor_observations (neighbor_identity)`,
+    `CREATE INDEX IF NOT EXISTS neighbor_observations_seen_idx ON neighbor_observations (last_seen DESC)`,
+
+    // تصنيف «خارجي» اختياري: الجهاز يُحفظ أيضاً إذا تُرك التصنيف بدون تحديد
+    `ALTER TABLE devices ALTER COLUMN is_external_device DROP NOT NULL`,
+
+    // FEATURE: أُزيل تصنيف "داخلي" — ما كان داخلياً يصبح بلا تحديد، ويبقى "خارجي" فقط
+    `UPDATE devices SET is_external_device = NULL, external_assigned_at = NULL, external_assigned_by = NULL WHERE is_external_device = false`,
+    // لا يُنشأ جهاز جديد كـ "داخلي" بالقيمة الافتراضية
+    `ALTER TABLE devices ALTER COLUMN is_external_device DROP DEFAULT`,
+
+    // فتح الخريطة: آخر موقع GPS وآخر إحداثية اختارها كل حساب على حدة (مع مستوى التكبير)
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_gps_lat DOUBLE PRECISION`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_gps_lng DOUBLE PRECISION`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_gps_zoom INTEGER`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_gps_at TIMESTAMPTZ`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_manual_lat DOUBLE PRECISION`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_manual_lng DOUBLE PRECISION`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_manual_zoom INTEGER`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_manual_at TIMESTAMPTZ`,
+
+    // FEATURE: موافقة المدير/الدعم على الأجهزة التي يضيفها الفني
+    // القيمة الافتراضية approved حتى لا تتأثر الأجهزة القديمة، والفني يُنشئها pending صراحةً
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'approved'`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS approval_requested_at TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS approved_by INTEGER`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS rejection_reason TEXT`,
+    `UPDATE devices SET approval_status = 'approved' WHERE approval_status IS NULL OR approval_status NOT IN ('pending', 'approved')`,
+    `CREATE INDEX IF NOT EXISTS devices_approval_status_idx ON devices (approval_status, created_at DESC)`
 ];
 
 async function migrate() {

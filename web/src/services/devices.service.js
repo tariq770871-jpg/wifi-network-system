@@ -2,13 +2,35 @@ import api from './api'
 
 /** خدمة الأجهزة — مرتبطة بمسارات /api/devices */
 export const devicesApi = {
+  // list يدعم كل الفلاتر + الترتيب: sort_by=name|ip|mac|status|last_seen و sort_dir=asc|desc
   list: (params = {}) => api.get('/devices', { params }),
   get: (id) => api.get(`/devices/${id}`),
+  // FEATURE: عدّاد خفيف للمركّبة هذا الشهر (اختيارياً ضمن شبكة المبدّل)
+  monthlyInstallsCount: (siteId) => api.get('/devices/monthly-installs/count', { params: siteId ? { site_id: siteId } : {} }),
+  // FEATURE: عدّاد خفيف للأجهزة بانتظار الموافقة
+  pendingApprovalCount: () => api.get('/devices/pending-approval/count'),
   create: (payload) => api.post('/devices', payload),
   update: (id, payload) => api.put(`/devices/${id}`, payload),
+  // FEATURE: نقل جماعي إلى مسار (route_id = null لإزالة الإسناد)
+  bulkRoute: (deviceIds, routeId) => api.put('/devices/bulk-route', { device_ids: deviceIds, route_id: routeId }),
   delete: (id) => api.delete(`/devices/${id}`),
-  // اختبار اتصال MikroTik الحي (يحدّث الحالة وآخر ظهور)
-  testConnection: (id) => api.post(`/devices/${id}/test`),
-  // قراءة الموارد الحية (CPU/ذاكرة/SSID)
-  status: (id) => api.get(`/devices/${id}/status`),
+  // FEATURE: تأكيد الصيانة لجهاز "طفت اليوم" عاد للاتصال (admin فقط)
+  confirmMaintenance: (id) => api.post(`/devices/${id}/confirm-maintenance`),
+  // FEATURE: تجاهل مرشح الصيانة — تختفي الأزرار حتى انقطاع جديد (admin فقط)
+  ignoreMaintenance: (id) => api.post(`/devices/${id}/ignore-maintenance`),
+  // FEATURE: تعيين/إلغاء تصنيف "جهاز منزلي" (مستثنى من الصيانة الميدانية)
+  setHome: (id, isHome) => api.put(`/devices/${id}/home`, { is_home: isHome }),
+  // FEATURE: تعيين/إزالة تصنيف "خارجي" فقط (بدون تصنيف داخلي)
+  setExternal: (id, isExternal) => api.put(`/devices/${id}/external`, { is_external: isExternal }),
+  // FEATURE: إتمام الصيانة — إعادة الجهاز إلى الحالة النشطة
+  resumeMaintenance: (id) => api.post(`/devices/${id}/resume`),
+  // FEATURE: مراجعة جهاز أضافه فني (admin/support) — الرفض يحذف الجهاز المعلّق
+  approve: (id) => api.post(`/devices/${id}/approve`),
+  reject: (id, reason) => api.post(`/devices/${id}/reject`, { reason: reason || undefined }),
+  // FEATURE: جلب الأجهزة تلقائياً من MikroTik (Neighbors/ARP/DHCP/WiFi)
+  discoverySync: () => api.post('/devices/discovery/sync'),
+  // حالة المزامنة: آخر جلب + الفاصل التلقائي + عدد الراوترات المرتبطة
+  discoveryStatus: () => api.get('/devices/discovery/status'),
+  // ضبط فترة الجلب التلقائي: off | 1m | 3m | 5m | 10m | 30m | 1h
+  discoverySettings: (interval) => api.put('/devices/discovery/settings', { interval }),
 }

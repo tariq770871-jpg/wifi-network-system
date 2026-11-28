@@ -59,6 +59,32 @@ test.describe('تبويب الأجهزة', () => {
     await page.waitForTimeout(800)
     await expect(page.getByRole('heading', { name: 'الأجهزة' })).toBeVisible()
   })
+
+  test('فلترا "طفت اليوم" و"الصيانة (اليوم)" متاحان، وزر التأكيد للمدير فقط', async ({ page, request }) => {
+    await ensureUser(request)
+    await loginViaUI(page)
+    await page.goto('/devices')
+
+    await expect(page.getByLabel('عرض الأجهزة حسب الحالة')).toContainText('طفت اليوم')
+    await expect(page.getByLabel('عرض الأجهزة حسب الحالة')).toContainText('الصيانة (اليوم)')
+    // الفني يقرأ فقط: لا يملك زر تحويل الصيانة حتى لو كان الجهاز مرشحاً
+    await expect(page.getByRole('button', { name: 'تأكيد الصيانة' })).toHaveCount(0)
+  })
+
+  test('عدد البطاقات المعروضة يطابق العدّاد الكلي بعد إعادة التحميل', async ({ page, request }) => {
+    await ensureUser(request)
+    await loginViaUI(page)
+    await page.goto('/devices')
+
+    const counter = page.getByText(/عرض \d+ من \d+ جهاز/)
+    await expect(counter).toBeVisible()
+    const total = Number((await counter.textContent()).match(/من (\d+)/)[1])
+    await expect(page.getByRole('button', { name: /^تفاصيل الجهاز / })).toHaveCount(total)
+
+    await page.reload()
+    await expect(counter).toBeVisible()
+    await expect(page.getByRole('button', { name: /^تفاصيل الجهاز / })).toHaveCount(total)
+  })
 })
 
 test.describe('مسار GPS — صفحة التتبع للفني', () => {

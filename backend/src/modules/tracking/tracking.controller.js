@@ -71,7 +71,8 @@ const getTrackingStatus = async (req, res) => {
  */
 const getLiveLocations = async (req, res) => {
     try {
-        const locations = await TrackingService.getLiveLocations();
+        // FEATURE: فلترة الفنيين حسب الشبكة المختارة في المبدّل العام (عبر شبكة البلاغ المرتبط بالموقع)
+        const locations = await TrackingService.getLiveLocations(req.query.site_id);
         success(res, locations);
     } catch (err) {
         error(res, err.message, 500);

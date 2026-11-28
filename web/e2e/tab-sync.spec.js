@@ -153,3 +153,47 @@ test.describe('الخريطة ترسم الأجهزة + الربط المتبا�
     await expect(page.getByRole('button', { name: 'عرض على خريطة النظام' })).toBeVisible({ timeout: 8000 })
   })
 })
+
+test.describe('صفحة الأجهزة: عرض كامل + تبديل البطاقات/القوائم', () => {
+  test('نمط العرض يُحفظ بعد إعادة تحميل الصفحة', async ({ page }) => {
+    await loginAdmin(page)
+    await page.goto('/devices')
+
+    await page.getByRole('button', { name: 'عرض القوائم' }).click()
+    await expect(page.locator('table')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('table')).toBeVisible()
+
+    await page.getByRole('button', { name: 'عرض البطاقات' }).click()
+    await expect(page.locator('table')).toHaveCount(0)
+  })
+
+  test('عدد الصفوف المعروضة يساوي العدّاد الكلي (بلا تقطيع صفحات)', async ({ page }) => {
+    await loginAdmin(page)
+    await page.goto('/devices')
+
+    const counter = page.getByText(/عرض \d+ من \d+ جهاز/)
+    await expect(counter).toBeVisible()
+    const total = Number((await counter.textContent()).match(/من (\d+)/)[1])
+
+    await page.getByRole('button', { name: 'عرض القوائم' }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(total)
+  })
+
+  test('زر تأكيد الصيانة يظهر لمرشح "طفت اليوم" بعد عودته للاتصال', async ({ page }) => {
+    await loginAdmin(page)
+    const API = process.env.E2E_API_URL || 'http://localhost:3000/api'
+    const name = `مرشح صيانة ${stamp()}`
+
+    const created = await page.request.post(`${API}/devices`, { data: { name, status: 'online' } })
+    expect(created.ok()).toBeTruthy()
+    const id = (await created.json()).data.id
+    expect((await page.request.put(`${API}/devices/${id}`, { data: { status: 'offline' } })).ok()).toBeTruthy()
+    expect((await page.request.put(`${API}/devices/${id}`, { data: { status: 'online' } })).ok()).toBeTruthy()
+
+    await page.goto('/devices')
+    await page.getByRole('textbox', { name: 'بحث في الأجهزة' }).fill(name)
+    const card = page.getByRole('button', { name: `تفاصيل الجهاز ${name}` })
+    await expect(card.getByRole('button', { name: 'تأكيد الصيانة' })).toBeVisible()
+  })
+})

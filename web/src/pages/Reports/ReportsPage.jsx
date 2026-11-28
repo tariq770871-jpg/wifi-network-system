@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { reportsApi } from '../../services/reports.service'
+import { sitesApi } from '../../services/sites.service'
+import { useSiteStore } from '../../hooks/useSiteStore'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Loader2, Inbox } from 'lucide-react'
 import StatCard from '../../components/StatCard'
@@ -15,13 +17,20 @@ const statusLabelMap = {
 }
 
 export default function ReportsPage() {
+  // FEATURE: التقارير ملتزمة بالشبكة المختارة — نفس سلوك الداشبورد
+  const { selectedSiteId } = useSiteStore()
+  const siteParams = selectedSiteId !== 'all' ? { site_id: Number(selectedSiteId) } : {}
+  const { data: sitesRaw } = useQuery({ queryKey: ['sites'], queryFn: () => sitesApi.getAll() })
+  const currentSite = (Array.isArray(sitesRaw?.data?.items) ? sitesRaw.data.items : [])
+    .find((s) => String(s.id) === String(selectedSiteId))
+
   const { data: dashRaw, isLoading: dashLoading } = useQuery({
-    queryKey: ['dashboard'],
-    queryFn: reportsApi.getDashboard,
+    queryKey: ['dashboard', selectedSiteId],
+    queryFn: () => reportsApi.getDashboard(siteParams),
   })
   const { data: techRaw, isLoading: techLoading } = useQuery({
-    queryKey: ['reports-techs'],
-    queryFn: reportsApi.getTechnicians,
+    queryKey: ['reports-techs', selectedSiteId],
+    queryFn: () => reportsApi.getTechnicians(siteParams),
   })
 
   const dashStats = dashRaw?.data || {}
@@ -49,7 +58,9 @@ export default function ReportsPage() {
     <div className="space-y-6 animate-fade-in">
       <div>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">التقارير والإحصائيات</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">نظرة شاملة على أداء الفريق والبلاغات</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          نظرة على أداء الفريق والبلاغات {currentSite ? `— شبكة: ${currentSite.name}` : '— كل الشبكات'}
+        </p>
       </div>
 
       {/* Stat Cards */}

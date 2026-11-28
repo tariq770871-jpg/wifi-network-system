@@ -260,4 +260,41 @@ const resetPassword = async (req, res) => {
     }
 };
 
-module.exports = { getAll, getById, update, controlTracking, vetoTracking, create, remove, resetPassword };
+/** تفضيل طبقة الخريطة — لكل مستخدم، متاح لكل الأدوار */
+const getMapLayer = async (req, res) => {
+    try {
+        success(res, await UsersService.getMapLayer(req.user.id));
+    } catch (err) {
+        error(res, err.message, err.statusCode || 500);
+    }
+};
+
+const updateMapLayer = async (req, res) => {
+    try {
+        const result = await UsersService.updateMapLayer(req.user.id, req.body.map_layer);
+        success(res, result, 'تم حفظ طبقة الخريطة');
+    } catch (err) {
+        error(res, err.message, err.statusCode || 500);
+    }
+};
+
+/** موقع فتح الخريطة — مستقل لكل حساب، متاح لكل الأدوار */
+const getMapPosition = async (req, res) => {
+    try {
+        success(res, await UsersService.getMapPosition(req.user.id));
+    } catch (err) {
+        error(res, err.message, err.statusCode || 500);
+    }
+};
+
+const updateMapPosition = async (req, res) => {
+    try {
+        const { source, lat, lng, zoom } = req.body;
+        const result = await UsersService.updateMapPosition(req.user.id, { source, lat, lng, zoom });
+        success(res, result, 'تم حفظ موقع الخريطة');
+    } catch (err) {
+        error(res, err.message, err.statusCode || 500);
+    }
+};
+
+module.exports = { getAll, getById, update, controlTracking, vetoTracking, create, remove, resetPassword, getMapLayer, updateMapLayer, getMapPosition, updateMapPosition };

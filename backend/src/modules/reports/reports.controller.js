@@ -31,11 +31,20 @@ const { success, error } = require('../../shared/utils/response');
  */
 const getDashboardStats = async (req, res) => {
     try {
+        // FEATURE: الشبكات/المواقع — ?site_id=N يحصر إحصائيات الداشبورد في الشبكة المختارة
+        // (شاشة اختيار الشبكة في الواجهة تمرر الشبكة بعد دخول الفني)
+        const siteId = req.query.site_id && Number.isInteger(Number(req.query.site_id))
+            ? Number(req.query.site_id)
+            : null;
+        const ticketsWhere = siteId ? 'WHERE site_id = $1' : '';
+        const ticketsParams = siteId ? [siteId] : [];
+
         const ticketsStats = await query(`
             SELECT status, COUNT(*) as count
             FROM tickets
+            ${ticketsWhere}
             GROUP BY status
-        `);
+        `, ticketsParams);
 
         const techniciansStats = await query(`
             SELECT
@@ -52,9 +61,10 @@ const getDashboardStats = async (req, res) => {
                 COUNT(*) as count
             FROM tickets
             WHERE created_at >= NOW() - INTERVAL '30 days'
+              ${siteId ? 'AND site_id = $1' : ''}
             GROUP BY DATE_TRUNC('day', created_at)
             ORDER BY date
-        `);
+        `, ticketsParams);
 
         // مزامنة التبويبات: الداشبورد يعكس الأجهزة ونقاط الخريطة لحظياً
         const devicesStats = await query(`
@@ -62,11 +72,15 @@ const getDashboardStats = async (req, res) => {
                 COUNT(*)::int AS total,
                 COUNT(CASE WHEN status = 'online' THEN 1 END)::int AS online,
                 COUNT(CASE WHEN status = 'offline' THEN 1 END)::int AS offline,
-                COUNT(CASE WHEN status = 'maintenance' THEN 1 END)::int AS maintenance,
+                COUNT(CASE WHEN maintenance_at IS NOT NULL THEN 1 END)::int AS maintenance,
                 COUNT(CASE WHEN location_lat IS NOT NULL AND location_lng IS NOT NULL THEN 1 END)::int AS with_location,
-                COUNT(CASE WHEN is_mikrotik_linked THEN 1 END)::int AS mikrotik_linked
-            FROM devices
-        `);
+                COUNT(CASE WHEN is_mikrotik_linked THEN 1 END)::int AS mikrotik_linked,
+                COUNT(CASE WHEN d.installed_at >= date_trunc('month', CURRENT_TIMESTAMP)
+                             AND d.installed_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'
+                          THEN 1 END)::int AS installed_this_month
+            FROM devices d
+            ${siteId ? 'WHERE d.site_id = $1' : ''}
+        `, ticketsParams);
 
         const mapPointsStats = await query(`
             SELECT status, COUNT(*)::int AS count
@@ -126,6 +140,10 @@ const getDashboardStats = async (req, res) => {
  */
 const getTechnicianPerformance = async (req, res) => {
     try {
+        // FEATURE: أداء الفنيين ملتزم بالشبكة المختارة مثل بقية التقارير
+        const siteId = req.query.site_id && Number.isInteger(Number(req.query.site_id))
+            ? Number(req.query.site_id)
+            : null;
         const result = await query(`
             SELECT
                 u.id,
@@ -135,11 +153,11 @@ const getTechnicianPerformance = async (req, res) => {
                 COUNT(CASE WHEN t.status = 'in_progress' THEN 1 END) as in_progress,
                 COUNT(CASE WHEN t.status = 'pending' THEN 1 END) as pending
             FROM users u
-            LEFT JOIN tickets t ON u.id = t.assigned_to
+            LEFT JOIN tickets t ON u.id = t.assigned_to ${siteId ? 'AND t.site_id = $1' : ''}
             WHERE u.role = 'technician'
             GROUP BY u.id, u.full_name
             ORDER BY completed DESC
-        `);
+        `, siteId ? [siteId] : []);
 
         success(res, result.rows);
     } catch (err) {

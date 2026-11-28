@@ -4,8 +4,11 @@
  * يغطي الشكوى الأساسية: "أحفظ جهاز ولا يظهر" — كل مساحة عرض
  * (تبويب الأجهزة / الخريطة / الداشبورد) يجب أن تعكس نفس البيانات.
  */
+/* global jest */
 const request = require('supertest');
 const { app } = require('../src/app');
+const { query } = require('../src/shared/db');
+const mikrotik = require('../src/modules/devices/mikrotik.service');
 const { createAuthenticatedUser } = require('./helpers/auth');
 
 describe('Cross-tab sync: Devices ↔ Map ↔ Dashboard', () => {
@@ -67,11 +70,12 @@ describe('Cross-tab sync: Devices ↔ Map ↔ Dashboard', () => {
             expect(res.status).toBe(200);
         });
 
-        test('limit فوق 500 يرفض 400', async () => {
+        test('limit فوق 500 مقبول (سقف الأجهزة أُزيل)', async () => {
             const res = await request(app)
                 .get('/api/devices?limit=501')
                 .set('Authorization', `Bearer ${adminToken}`);
-            expect(res.status).toBe(400);
+            expect(res.status).toBe(200);
+            expect(res.body.data.pagination.limit).toBe(501);
         });
 
         test('الفني يقرأ الأجهزة المواقعية (عرض الخريطة لكل الأدوار)', async () => {
@@ -222,6 +226,137 @@ describe('Cross-tab sync: Devices ↔ Map ↔ Dashboard', () => {
                 .set('Authorization', `Bearer ${adminToken}`);
             const mapNames = onMap.body.data.items.map(d => d.name);
             expect(mapNames).toContain(`FromMap-${suffix}`);
+        });
+    });
+
+    describe('اكتشاف MikroTik ↔ وسم "طفت اليوم"', () => {
+        test('الانقطاع يُوسم، العودة تُبقي الوسم، والصيانة لا تتحول إلى offline', async () => {
+            const mac = '11:22:33:44:55:66';
+            // وسام الاختبار قديمة من تشغيل سابق — تُزال حتى لا يُحدَّث الجهاز الخطأ
+            await query('DELETE FROM devices WHERE UPPER(mac_address) = $1', [mac]);
+            const router = await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${adminToken}`)
+                .send({
+                    name: `SyncRouter-${suffix}`,
+                    ip_address: '10.255.255.2',
+                    is_mikrotik_linked: true,
+                    mikrotik_password: 'mock',
+                    status: 'online',
+                });
+            expect(router.status).toBe(201);
+
+            const device = await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${adminToken}`)
+                .send({ name: `SyncDiscovered-${suffix}`, mac_address: mac, status: 'online' });
+            expect(device.status).toBe(201);
+            const id = device.body.data.id;
+            await query(
+                `UPDATE devices SET discovery_source = 'neighbor', status = 'online', offline_since = NULL
+                 WHERE id = $1`,
+                [id]
+            );
+
+            const spy = jest.spyOn(mikrotik, 'fetchDiscoveryData');
+            try {
+                // لا ظهور → يُعلَّم الانقطاع ويُوسم اليوم
+                spy.mockResolvedValue({ entries: [], errors: [] });
+                const offSync = await request(app)
+                    .post('/api/devices/discovery/sync')
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(offSync.status).toBe(200);
+                const afterOff = await request(app)
+                    .get(`/api/devices/${id}`)
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(afterOff.body.data.status).toBe('offline');
+                expect(afterOff.body.data.offline_since).not.toBeNull();
+
+                // ظهور مجدد → يعود للاتصال لكن الوسم باقٍ ومرشح الصيانة ظاهر
+                spy.mockResolvedValue({
+                    entries: [{ mac, ip: '10.10.0.9', hostname: 'sync-ap', interface: 'ether1', source: 'neighbor' }],
+                    errors: [],
+                });
+                const backSync = await request(app)
+                    .post('/api/devices/discovery/sync')
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(backSync.status).toBe(200);
+                const afterBack = await request(app)
+                    .get(`/api/devices/${id}`)
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(afterBack.body.data.status).toBe('online');
+                expect(afterBack.body.data.offline_since).toBe(afterOff.body.data.offline_since);
+                expect(afterBack.body.data.maintenance_candidate).toBe(true);
+
+                // صيانة مؤكدة → المزامنة تستمر في تتبع الاتصال الحقيقي ولا تلمس وسم الصيانة
+                await query(
+                    `UPDATE devices SET maintenance_at = NOW(), offline_since = NULL
+                     WHERE id = $1`,
+                    [id]
+                );
+                spy.mockResolvedValue({ entries: [], errors: [] });
+                const maintSync = await request(app)
+                    .post('/api/devices/discovery/sync')
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(maintSync.status).toBe(200);
+                const afterMaint = await request(app)
+                    .get(`/api/devices/${id}`)
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(afterMaint.body.data.status).toBe('offline');
+                expect(afterMaint.body.data.maintenance_at).not.toBeNull();
+            } finally {
+                spy.mockRestore();
+            }
+        });
+    });
+
+    describe('ربط MikroTik من إعدادات الشبكة', () => {
+        test('الشبكة المفعّلة تُستخدم كمصدر للراوتر وتورّث site_id للأجهزة المكتشفة', async () => {
+            const host = `site-router-${suffix}.local`;
+            const mac = `AA:BB:CC:DD:${String(suffix).slice(-2)}:01`.toUpperCase();
+            let siteId = null;
+            const spy = jest.spyOn(mikrotik, 'fetchDiscoveryData');
+            try {
+                const site = await request(app)
+                    .post('/api/sites')
+                    .set('Authorization', `Bearer ${adminToken}`)
+                    .send({
+                        name: `SyncSiteRouter-${suffix}`,
+                        mikrotik_enabled: true,
+                        mikrotik_host: host,
+                        mikrotik_port: 8728,
+                        mikrotik_username: 'monitor',
+                        mikrotik_password: 'mock',
+                        mikrotik_mode: 'api',
+                    });
+                expect(site.status).toBe(201);
+                siteId = site.body.data.id;
+
+                await query('DELETE FROM devices WHERE UPPER(mac_address) = $1', [mac]);
+                // بقية الراوترات لا تُعيد أجهزة حتى يُنسب الجهاز الجديد إلى شبكة الاختبار بوضوح
+                spy.mockImplementation(async (router) => ({
+                    entries: router.ip_address === host
+                        ? [{ mac, ip: '10.12.0.5', hostname: `site-ap-${suffix}`, interface: 'ether2', source: 'neighbor' }]
+                        : [],
+                    errors: [],
+                }));
+                const sync = await request(app)
+                    .post('/api/devices/discovery/sync')
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(sync.status).toBe(200);
+                expect(spy.mock.calls.some((c) => c[0].ip_address === host)).toBe(true);
+
+                const list = await request(app)
+                    .get(`/api/devices?search=site-ap-${suffix}&all=true`)
+                    .set('Authorization', `Bearer ${adminToken}`);
+                const found = list.body.data.items.find((d) => d.mac_address === mac);
+                expect(found).toBeDefined();
+                expect(found.site_id).toBe(siteId);
+            } finally {
+                spy.mockRestore();
+                await query('DELETE FROM devices WHERE mac_address = $1', [mac]);
+                if (siteId) await query('DELETE FROM sites WHERE id = $1', [siteId]);
+            }
         });
     });
 });

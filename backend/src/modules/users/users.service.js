@@ -186,6 +186,95 @@ class UsersService {
         }
         return result.rows[0];
     }
+
+    /** تفضيل طبقة الخريطة للمستخدم — يُحفظ في قاعدة البيانات */
+    static async getMapLayer(userId) {
+        const result = await query('SELECT map_layer FROM users WHERE id = $1', [userId]);
+        if (result.rows.length === 0) {
+            throw { statusCode: 404, message: 'المستخدم غير موجود' };
+        }
+        return { map_layer: result.rows[0].map_layer || 'street' };
+    }
+
+    static async updateMapLayer(userId, mapLayer) {
+        if (!['street', 'satellite', 'offline'].includes(mapLayer)) {
+            throw { statusCode: 400, message: 'طبقة الخريطة غير صالحة (street/satellite/offline)' };
+        }
+        const result = await query(
+            'UPDATE users SET map_layer = $1, updated_at = NOW() WHERE id = $2 RETURNING id, map_layer',
+            [mapLayer, userId]
+        );
+        if (result.rows.length === 0) {
+            throw { statusCode: 404, message: 'المستخدم غير موجود' };
+        }
+        return result.rows[0];
+    }
+
+    /**
+     * موقع فتح الخريطة — مستقل لكل حساب تماماً.
+     * أولوية GPS (زر تحديد الموقع أو آخر إرسال تتبع للفني)، ثم آخر إحداثية اختارها الحساب،
+     * ولا يُرجع أي شيء عند absence فيقرر العميل الرجوع للإحداثية الافتراضية كخيار أخير.
+     */
+    static async getMapPosition(userId) {
+        const result = await query(
+            `SELECT map_gps_lat, map_gps_lng, map_gps_zoom, map_gps_at,
+                    map_manual_lat, map_manual_lng, map_manual_zoom, map_manual_at,
+                    (SELECT lat FROM tracking_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1) AS tracked_lat,
+                    (SELECT lng FROM tracking_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1) AS tracked_lng,
+                    (SELECT created_at FROM tracking_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1) AS tracked_at
+             FROM users WHERE id = $1`,
+            [userId]
+        );
+        if (result.rows.length === 0) {
+            throw { statusCode: 404, message: 'المستخدم غير موجود' };
+        }
+        const r = result.rows[0];
+        const asNum = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+        const point = (lat, lng, zoom, at) => {
+            const la = asNum(lat);
+            const ln = asNum(lng);
+            if (!Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) return null;
+            const z = asNum(zoom);
+            return {
+                lat: la,
+                lng: ln,
+                zoom: Number.isFinite(z) ? Math.min(19, Math.max(3, Math.round(z))) : 16,
+                at: at || null,
+            };
+        };
+
+        // GPS صريح من زر تحديد الموقع، وإلا آخر إرسال GPS للتتبع يخص هذا الحساب وحده
+        let gps = point(r.map_gps_lat, r.map_gps_lng, r.map_gps_zoom, r.map_gps_at);
+        if (!gps) gps = point(r.tracked_lat, r.tracked_lng, 16, r.tracked_at);
+        const manual = point(r.map_manual_lat, r.map_manual_lng, r.map_manual_zoom, r.map_manual_at);
+
+        return { gps, manual, source: gps ? 'gps' : (manual ? 'manual' : null) };
+    }
+
+    /** حفظ آخر موقع GPS أو آخر إحداثية اختارها هذا الحساب (مع التكبير) */
+    static async updateMapPosition(userId, { source, lat, lng, zoom }) {
+        if (!['gps', 'manual'].includes(source)) {
+            throw { statusCode: 400, message: 'نوع الموقع غير صالح (gps/manual)' };
+        }
+        const la = Number(lat);
+        const ln = Number(lng);
+        const z = Number(zoom);
+        if (!Number.isFinite(la) || Math.abs(la) > 90 || !Number.isFinite(ln) || Math.abs(ln) > 180) {
+            throw { statusCode: 400, message: 'الإحداثيات غير صالحة' };
+        }
+        const zz = Number.isFinite(z) ? Math.min(19, Math.max(3, Math.round(z))) : 16;
+        // العمود مُختار من قائمة ثابتة — لا يمر أي نص من المستخدم إلى SQL
+        const prefix = source === 'gps' ? 'map_gps' : 'map_manual';
+        const result = await query(
+            `UPDATE users SET ${prefix}_lat = $1, ${prefix}_lng = $2, ${prefix}_zoom = $3,
+                    ${prefix}_at = NOW(), updated_at = NOW() WHERE id = $4 RETURNING id`,
+            [la, ln, zz, userId]
+        );
+        if (result.rows.length === 0) {
+            throw { statusCode: 404, message: 'المستخدم غير موجود' };
+        }
+        return { id: result.rows[0].id, source, lat: la, lng: ln, zoom: zz };
+    }
 }
 
 module.exports = UsersService;

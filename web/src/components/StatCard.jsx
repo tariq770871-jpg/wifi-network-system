@@ -1,4 +1,7 @@
-export default function StatCard({ title, value, icon: Icon, color = 'blue', index = 0 }) {
+import { Link } from 'react-router-dom'
+
+// FEATURE: بطاقة إحصائية قابلة للنقر للانتقال السريع للتبويب المرتبط (إن وُجد to)
+export default function StatCard({ title, value, icon: Icon, color = 'blue', index = 0, to }) {
   const configs = {
     blue: {
       gradient: 'gradient-blue',
@@ -33,25 +36,30 @@ export default function StatCard({ title, value, icon: Icon, color = 'blue', ind
   }
 
   const cfg = configs[color] || configs.blue
+  const Wrapper = to ? Link : 'div'
+  const wrapperProps = to
+    ? { to, 'aria-label': `الانتقال إلى ${title}` }
+    : {}
 
   return (
-    <div
-      className="card card-lift p-5 animate-fade-in-scale group"
+    <Wrapper
+      {...wrapperProps}
+      className="card card-lift p-3 sm:p-5 animate-fade-in-scale group"
       style={{ animationDelay: `${index * 0.06}s` }}
     >
       <div className="flex items-start justify-between">
         <div className="space-y-2">
-          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{title}</p>
-          <p className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">{value}</p>
+          <p className="text-[11px] sm:text-sm font-medium text-gray-500 dark:text-gray-400">{title}</p>
+          <p className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white tracking-tight">{value}</p>
         </div>
-        <div className={`${configs[color]?.gradient || cfg.gradient} p-3 rounded-xl shadow-md text-white group-hover:scale-105 transition-transform duration-300`}>
-          <Icon size={22} />
+        <div className={`${configs[color]?.gradient || cfg.gradient} p-2 sm:p-3 rounded-xl shadow-md text-white group-hover:scale-105 transition-transform duration-300`}>
+          <Icon size={18} className="sm:w-[22px] sm:h-[22px]" />
         </div>
       </div>
       {/* Subtle accent bar */}
-      <div className={`mt-4 h-1 rounded-full ${cfg.bg}`}>
+      <div className={`mt-2.5 sm:mt-4 h-1 rounded-full ${cfg.bg}`}>
         <div className={`h-full rounded-full ${cfg.gradient} w-2/3 opacity-60 group-hover:w-full group-hover:opacity-100 transition-all duration-500`} />
       </div>
-    </div>
+    </Wrapper>
   )
 }

@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
@@ -14,6 +15,7 @@ const logger = require('./shared/utils/logger');
 const { requestId } = require('./shared/middleware/requestId');
 const { i18n } = require('./shared/i18n');
 const { runMigrationsOnBoot, migrationState } = require('./shared/db/migrate');
+const { setIo } = require('./shared/realtime');
 
 const errorHandler = require('./shared/middleware/errorHandler');
 
@@ -22,11 +24,18 @@ const { usersRoutes } = require('./modules/users');
 const { ticketsRoutes } = require('./modules/tickets');
 const { trackingRoutes } = require('./modules/tracking');
 const { mapPointsRoutes } = require('./modules/map-points');
+const { mapTilesRoutes } = require('./modules/map-tiles');
 const { reportsRoutes } = require('./modules/reports');
 const { signalRoutes } = require('./modules/signal');
 const { networksRoutes } = require('./modules/networks');
 const { devicesRoutes } = require('./modules/devices');
 const { subscriptionsRoutes } = require('./modules/subscriptions');
+const { sitesRoutes } = require('./modules/sites');
+const { networkRoutes } = require('./modules/network-routes');
+// FEATURE: إشعارات Web Push (تصل للهاتف والمتصفح حتى والتاب مغلق)
+const { pushRoutes } = require('./modules/push');
+// FEATURE: فحص حالة النظام (سجل الأخطاء + المزامنة) — للإعدادات فقط
+const { systemRoutes } = require('./modules/system');
 
 const specs = require('./shared/swagger');
 
@@ -68,6 +77,9 @@ const io = new Server(server, {
     credentials: true,
   },
 });
+
+// الخدمات التي تعمل بدون طلب HTTP (الجلب التلقائي) تحتاج نفس منفذ البث
+setIo(io);
 
 // SECURITY: مصادقة إلزامية على مصافحة Socket.IO — لا اتصالات مجهولة
 // يقبل: handshake.auth.token أو ترويسة Authorization أو كوكي الجلسة HttpOnly
@@ -123,6 +135,13 @@ app.use(cors({
     allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
+// OFFLINE TILES: بلاطات خريطة محلية للعمل دون إنترنت — backend/public/map-tiles/{layer}/{z}/{x}/{y}.png
+// تُخدَم قبل حارس معدل الطلبات لأن تحميل الخريطة يولّد عشرات الطلبات الصغيرة في الدقيقة
+app.use('/map-tiles', express.static(path.join(__dirname, '..', 'public', 'map-tiles'), {
+    maxAge: '7d',
+    immutable: true,
+}));
+
 // Rate limiting
 // الحد قابل للضبط عبر RATE_LIMIT_MAX — الإنتاج الافتراضي 200/15د،
 // وترفعه بيئة الاختبار المحلية (E2E) لأن الحزمة الكاملة تتجاوز 200 طلب من نفس IP
@@ -132,6 +151,8 @@ const limiter = rateLimit({
     message: { success: false, error: 'طلبات كثيرة جداً، حاول لاحقاً' },
     standardHeaders: true,
     legacyHeaders: false,
+    // تحميل الخريطة يولّد عشرات الطلبات — لا تُحتسب ضمن حد API
+    skip: (req) => /^\/api\/map-tiles\/(?:street|satellite|offline)\/\d+\/\d+\/\d+\.png$/.test(req.path),
 });
 app.use(limiter);
 
@@ -181,11 +202,31 @@ app.use('/api/users', usersRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/tracking', trackingRoutes);
 app.use('/api/map-points', mapPointsRoutes);
+app.use('/api/map-tiles', mapTilesRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/signal', signalRoutes);
 app.use('/api/networks', networksRoutes);
 app.use('/api/devices', devicesRoutes);
 app.use('/api/subscriptions', subscriptionsRoutes);
+// FEATURE: الشبكات/المواقع — مبدّل الشبكات في الواجهة يجلب من هنا
+app.use('/api/sites', sitesRoutes);
+// FEATURE: مسارات الشبكة — عتبة السقوط + تأكيد + تنبيهات فورية
+app.use('/api/network-routes', networkRoutes);
+// FEATURE: إشعارات Web Push — الاشتراك/المفتاح العام/الحالة
+app.use('/api/push', pushRoutes);
+app.use('/api/system', systemRoutes);
+
+// TEST-LINK: خدمة واجهة React المبنية (web/dist) من نفس الخادم — للنسخة التجريبية فقط
+const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');
+if (require('fs').existsSync(path.join(webDist, 'index.html'))) {
+    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+    app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api') || req.path.startsWith('/socket.io') ||
+            req.path.startsWith('/map-tiles') || req.path.startsWith('/api-docs')) return next();
+        res.sendFile(path.join(webDist, 'index.html'));
+    });
+    logger.info('TEST-LINK: serving web dist from ' + webDist);
+}
 
 // 404
 app.use((req, res) => {

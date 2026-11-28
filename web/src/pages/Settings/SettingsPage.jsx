@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { authApi } from '../../services/auth.service'
 import { usersApi } from '../../services/users.service'
+import { systemApi } from '../../services/system.service'
 import { useAuthStore } from '../../hooks/useAuth'
-import { User, Lock, Save, MapPin, Eye, EyeOff, Palette, Sun, Moon, Monitor, Loader2, Shield, ShieldCheck, Wrench } from 'lucide-react'
+import { User, Lock, Save, MapPin, Eye, EyeOff, Palette, Sun, Moon, Monitor, Loader2, Shield, ShieldCheck, Wrench, Activity, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 const THEME_KEY = 'theme'
@@ -21,6 +22,21 @@ export default function SettingsPage() {
 
   const { data: meData } = useQuery({ queryKey: ['me'], queryFn: authApi.me })
   const current = meData?.data || user || {}
+
+  // FEATURE: تنبيه حالة النظام — يُفحص كل دقيقة داخل الإعدادات فقط (لا يُزعج الهيدر)
+  const canSeeHealth = user?.role === 'admin' || user?.role === 'support'
+  const { data: healthData } = useQuery({
+    queryKey: ['system-health'],
+    queryFn: systemApi.health,
+    enabled: canSeeHealth,
+    refetchInterval: 60000,
+    staleTime: 30000,
+    retry: false,
+  })
+  const health = healthData?.data
+  const syncStopped = !!health && (health.discovery?.interval === 'off' || health.discovery?.schedulerActive === false)
+  const logProblem = Number(health?.errorLog?.size || 0) > 0
+  const healthProblem = syncStopped || logProblem
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -127,6 +143,48 @@ export default function SettingsPage() {
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">الإعدادات</h1>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">إدارة حسابك وتفضيلاتك</p>
       </div>
+
+      {/* FEATURE: تنبيه واضح عند وجود أخطاء أو توقف المزامنة — يبقى الهيدر خفيفاً */}
+      {canSeeHealth && health && (
+        healthProblem ? (
+          <div className="rounded-2xl border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-500/10 p-4" role="alert">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-300 flex-shrink-0">
+                <AlertTriangle size={18} />
+              </div>
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <h2 className="text-sm font-bold text-red-800 dark:text-red-200">يحتاج النظام إلى انتباهك</h2>
+                {logProblem && (
+                  <p className="text-xs leading-relaxed text-red-700 dark:text-red-300">
+                    سجل الأخطاء غير فارغ ({health.errorLog.size} بايت). راجع سجل الخادم لمعرفة السبب.
+                  </p>
+                )}
+                {syncStopped && (
+                  <p className="text-xs leading-relaxed text-red-700 dark:text-red-300">
+                    المزامنة التلقائية متوقفة — الجلب اليدوي فقط متاح حالياً.
+                  </p>
+                )}
+                {health.discovery?.lastSync?.status === 'failed' && (
+                  <p className="text-xs leading-relaxed text-red-700 dark:text-red-300">
+                    آخر مزامنة فاشلة: {health.discovery.lastSync.error || 'بدون تفاصيل'}
+                  </p>
+                )}
+                {logProblem && health.errorLog.excerpt && (
+                  <pre className="mt-2 max-h-24 overflow-auto rounded-xl bg-white/70 dark:bg-gray-900/50 p-2.5 text-[10px] leading-relaxed text-red-700 dark:text-red-300 whitespace-pre-wrap break-words" dir="ltr">
+                    {health.errorLog.excerpt}
+                  </pre>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            <CheckCircle2 size={14} />
+            <Activity size={14} />
+            حالة النظام سليمة — سجل الأخطاء فارغ والمزامنة تعمل
+          </div>
+        )
+      )}
 
       {/* User Info Card */}
       <div className="card p-6 animate-fade-in">
