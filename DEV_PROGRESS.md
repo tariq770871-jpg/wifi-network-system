@@ -21,6 +21,7 @@
 - **التاريخ/الوقت:** 2026-12-08 08:29:29 +03:00
 - **المسار الذي تم العمل منه:** `C:\Users\lenovo\wifi-network-system-dev` (نسخة التطوير)
 - **الفرع:** `docs/dev-progress-log` (تم دفعه إلى GitHub ثم دمجه إلى `main`)
+- **commit هذا السجل على GitHub:** `dad0875` — "docs: add DEV_PROGRESS log and safe GitHub-first workflow"
 - **آخر commit معروف على main قبل هذا السجل:** `e6f99bbd3fb46117aefff4f32e9b8641bb95046a` — "Apply review fixes: tile CORP, isolated tests, env proxy, a11y, polling"
 - **ملخص آخر تطوير (حرفي):**
   1. تم التحقق أن المحلي الرئيسي وGitHub كانا متطابقين على `e6f99bb` قبل بدء هذا الإجراء.
@@ -29,9 +30,9 @@
   4. لم يتم تعديل ملفات النظام الإنتاجي المحلي (`C:\Users\lenovo\wifi-network-system`) ولم يتم لمس قاعدة البيانات أو بيانات التشغيل.
 
 ## حالة النظام/المزامنة وقت هذا السجل
-- **GitHub `origin/main`:** مطابق للمحلي الرئيسي عند `e6f99bb` وقت إنشاء السجل (قبل commit هذا الملف).
-- **المحلي الرئيسي (إنتاج):** `C:\Users\lenovo\wifi-network-system` على `main` عند `e6f99bb`، نظيف tracked؛ توجد ملفات تشغيل محلية غير متتبعة يجب عدم رفعها.
-- **نسخة التطوير:** `C:\Users\lenovo\wifi-network-system-dev` على فرع عمل لهذا التحديث.
+- **GitHub `origin/main`:** تم دفع هذا السجل وهو الآن عند `dad0875` (يتضمن `DEV_PROGRESS.md`).
+- **المحلي الرئيسي (إنتاج):** `C:\Users\lenovo\wifi-network-system` على `main` عند `e6f99bb`، **لم يُسحب عليه التحديث** (آمن، بدون لمس التشغيل/DB). عند اعتماد النقل: تنفيذ `git pull --rebase origin main` من مجلد الإنتاج.
+- **نسخة التطوير:** `C:\Users\lenovo\wifi-network-system-dev` على `main` ومطابق لـ `origin/main`.
 
 ## ما التالي (المهام المقترحة)
 - بدء أعمال التنظيف/التحسين كـ PRs صغيرة من نسخة التطوير (بدون حزم npm جديدة وبدون E2E).
