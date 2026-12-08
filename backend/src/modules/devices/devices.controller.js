@@ -12,7 +12,7 @@ const DEVICE_TYPES = ['router', 'switch', 'access_point', 'antenna', 'other'];
 const DEVICE_STATUSES = ['online', 'offline'];
 const COORDINATE_SOURCES = ['gps', 'manual', 'mikrotik', 'suggestion'];
 // FEATURE: فلاتر عرض الأجهزة حسب حالة الاكتشاف من MikroTik
-const DEVICE_FILTERS = ['active', 'offline_24h', 'offline_gt_24h', 'offline_today', 'maintenance_today', 'home_devices', 'external_devices', 'installed_this_month', 'pending_approval'];
+const DEVICE_FILTERS = ['active', 'offline_24h', 'offline_gt_24h', 'offline_today', 'maintenance_today', 'home_devices', 'external_devices', 'installed_this_month', 'pending_approval', 'duplicates'];
 // MAC: تنسيقات Accepted: AA:BB:CC:DD:EE:FF أو AA-BB-CC-DD-EE-FF
 const MAC_RE = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/;
 const PHONE_RE = /^[0-9+\-\s()]{5,30}$/;
@@ -35,7 +35,7 @@ const listDevices = async (req, res) => {
         }
         // FEATURE: تحقق فلتر عرض الأجهزة (الشغالة / المنقطعة خلال 24 ساعة / أكثر)
         if (req.query.device_filter && !DEVICE_FILTERS.includes(req.query.device_filter)) {
-            return error(res, 'فلتر عرض الأجهزة غير صالح (active/offline_24h/offline_gt_24h/offline_today/maintenance_today/home_devices/external_devices/installed_this_month/pending_approval)', 400);
+            return error(res, 'فلتر عرض الأجهزة غير صالح (active/offline_24h/offline_gt_24h/offline_today/maintenance_today/home_devices/external_devices/installed_this_month/pending_approval/duplicates)', 400);
         }
         if (req.query.approval_status && !['pending', 'approved'].includes(String(req.query.approval_status))) {
             return error(res, 'حالة الموافقة غير صالحة (pending/approved)', 400);

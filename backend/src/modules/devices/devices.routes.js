@@ -82,7 +82,7 @@ router.get('/',
         query('coordinate_source').optional().isIn(['gps', 'manual', 'mikrotik', 'suggestion']),
         query('has_location').optional().isBoolean().toBoolean(),
         // FEATURE: فلتر عرض الأجهزة — الشغالة / المنقطعة خلال 24 ساعة / المنقطعة أكثر / طفت اليوم / صيانة اليوم
-        query('device_filter').optional().isIn(['active', 'offline_24h', 'offline_gt_24h', 'offline_today', 'maintenance_today', 'home_devices', 'external_devices', 'installed_this_month', 'pending_approval']),
+        query('device_filter').optional().isIn(['active', 'offline_24h', 'offline_gt_24h', 'offline_today', 'maintenance_today', 'home_devices', 'external_devices', 'installed_this_month', 'pending_approval', 'duplicates']),
         query('approval_status').optional().isIn(['pending', 'approved']),
         // FEATURE: فلتر المسار — 'none' للأجهزة غير المُصنّفة
         query('route_id').optional().custom((val) => /^\d+$/.test(String(val)) || val === 'none').withMessage('معرف المسار غير صالح'),

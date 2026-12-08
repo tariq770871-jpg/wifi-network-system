@@ -76,6 +76,7 @@ const DEVICE_FILTER_OPTIONS = [
   { value: 'external_devices', label: 'الأجهزة الخارجية' },
   { value: 'installed_this_month', label: 'المركبة هذا الشهر' },
   { value: 'pending_approval', label: 'بانتظار الموافقة' },
+  { value: 'duplicates', label: 'مكررة (MAC/IP/تسلسلي)' },
 ]
 // FEATURE: مصدر اكتشاف الجهاز من الميكروتك — يظهر كشارة على بطاقة الجهاز
 // المصدر الوحيد: Neighbors (لا الأكتيف ولا قوة الإشارة ولا ARP/DHCP بطلب صاحب النظام)
@@ -314,7 +315,8 @@ export default function DevicesPage() {
     if (fromUrl != null) setSearch(fromUrl)
     // FEATURE: رابط الداشبورد "المركبة هذا الشهر" يفتح التبويب مباشرة
     const filterFromUrl = params.get('device_filter')
-    if (filterFromUrl === 'installed_this_month' || filterFromUrl === 'pending_approval') setDeviceFilter(filterFromUrl)
+    const allowedDeviceFilters = new Set(['active','offline_24h','offline_gt_24h','offline_today','maintenance_today','home_devices','external_devices','installed_this_month','pending_approval','duplicates'])
+    if (filterFromUrl && allowedDeviceFilters.has(filterFromUrl)) setDeviceFilter(filterFromUrl)
     // FEATURE: الضغط على مسار في صفحة المسارات يفتح أجهزته مع فلتر المسار جاهزاً
     const routeId = params.get('route_id')
     if (routeId === 'none' || /^\d+$/.test(routeId || '')) setRouteFilter(routeId)

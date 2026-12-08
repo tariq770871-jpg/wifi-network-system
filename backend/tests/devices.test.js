@@ -381,6 +381,23 @@ describe('Devices API (MikroTik integration)', () => {
             expect(dashboard.status).toBe(200);
             expect(dashboard.body.data.devices.installed_this_month).toBe(1);
         });
+        test('device_filter=duplicates returns devices sharing MAC/IP/serial', async () => {
+            const a = await request(app).post('/api/devices').set('Authorization', `Bearer ${token}`).send({ name: 'Dup-A', mac_address: 'AA:BB:CC:11:22:33', ip_address: '10.90.0.10', serial_number: 'SN-DUP-1' });
+            const b = await request(app).post('/api/devices').set('Authorization', `Bearer ${token}`).send({ name: 'Dup-B', mac_address: 'aa-bb-cc-11-22-33', ip_address: '10.90.0.11', serial_number: 'SN-DUP-2' });
+            const c = await request(app).post('/api/devices').set('Authorization', `Bearer ${token}`).send({ name: 'Dup-C', mac_address: '00:11:22:33:44:55', ip_address: '10.90.0.10', serial_number: 'SN-DUP-3' });
+            const d = await request(app).post('/api/devices').set('Authorization', `Bearer ${token}`).send({ name: 'Unique-D', mac_address: '00:11:22:33:44:66', ip_address: '10.90.0.99', serial_number: 'SN-UNIQ-1' });
+            expect(a.status).toBe(201); expect(b.status).toBe(201); expect(c.status).toBe(201); expect(d.status).toBe(201);
+
+            const res = await request(app)
+                .get('/api/devices?device_filter=duplicates&all=true')
+                .set('Authorization', `Bearer ${token}`);
+            expect(res.status).toBe(200);
+            const names = res.body.data.items.map((x) => x.name);
+            expect(names).toContain('Dup-A');
+            expect(names).toContain('Dup-B');
+            expect(names).toContain('Dup-C');
+            expect(names).not.toContain('Unique-D');
+        });
 
         // FEATURE: شارة "جديد" — تُحسب من أول ظهور وتبقى 7 أيام ثم تختفي تلقائياً
         test('is_new flag is true on first appearance and false after 7 days', async () => {

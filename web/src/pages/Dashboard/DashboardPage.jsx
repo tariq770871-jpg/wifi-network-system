@@ -141,6 +141,13 @@ export default function DashboardPage() {
             >
               <CalendarCheck size={12} /> المركبة هذا الشهر: {devices.installed_this_month || 0}
             </Link>
+            <Link
+              to="/devices?device_filter=duplicates"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20"
+              title="عرض الأجهزة المكررة (نفس MAC/IP/الرقم التسلسلي) لمراجعتها"
+            >
+              مكررة: {devices.duplicates || 0}
+            </Link>
           </div>
           <Link to="/devices" className="text-xs font-medium text-primary hover:underline">فتح تبويب الأجهزة ←</Link>
         </div>

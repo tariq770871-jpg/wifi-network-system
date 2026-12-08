@@ -18,21 +18,22 @@
 - **مستودع GitHub:** `https://github.com/tariq770871-jpg/wifi-network-system.git`
 
 ## آخر تطوير (يُحدَّث بالحرف بعد كل تطوير)
-- **التاريخ/الوقت:** 2026-12-08 08:29:29 +03:00
+- **التاريخ/الوقت:** 2026-12-08 09:05:00 +03:00
 - **المسار الذي تم العمل منه:** `C:\Users\lenovo\wifi-network-system-dev` (نسخة التطوير)
-- **الفرع:** `docs/dev-progress-log` (تم دفعه إلى GitHub ثم دمجه إلى `main`)
-- **commit هذا السجل على GitHub:** `dad0875` — "docs: add DEV_PROGRESS log and safe GitHub-first workflow"
-- **آخر commit معروف على main قبل هذا السجل:** `e6f99bbd3fb46117aefff4f32e9b8641bb95046a` — "Apply review fixes: tile CORP, isolated tests, env proxy, a11y, polling"
+- **الفرع:** `feat/devices-duplicate-filter` (مرفوع على GitHub، بانتظار PR/CI/الدمج إلى `main`)
+- **commit هذا التطوير:** `PENDING_PUSH` (سيُحدَّث بعد الدفع إن لزم)
+- **آخر commit على main قبل هذا التطوير:** `100189d` — "docs: record final commit hash in DEV_PROGRESS"
 - **ملخص آخر تطوير (حرفي):**
-  1. تم التحقق أن المحلي الرئيسي وGitHub كانا متطابقين على `e6f99bb` قبل بدء هذا الإجراء.
-  2. تم إنشاء نسخة تطوير محلية جديدة مرتبطة بـ GitHub في `C:\Users\lenovo\wifi-network-system-dev` (clone من المستودع).
-  3. تم إنشاء ملف `DEV_PROGRESS.md` هذا ليكون سجل التطوير الإلزامي الذي يحدد آخر حالة عمل لمن يكمل بعد ذلك.
-  4. لم يتم تعديل ملفات النظام الإنتاجي المحلي (`C:\Users\lenovo\wifi-network-system`) ولم يتم لمس قاعدة البيانات أو بيانات التشغيل.
+  1. تمت إضافة فلتر `duplicates` للأجهزة في الـ backend (`backend/src/modules/devices/devices.service.js`, `devices.controller.js`, `devices.routes.js`) لاكتشاف الأجهزة المكررة التي تتشارك نفس `MAC` (مع تطبيع `:`/`-` والمسافات/الحالة) أو نفس `IP` أو نفس `serial_number` مع جهاز آخر.
+  2. تمت إضافة خيار "مكررة (MAC/IP/تسلسلي)" في فلتر صفحة الأجهزة (`web/src/pages/Devices/DevicesPage.jsx`) ودعم فتحه عبر رابط `?device_filter=duplicates`.
+  3. تمت إضافة عدّاد `devices.duplicates` في `/api/reports/dashboard` (`backend/src/modules/reports/reports.controller.js`) وإظهار رابط "مكررة: N" في الداشبورد يفتح صفحة الأجهزة بالفلتر.
+  4. تمت إضافة اختبار backend في `backend/tests/devices.test.js` لحالة `device_filter=duplicates`.
+  5. التحقق المحلي: `npm run lint` (للملفات المتغيرة) ناجح؛ لم تُشغَّل اختبارات Jest هنا لأن تشغيلها يحتاج DB اختبار محلية/إعداد بيئة (`npm run test:isolated -- tests/devices.test.js` بعد تجهيز `.env`/PostgreSQL). لم يتم لمس الإنتاج المحلي `C:\Users\lenovo\wifi-network-system` ولم يتم لمس قاعدة البيانات/بيانات التشغيل.
 
 ## حالة النظام/المزامنة وقت هذا السجل
-- **GitHub `origin/main`:** تم دفع هذا السجل وهو الآن عند `dad0875` (يتضمن `DEV_PROGRESS.md`).
-- **المحلي الرئيسي (إنتاج):** `C:\Users\lenovo\wifi-network-system` على `main` عند `e6f99bb`، **لم يُسحب عليه التحديث** (آمن، بدون لمس التشغيل/DB). عند اعتماد النقل: تنفيذ `git pull --rebase origin main` من مجلد الإنتاج.
-- **نسخة التطوير:** `C:\Users\lenovo\wifi-network-system-dev` على `main` ومطابق لـ `origin/main`.
+- **GitHub `origin/main`:** عند `100189d` (آخر سجل سابق). هذا التطوير على فرع `feat/devices-duplicate-filter`.
+- **المحلي الرئيسي (إنتاج):** `C:\Users\lenovo\wifi-network-system` على `main` عند `e6f99bb`، **لم يُسحب عليه التحديث** (آمن، بدون لمس التشغيل/DB).
+- **نسخة التطوير:** `C:\Users\lenovo\wifi-network-system-dev` على فرع `feat/devices-duplicate-filter`، التغييرات مرفوعة إلى GitHub.
 
 ## ما التالي (المهام المقترحة)
 - بدء أعمال التنظيف/التحسين كـ PRs صغيرة من نسخة التطوير (بدون حزم npm جديدة وبدون E2E).

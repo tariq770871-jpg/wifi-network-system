@@ -77,7 +77,19 @@ const getDashboardStats = async (req, res) => {
                 COUNT(CASE WHEN is_mikrotik_linked THEN 1 END)::int AS mikrotik_linked,
                 COUNT(CASE WHEN d.installed_at >= date_trunc('month', CURRENT_TIMESTAMP)
                              AND d.installed_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'
-                          THEN 1 END)::int AS installed_this_month
+                          THEN 1 END)::int AS installed_this_month,
+                COUNT(CASE WHEN (
+                    (d.mac_address IS NOT NULL AND BTRIM(d.mac_address) <> '' AND EXISTS (
+                        SELECT 1 FROM devices d2 WHERE d2.id <> d.id
+                          AND LOWER(REPLACE(REPLACE(BTRIM(d2.mac_address), ':', ''), '-', '')) = LOWER(REPLACE(REPLACE(BTRIM(d.mac_address), ':', ''), '-', ''))
+                    ))
+                    OR (d.ip_address IS NOT NULL AND BTRIM(d.ip_address) <> '' AND EXISTS (
+                        SELECT 1 FROM devices d2 WHERE d2.id <> d.id AND BTRIM(d2.ip_address) = BTRIM(d.ip_address)
+                    ))
+                    OR (d.serial_number IS NOT NULL AND BTRIM(d.serial_number) <> '' AND EXISTS (
+                        SELECT 1 FROM devices d2 WHERE d2.id <> d.id AND LOWER(BTRIM(d2.serial_number)) = LOWER(BTRIM(d.serial_number))
+                    ))
+                ) THEN 1 END)::int AS duplicates
             FROM devices d
             ${siteId ? 'WHERE d.site_id = $1' : ''}
         `, ticketsParams);
