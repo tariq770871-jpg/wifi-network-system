@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { devicesApi } from '../../services/devices.service'
 import { networkRoutesApi } from '../../services/network-routes.service'
+import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import DeviceFormModal from './DeviceFormModal'
@@ -310,6 +311,11 @@ export default function DevicesPage() {
   // تصدير PDF (شامل/مجموعة/فردي)
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
   const [exportAllPdfPending, setExportAllPdfPending] = useState(false)
+  // تحديد/إجراءات جماعية
+  const [selectMenuOpen, setSelectMenuOpen] = useState(false)
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false)
+  const [bulkSiteOpen, setBulkSiteOpen] = useState(false)
+  const [bulkSiteId, setBulkSiteId] = useState('')
 
   // FEATURE: البحث العام في الهيدر يفتح صفحة الأجهزة والكلمة جاهزة داخل حقل البحث
   useEffect(() => {
@@ -361,6 +367,14 @@ export default function DevicesPage() {
   const pagination = data?.data?.pagination
 
   // FEATURE: مسارات الشبكة المختارة — تُحدَّث تلقائياً عند تغيير الشبكة، وتُستخدم للفلترة والملخص والنقل الجماعي
+  // الشبكات (للنقل الجماعي إلى شبكة)
+  const { data: sitesData } = useQuery({
+    queryKey: ['sites', 'all'],
+    queryFn: () => sitesApi.getAll({ page: 1, limit: 200 }),
+    staleTime: 60000,
+  })
+  const sites = Array.isArray(sitesData?.data?.items) ? sitesData.data.items : (Array.isArray(sitesData?.data) ? sitesData.data : [])
+
   const { data: routesData } = useQuery({
     queryKey: ['network-routes', selectedSiteId !== 'all' ? Number(selectedSiteId) : 'all'],
     queryFn: () => networkRoutesApi.getAll(selectedSiteId !== 'all' ? { site_id: Number(selectedSiteId) } : {}),
@@ -459,19 +473,49 @@ export default function DevicesPage() {
   }
 
   // FEATURE: النقل الجماعي للأجهزة المحددة إلى مسار (أو إزالة الإسناد)
+  // نقل جماعي إلى مسار
   const bulkMutation = useMutation({
     mutationFn: () => devicesApi.bulkRoute(selectedIds, bulkRouteId || null),
     onSuccess: (resp) => {
       invalidateAll()
-      toast.success(resp?.data?.message || `تم نقل ${selectedIds.length} جهاز`)
+      toast.success(resp?.data?.message || `تم نقل ${resp?.data?.updated ?? selectedIds.length} جهاز`)
       setSelectedIds([])
       setBulkOpen(false)
+      setBulkRouteId('')
     },
-    onError: (err) => toast.error(err.response?.data?.error || 'تعذر نقل الأجهزة'),
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل نقل الأجهزة إلى المسار'),
+  })
+
+  // نقل جماعي إلى شبكة
+  const bulkSiteMutation = useMutation({
+    mutationFn: () => devicesApi.bulkSite(selectedIds, bulkSiteId || null),
+    onSuccess: (resp) => {
+      invalidateAll()
+      toast.success(resp?.data?.message || `تم نقل ${resp?.data?.updated ?? selectedIds.length} جهاز`)
+      setSelectedIds([])
+      setBulkSiteOpen(false)
+      setBulkSiteId('')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل نقل الأجهزة إلى الشبكة'),
   })
 
   const toggleSelected = (id) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
   const allSelected = devices.length > 0 && devices.every((d) => selectedIds.includes(d.id))
+  const someSelected = selectedIds.length > 0 && !allSelected
+  const selectAllCurrent = () => setSelectedIds(devices.map((d) => d.id))
+  const clearSelection = () => setSelectedIds([])
+  const invertSelection = () => {
+    const selected = new Set(selectedIds)
+    setSelectedIds(devices.filter((d) => !selected.has(d.id)).map((d) => d.id))
+  }
+
+  // إغلاق القوائم المنسدلة عند الضغط خارجها
+  useEffect(() => {
+    if (!pdfMenuOpen && !selectMenuOpen && !bulkMenuOpen) return undefined
+    const close = () => { setPdfMenuOpen(false); setSelectMenuOpen(false); setBulkMenuOpen(false) }
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [pdfMenuOpen, selectMenuOpen, bulkMenuOpen])
 
   const requestDelete = (d) => setConfirmDialog({
     title: 'حذف الجهاز نهائياً؟',
@@ -725,7 +769,9 @@ export default function DevicesPage() {
 
       if (scope === 'all') {
         setExportAllPdfPending(true);
-        const res = await devicesApi.list({ ...filters, all: true });
+        // "شامل" = كل الأجهزة ضمن نطاق الشبكة المختارة (بدون فلاتر البحث/الحالة/النوع...)
+        const allFilters = { all: true, ...(selectedSiteId !== 'all' ? { site_id: Number(selectedSiteId) } : {}) };
+        const res = await devicesApi.list(allFilters);
         const all = Array.isArray(res?.data?.items) ? res.data.items : [];
         if (all.length === 0) {
           toast.error('لا توجد أجهزة للتصدير');
@@ -734,7 +780,7 @@ export default function DevicesPage() {
         const ok = downloadDevicesPDF({
           title: 'تقرير الأجهزة (شامل)',
           devices: decorateForPdf(all),
-          meta: buildPdfMeta(`كل الأجهزة حسب الفلاتر الحالية (${all.length})`),
+          meta: buildPdfMeta(`كل الأجهزة (${all.length})${selectedSiteId !== 'all' ? ' - ضمن الشبكة المختارة' : (all.length ? ' - كل الشبكات' : '')}`),
         });
         if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');
       }
@@ -890,7 +936,7 @@ export default function DevicesPage() {
           <div className="relative">
             <button
               type="button"
-              onClick={() => setPdfMenuOpen((v) => !v)}
+              onClick={(e) => { e.stopPropagation(); setPdfMenuOpen((v) => !v); setSelectMenuOpen(false); setBulkMenuOpen(false); }}
               className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all"
               aria-label="تصدير PDF"
               aria-haspopup="menu"
@@ -1109,19 +1155,89 @@ export default function DevicesPage() {
         </div>
       )}
 
-      {/* FEATURE: شريط التحديد للنقل الجماعي */}
-      {isAdmin && selectedIds.length > 0 && (
-        <div className="card p-3 flex flex-wrap items-center gap-2 border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10">
-          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">تم تحديد {selectedIds.length} جهاز</span>
-          <button type="button" onClick={() => { setBulkRouteId(''); setBulkOpen(true) }}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors">
-            نقل جماعي إلى مسار
+      {/* شريط تحديد/إجراءات جماعية */}
+      <div className="card p-3 flex flex-wrap items-center gap-2">
+        <div className="relative" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => { setSelectMenuOpen((v) => !v); setBulkMenuOpen(false); setPdfMenuOpen(false); }}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            aria-haspopup="menu"
+            aria-expanded={selectMenuOpen}
+            title="خيارات التحديد"
+          >
+            تحديد
+            <span className="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-700 text-[10px] font-extrabold">{selectedIds.length}</span>
+            <ChevronDown size={14} className={`transition-transform ${selectMenuOpen ? 'rotate-180' : ''}`} />
           </button>
-          <button type="button" onClick={() => setSelectedIds([])} className="px-3 py-1.5 rounded-lg text-xs font-bold text-gray-500 hover:bg-white dark:hover:bg-gray-800 transition-colors">
-            إلغاء التحديد
-          </button>
+          {selectMenuOpen && (
+            <div className="absolute right-0 mt-2 w-64 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg z-30 p-1.5" role="menu">
+              <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                disabled={devices.length === 0}
+                onClick={() => { selectAllCurrent(); setSelectMenuOpen(false); }}>
+                تحديد الكل (النتائج الحالية)
+              </button>
+              <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                disabled={devices.length === 0}
+                onClick={() => { invertSelection(); setSelectMenuOpen(false); }}>
+                عكس التحديد
+              </button>
+              <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                disabled={selectedIds.length === 0}
+                onClick={() => { clearSelection(); setSelectMenuOpen(false); }}>
+                إلغاء تحديد الكل
+              </button>
+              <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+              <p className="px-3 py-1.5 text-[11px] text-gray-400 dark:text-gray-500">يمكنك تحديد الأجهزة فردياً من مربعات الاختيار.</p>
+            </div>
+          )}
         </div>
-      )}
+
+        <span className="text-xs text-gray-500 dark:text-gray-400">المحدد: <b className="text-gray-800 dark:text-gray-100">{selectedIds.length}</b> / {devices.length}</span>
+        {someSelected && <span className="text-[11px] px-2 py-1 rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-100 dark:border-amber-500/20">تحديد جزئي</span>}
+
+        <div className="flex-1" />
+
+        {isAdmin && (
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => { setBulkMenuOpen((v) => !v); setSelectMenuOpen(false); setPdfMenuOpen(false); }}
+              disabled={selectedIds.length === 0}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              aria-haspopup="menu"
+              aria-expanded={bulkMenuOpen}
+              title="إجراءات جماعية على الأجهزة المحددة"
+            >
+              إجراءات جماعية
+              <ChevronDown size={14} className={`transition-transform ${bulkMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {bulkMenuOpen && (
+              <div className="absolute left-0 mt-2 w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg z-30 p-1.5" role="menu">
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { setBulkRouteId(''); setBulkOpen(true); setBulkMenuOpen(false); }}>
+                  نقل إلى مسار...
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { setBulkSiteId(''); setBulkSiteOpen(true); setBulkMenuOpen(false); }}>
+                  نقل إلى شبكة...
+                </button>
+                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { exportDevicesPdf('selected'); setBulkMenuOpen(false); }}>
+                  تصدير المحدد PDF
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {selectedIds.length > 0 && (
+          <button type="button" onClick={clearSelection} className="px-3 py-2 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+            مسح التحديد
+          </button>
+        )}
+      </div>
 
       {/* Loading */}
       {isLoading && devices.length === 0 && (
@@ -1174,11 +1290,9 @@ export default function DevicesPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  {isAdmin && (
-                    <input type="checkbox" checked={selectedIds.includes(d.id)} onChange={() => toggleSelected(d.id)}
-                      onClick={(e) => e.stopPropagation()} aria-label={`تحديد ${d.name} للنقل الجماعي`}
-                      className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
-                  )}
+                  <input type="checkbox" checked={selectedIds.includes(d.id)} onChange={() => toggleSelected(d.id)}
+                    onClick={(e) => e.stopPropagation()} aria-label={`تحديد ${d.name} للتصدير`}
+                    className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
                   {d.approval_status === 'pending' && <PendingBadge by={d.created_by_name} />}
                   {d.is_new && <NewBadge until={d.new_until} />}
                   {d.is_home_device && (
@@ -1269,13 +1383,11 @@ export default function DevicesPage() {
           <table className="w-full min-w-[900px] text-xs text-right">
             <thead className="bg-gray-50 dark:bg-gray-700/40 text-gray-500 dark:text-gray-400">
               <tr>
-                {isAdmin && (
-                  <th className="px-3 py-2.5 font-semibold">
-                    <input type="checkbox" checked={allSelected}
-                      onChange={() => setSelectedIds(allSelected ? [] : devices.map((d) => d.id))}
-                      aria-label="تحديد كل الأجهزة المعروضة" className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
-                  </th>
-                )}
+                <th className="px-3 py-2.5 font-semibold">
+                  <input type="checkbox" checked={allSelected}
+                    onChange={() => setSelectedIds(allSelected ? [] : devices.map((d) => d.id))}
+                    aria-label="تحديد كل الأجهزة المعروضة" className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
+                </th>
                 <SortableHeader field="name" label="الجهاز" sort={sort} onSort={handleSort} />
                 <SortableHeader field="status" label="الحالة" sort={sort} onSort={handleSort} />
                 <SortableHeader field="ip" label="IP" sort={sort} onSort={handleSort} />
@@ -1295,12 +1407,10 @@ export default function DevicesPage() {
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/30"
                   onClick={() => setDetailsDevice(d)}
                 >
-                  {isAdmin && (
-                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" checked={selectedIds.includes(d.id)} onChange={() => toggleSelected(d.id)}
-                        aria-label={`تحديد ${d.name} للنقل الجماعي`} className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
-                    </td>
-                  )}
+                  <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" checked={selectedIds.includes(d.id)} onChange={() => toggleSelected(d.id)}
+                      aria-label={`تحديد ${d.name} للتصدير`} className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer" />
+                  </td>
                   <td className="px-3 py-2.5">
                     <div className="font-bold text-gray-900 dark:text-white">{d.name}</div>
                     <div className="text-[10px] text-gray-400 dark:text-gray-500">{TYPE_LABELS[d.device_type]}{d.model ? ` · ${d.model}` : ''}</div>
@@ -1381,21 +1491,46 @@ export default function DevicesPage() {
       )}
 
       {/* FEATURE: نافذة النقل الجماعي */}
+      {/* نقل جماعي إلى مسار */}
       {bulkOpen && createPortal(
-        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label="نقل جماعي إلى مسار">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label="نقل الأجهزة إلى مسار">
           <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-2xl p-5 animate-fade-in-scale">
             <h3 className="font-bold text-gray-900 dark:text-white mb-1">نقل {selectedIds.length} جهاز إلى مسار</h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">اختر المسار الهدف، أو «بدون مسار» لإزالة الإسناد. ستُحدَّث شبكة الأجهزة تلقائياً.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">اختر المسار الوجهة. اترك "بدون مسار" لفك الربط. سيتم ضبط الشبكة تلقائياً حسب المسار.</p>
             <select value={bulkRouteId} onChange={(e) => setBulkRouteId(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-primary/40">
-              <option value="">بدون مسار / غير مصنّف</option>
-              {visibleRoutes.map((r) => <option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>)}
+              <option value="">بدون مسار / فك الربط</option>
+              {allRoutes.map((r) => <option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>)}
             </select>
             <div className="flex gap-2 mt-5">
               <button type="button" onClick={() => bulkMutation.mutate()} disabled={bulkMutation.isPending}
                 className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors">
-                {bulkMutation.isPending ? 'جارٍ النقل…' : 'تأكيد النقل'}
+                {bulkMutation.isPending ? 'جارٍ النقل...' : 'تأكيد النقل'}
               </button>
               <button type="button" onClick={() => setBulkOpen(false)} className="px-4 py-2.5 rounded-xl text-sm font-bold border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* نقل جماعي إلى شبكة */}
+      {bulkSiteOpen && createPortal(
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label="نقل الأجهزة إلى شبكة">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-2xl p-5 animate-fade-in-scale">
+            <h3 className="font-bold text-gray-900 dark:text-white mb-1">نقل {selectedIds.length} جهاز إلى شبكة</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">اختر الشبكة الوجهة. إذا كان مسار الجهاز لا يتبع نفس الشبكة سيتم فك ربط المسار تلقائياً لتجنب التعارض.</p>
+            <select value={bulkSiteId} onChange={(e) => setBulkSiteId(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-primary/40">
+              <option value="">بدون شبكة / فك الربط</option>
+              {sites.map((st) => <option key={st.id} value={String(st.id)}>{st.name}</option>)}
+            </select>
+            <div className="flex gap-2 mt-5">
+              <button type="button" onClick={() => bulkSiteMutation.mutate()} disabled={bulkSiteMutation.isPending}
+                className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors">
+                {bulkSiteMutation.isPending ? 'جارٍ النقل...' : 'تأكيد النقل'}
+              </button>
+              <button type="button" onClick={() => setBulkSiteOpen(false)} className="px-4 py-2.5 rounded-xl text-sm font-bold border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 إلغاء
               </button>
             </div>

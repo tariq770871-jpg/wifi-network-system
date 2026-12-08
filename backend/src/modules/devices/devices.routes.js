@@ -27,18 +27,28 @@ router.put('/discovery/settings',
 );
 
 // FEATURE: نقل جماعي إلى مسار — admin فقط، قبل مسارات /:id
+// نقل جماعي إلى مسار (admin)
 router.put('/bulk-route',
     [
-        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('اختر الأجهزة المراد نقلها'),
-        body('route_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('المسار غير صالح'),
+        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للنقل'),
+        body('route_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرّف المسار غير صالح'),
     ],
     validateRequest,
     authorize('admin'),
     devices.bulkAssignRoute
 );
 
-// FEATURE: تأكيد الصيانة لأي جهاز غير متصل أو مرشح "طفت اليوم" — admin فقط
-// يُسجَّل قبل مسارات /:id كي لا يبتلعها معرّف الجهاز
+// نقل جماعي إلى شبكة (admin)
+router.put('/bulk-site',
+    [
+        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للنقل'),
+        body('site_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرّف الشبكة غير صالح'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    devices.bulkAssignSite
+);
+
 router.post('/:id/confirm-maintenance',
     [param('id').isInt({ min: 1 })],
     validateRequest,

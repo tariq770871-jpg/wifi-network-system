@@ -415,10 +415,42 @@ async function bulkAssignRoute(deviceIds, routeId) {
     return { updated: res.rowCount };
 }
 
-/**
- * FEATURE: مراجعة جهاز أضافه فني — الموافقة تُفعّله، والرفض يحذف الجهاز المعلّق.
- * يعمل فقط على الأجهزة التي لا تزال pending حتى لا تُعاد مراجعة جهاز مقبول.
- */
+/** FEATURE: نقل جماعي للأجهزة إلى شبكة (وفك ربط المسار إذا كان تابعاً لشبكة مختلفة) */
+async function bulkAssignSite(deviceIds, siteId) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { updated: 0 };
+
+    let normalizedSiteId = null;
+    if (siteId != null && siteId !== '') {
+        const sRes = await query('SELECT id FROM sites WHERE id = $1', [Number(siteId)]);
+        if (!sRes.rowCount) {
+            const err = new Error('الشبكة المحددة غير موجودة');
+            err.statusCode = 400;
+            throw err;
+        }
+        normalizedSiteId = sRes.rows[0].id;
+    }
+
+    const res = await query(
+        `UPDATE devices d
+            SET site_id = $1,
+                route_id = CASE
+                    WHEN $1::int IS NULL THEN (
+                        SELECT CASE WHEN r.site_id IS NULL THEN d.route_id ELSE NULL END
+                        FROM network_routes r WHERE r.id = d.route_id
+                    )
+                    WHEN d.route_id IS NULL THEN NULL
+                    WHEN EXISTS (SELECT 1 FROM network_routes r WHERE r.id = d.route_id AND r.site_id = $1::int) THEN d.route_id
+                    ELSE NULL
+                END,
+                updated_at = NOW()
+          WHERE d.id = ANY($2::int[])
+          RETURNING d.id`,
+        [normalizedSiteId, ids]
+    );
+    return { updated: res.rowCount, site_id: normalizedSiteId };
+}
+
 async function reviewApproval(id, action, reviewerId = null) {
     const current = await query('SELECT * FROM devices WHERE id = $1', [id]);
     if (!current.rowCount) return { notFound: true };
@@ -626,6 +658,7 @@ module.exports = {
     createDevice,
     updateDevice,
     bulkAssignRoute,
+    bulkAssignSite,
     deleteDevice,
     reviewApproval,
     markSeen,

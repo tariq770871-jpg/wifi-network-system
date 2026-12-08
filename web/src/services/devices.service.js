@@ -12,7 +12,10 @@ export const devicesApi = {
   create: (payload) => api.post('/devices', payload),
   update: (id, payload) => api.put(`/devices/${id}`, payload),
   // FEATURE: نقل جماعي إلى مسار (route_id = null لإزالة الإسناد)
+  // نقل جماعي إلى مسار (route_id = null لفك الربط)
   bulkRoute: (deviceIds, routeId) => api.put('/devices/bulk-route', { device_ids: deviceIds, route_id: routeId }),
+  // نقل جماعي إلى شبكة (site_id = null لفك الربط)
+  bulkSite: (deviceIds, siteId) => api.put('/devices/bulk-site', { device_ids: deviceIds, site_id: siteId }),
   delete: (id) => api.delete(`/devices/${id}`),
   // FEATURE: تأكيد الصيانة لجهاز "طفت اليوم" عاد للاتصال (admin فقط)
   confirmMaintenance: (id) => api.post(`/devices/${id}/confirm-maintenance`),

@@ -277,14 +277,15 @@ const updateDevice = async (req, res) => {
 };
 
 /** PUT /api/devices/bulk-route — نقل جماعي إلى مسار (أو إزالة الإسناد) — admin فقط */
+/** PUT /api/devices/bulk-route ? نقل مجموعة أجهزة إلى مسار (admin) */
 const bulkAssignRoute = async (req, res) => {
     try {
         const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
-        if (!ids.length || ids.length > 500) return error(res, 'اختر ما بين جهاز واحد و 500 جهاز للنقل', 400);
-        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرفات الأجهزة غير صالحة', 400);
+        if (!ids.length || ids.length > 500) return error(res, 'يجب تحديد جهاز واحد على الأقل وبحد أقصى 500', 400);
+        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرّفات الأجهزة غير صالحة', 400);
         const routeId = req.body.route_id;
         if (routeId !== undefined && routeId !== null && routeId !== '' && !/^\d+$/.test(String(routeId))) {
-            return error(res, 'معرف المسار غير صالح', 400);
+            return error(res, 'معرّف المسار غير صالح', 400);
         }
         const result = await devicesService.bulkAssignRoute(ids, routeId ?? null);
         refreshRoutesAfterDeviceChange();
@@ -299,7 +300,29 @@ const bulkAssignRoute = async (req, res) => {
     }
 };
 
-/** POST /api/devices/:id/confirm-maintenance — تحويل مرشح الصيانة إلى صيانة مؤكدة */
+/** PUT /api/devices/bulk-site ? نقل مجموعة أجهزة إلى شبكة (admin) */
+const bulkAssignSite = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
+        if (!ids.length || ids.length > 500) return error(res, 'يجب تحديد جهاز واحد على الأقل وبحد أقصى 500', 400);
+        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرّفات الأجهزة غير صالحة', 400);
+        const siteId = req.body.site_id;
+        if (siteId !== undefined && siteId !== null && siteId !== '' && !/^\d+$/.test(String(siteId))) {
+            return error(res, 'معرّف الشبكة غير صالح', 400);
+        }
+        const result = await devicesService.bulkAssignSite(ids, siteId ?? null);
+        refreshRoutesAfterDeviceChange();
+        emitToRoles('device:bulk-site', {
+            count: result.updated,
+            site_id: siteId ?? null,
+            message: `تم نقل ${result.updated} جهاز إلى الشبكة المحددة`,
+        });
+        success(res, result, `تم نقل ${result.updated} جهاز بنجاح`);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const confirmMaintenance = async (req, res) => {
     try {
         const result = await devicesService.confirmMaintenance(req.params.id);
@@ -454,6 +477,7 @@ module.exports = {
     createDevice,
     updateDevice,
     bulkAssignRoute,
+    bulkAssignSite,
     confirmMaintenance,
     ignoreMaintenance,
     setHome,
