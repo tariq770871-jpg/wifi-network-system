@@ -21,7 +21,7 @@
 - **التاريخ/الوقت:** 2026-12-08 09:05:00 +03:00
 - **المسار الذي تم العمل منه:** `C:\Users\lenovo\wifi-network-system-dev` (نسخة التطوير)
 - **الفرع:** `feat/devices-duplicate-filter` (مرفوع على GitHub، بانتظار PR/CI/الدمج إلى `main`)
-- **commit هذا التطوير:** `PENDING_PUSH` (سيُحدَّث بعد الدفع إن لزم)
+- **commit هذا التطوير:** `c794630` — "feat: add duplicate devices filter (MAC/IP/serial)"
 - **آخر commit على main قبل هذا التطوير:** `100189d` — "docs: record final commit hash in DEV_PROGRESS"
 - **ملخص آخر تطوير (حرفي):**
   1. تمت إضافة فلتر `duplicates` للأجهزة في الـ backend (`backend/src/modules/devices/devices.service.js`, `devices.controller.js`, `devices.routes.js`) لاكتشاف الأجهزة المكررة التي تتشارك نفس `MAC` (مع تطبيع `:`/`-` والمسافات/الحالة) أو نفس `IP` أو نفس `serial_number` مع جهاز آخر.
