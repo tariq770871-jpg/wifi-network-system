@@ -12,9 +12,10 @@ import toast from 'react-hot-toast'
 import {
   Router, Plus, Search, Loader2, MapPin, Wifi, WifiOff, Wrench, Radio,
   Pencil, Trash2, ChevronDown, Inbox, Satellite, ClipboardList, Download, RefreshCw, ExternalLink,
-  LayoutGrid, List, Home, CheckCircle2, Ban, GitBranch, Bell, Hash, UserRound, CalendarCheck,
+  LayoutGrid, List, Home, CheckCircle2, Ban, GitBranch, Bell, Hash, UserRound, CalendarCheck, FileText,
 } from 'lucide-react'
 import { downloadCSV } from '../../utils/csv'
+import { downloadDevicesPDF, downloadDevicePDF } from '../../utils/pdf'
 
 const TYPE_LABELS = {
   router: 'راوتر', switch: 'سويتش', access_point: 'نقطة وصول', antenna: 'هوائي', other: 'أخرى',
@@ -76,7 +77,6 @@ const DEVICE_FILTER_OPTIONS = [
   { value: 'external_devices', label: 'الأجهزة الخارجية' },
   { value: 'installed_this_month', label: 'المركبة هذا الشهر' },
   { value: 'pending_approval', label: 'بانتظار الموافقة' },
-  { value: 'duplicates', label: 'مكررة (MAC/IP/تسلسلي)' },
 ]
 // FEATURE: مصدر اكتشاف الجهاز من الميكروتك — يظهر كشارة على بطاقة الجهاز
 // المصدر الوحيد: Neighbors (لا الأكتيف ولا قوة الإشارة ولا ARP/DHCP بطلب صاحب النظام)
@@ -307,6 +307,9 @@ export default function DevicesPage() {
   const [formTarget, setFormTarget] = useState(null)   // null | 'new' | device
   const [detailsDevice, setDetailsDevice] = useState(null)
   const [confirmDialog, setConfirmDialog] = useState(null)
+  // تصدير PDF (شامل/مجموعة/فردي)
+  const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
+  const [exportAllPdfPending, setExportAllPdfPending] = useState(false)
 
   // FEATURE: البحث العام في الهيدر يفتح صفحة الأجهزة والكلمة جاهزة داخل حقل البحث
   useEffect(() => {
@@ -669,6 +672,79 @@ export default function DevicesPage() {
 
   const activeFilters = [statusFilter, typeFilter, sourceFilter, deviceFilter, routeFilter].filter(Boolean).length
 
+  const buildPdfMeta = (scopeLabel) => {
+    const siteLabel = selectedSiteId === 'all'
+      ? 'كل الشبكات'
+      : (Array.isArray(data?.data?.items) && devices.find((d) => String(d.site_id) === String(selectedSiteId))?.site_name) || `شبكة #${selectedSiteId}`;
+    const routeLabel = routeFilter === 'none'
+      ? 'بدون مسار / غير مصنف'
+      : (routeFilter ? (routes.find((r) => String(r.id) === String(routeFilter))?.name || `مسار #${routeFilter}`) : 'كل المسارات');
+    return [
+      { label: 'النطاق', value: scopeLabel },
+      { label: 'الشبكة', value: siteLabel },
+      { label: 'المسار', value: routeLabel },
+      { label: 'البحث', value: search.trim() || '' },
+      { label: 'فلتر الحالة', value: statusFilter ? (STATUS_LABELS[statusFilter] || statusFilter) : '' },
+      { label: 'فلتر النوع', value: typeFilter ? (TYPE_LABELS[typeFilter] || typeFilter) : '' },
+      { label: 'فلتر المصدر', value: sourceFilter || '' },
+      { label: 'فلتر الأجهزة', value: deviceFilter || '' },
+    ];
+  };
+
+  const decorateForPdf = (list) => (Array.isArray(list) ? list : []).map((d) => ({
+    ...d,
+    device_type_label: TYPE_LABELS[d.device_type] || d.device_type || '',
+    status_label: STATUS_LABELS[d.status] || d.status || '',
+    route_name: d.route_name || (d.route_id ? `#${d.route_id}` : ''),
+  }));
+
+  const exportDevicesPdf = async (scope) => {
+    try {
+      if (scope === 'selected') {
+        const rows = devices.filter((d) => selectedIds.includes(d.id));
+        if (rows.length === 0) return toast.error('لم يتم تحديد أجهزة');
+        const ok = downloadDevicesPDF({
+          title: 'تقرير الأجهزة (مجموعة محددة)',
+          devices: decorateForPdf(rows),
+          meta: buildPdfMeta(`مجموعة محددة (${rows.length})`),
+        });
+        if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');
+        return;
+      }
+
+      if (scope === 'current') {
+        if (devices.length === 0) return toast.error('لا توجد أجهزة للتصدير');
+        const ok = downloadDevicesPDF({
+          title: 'تقرير الأجهزة (النتائج الحالية)',
+          devices: decorateForPdf(devices),
+          meta: buildPdfMeta(`النتائج الحالية (${devices.length})`),
+        });
+        if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');
+        return;
+      }
+
+      if (scope === 'all') {
+        setExportAllPdfPending(true);
+        const res = await devicesApi.list({ ...filters, all: true });
+        const all = Array.isArray(res?.data?.items) ? res.data.items : [];
+        if (all.length === 0) {
+          toast.error('لا توجد أجهزة للتصدير');
+          return;
+        }
+        const ok = downloadDevicesPDF({
+          title: 'تقرير الأجهزة (شامل)',
+          devices: decorateForPdf(all),
+          meta: buildPdfMeta(`كل الأجهزة حسب الفلاتر الحالية (${all.length})`),
+        });
+        if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.error || 'فشل تصدير PDF');
+    } finally {
+      setExportAllPdfPending(false);
+    }
+  };
+
   // FEATURE: عدّادو الحالة — تتحدث تلقائياً مع الفلاتر الحالية (شبكة/مسار/بحث/تصنيف)
   // تُحسب من النتائج نفسها المعروضة، فلا تحتاج طلباً إضافياً ولا تتأخر عن التصفية.
   const onlineCount = devices.filter((d) => d.status === 'online').length
@@ -768,7 +844,7 @@ export default function DevicesPage() {
               <RefreshCw size={15} className={syncMutation.isPending ? 'animate-spin' : ''} /> جلب أجهزة MikroTik
             </button>
           )}
-          {/* تصدير CSV — للبيانات المعروضة حالياً (كل الأدوار، متاح مع أو بدون الإضافة) */}
+          {/* تصدير CSV — حسب النتائج الحالية */}
           <button
             onClick={() => {
               const ok = downloadCSV(
@@ -786,21 +862,20 @@ export default function DevicesPage() {
                   { label: 'الرقم التسلسلي', value: (d) => d.serial_number },
                   { label: 'MAC', value: (d) => d.mac_address },
                   { label: 'IP', value: (d) => d.ip_address },
-                  // FEATURE: بيانات الاكتشاف من MikroTik في التصدير
                   { label: 'اسم الجهاز على الشبكة', value: (d) => d.hostname },
                   { label: 'مصدر الاكتشاف', value: (d) => DISCOVERY_BADGES[d.discovery_source]?.label || d.discovery_source },
-                  { label: 'الواجهة', value: (d) => d.interface_name },
+                  { label: 'المنفذ', value: (d) => d.interface_name },
                   { label: 'آخر ظهور', value: (d) => d.last_seen },
                   { label: 'الحالة', value: (d) => STATUS_LABELS[d.status] || d.status },
-                  { label: 'الصيانة', value: (d) => d.maintenance_at ? 'قيد الصيانة' : '' },
+                  { label: 'صيانة', value: (d) => d.maintenance_at ? 'قيد الصيانة' : '' },
                   { label: 'تصنيف منزلي', value: (d) => d.is_home_device ? 'منزلي' : '' },
                   { label: 'خط العرض', value: (d) => d.location_lat },
                   { label: 'خط الطول', value: (d) => d.location_lng },
-                  { label: 'مصدر الإحداثية', value: (d) => SOURCE_BADGES[d.coordinate_source]?.label || d.coordinate_source },
+                  { label: 'مصدر الإحداثيات', value: (d) => SOURCE_BADGES[d.coordinate_source]?.label || d.coordinate_source },
                   { label: 'العنوان', value: (d) => d.location_address },
-                  { label: 'المطابقة مع Neighbors', value: (d) => d.neighbor_matched_at ? 'مُطابق' : (d.is_pre_provisioned ? 'بانتظار الظهور' : '') },
+                  { label: 'مطابقة Neighbors', value: (d) => d.neighbor_matched_at ? 'مطابق' : (d.is_pre_provisioned ? 'بانتظار المطابقة' : '') },
                   { label: 'تاريخ التركيب', value: (d) => d.installed_at },
-                  { label: 'جديد (7 أيام)', value: (d) => (d.is_new ? 'نعم' : '') },
+                  { label: 'جديد (7 أيام)', value: (d) => (d.is_new ? 'جديد' : '') },
                 ]
               )
               if (ok) toast.success(`تم تصدير ${devices.length} جهاز`)
@@ -811,6 +886,41 @@ export default function DevicesPage() {
           >
             <Download size={15} /> تصدير CSV
           </button>
+          {/* تصدير PDF — شامل / النتائج الحالية / مجموعة محددة */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPdfMenuOpen((v) => !v)}
+              className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all"
+              aria-label="تصدير PDF"
+              aria-haspopup="menu"
+              aria-expanded={pdfMenuOpen}
+            >
+              <FileText size={15} /> تصدير PDF
+              <ChevronDown size={14} className={`transition-transform ${pdfMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {pdfMenuOpen && (
+              <div className="absolute left-0 mt-2 w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg z-30 p-1.5" role="menu">
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                  disabled={devices.length === 0}
+                  onClick={() => { exportDevicesPdf('current'); setPdfMenuOpen(false); }}>
+                  النتائج الحالية ({devices.length})
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                  disabled={exportAllPdfPending}
+                  onClick={() => { exportDevicesPdf('all'); setPdfMenuOpen(false); }}>
+                  {exportAllPdfPending ? 'جارٍ تجهيز كل الأجهزة...' : 'كل الأجهزة (شامل)'}
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => { exportDevicesPdf('selected'); setPdfMenuOpen(false); }}>
+                  الأجهزة المحددة ({selectedIds.length})
+                </button>
+                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+                <p className="px-3 py-1.5 text-[11px] text-gray-400 dark:text-gray-500">لتصدير جهاز واحد: افتح تفاصيل الجهاز ثم اضغط &quot;PDF&quot;.</p>
+              </div>
+            )}
+          </div>
           {(isAdmin || user?.role === 'technician') && (
             <button
               onClick={() => setFormTarget('new')}
@@ -865,6 +975,20 @@ export default function DevicesPage() {
             }`}
           >
             <MapPin size={13} /> فلتر خارجي
+          </button>
+          {/* FEATURE: فلتر المكررة — زر خارجي منفصل (ليس ضمن قائمة الفلاتر) */}
+          <button
+            type="button"
+            onClick={() => setDeviceFilter(deviceFilter === 'duplicates' ? '' : 'duplicates')}
+            aria-pressed={deviceFilter === 'duplicates'}
+            className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
+              deviceFilter === 'duplicates'
+                ? 'bg-amber-600 text-white border-amber-600'
+                : 'bg-white dark:bg-gray-900/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 hover:bg-amber-50 dark:hover:bg-amber-500/10'
+            }`}
+            title="عرض الأجهزة المكررة (نفس MAC أو IP أو الرقم التسلسلي)"
+          >
+            مكررة
           </button>
           {/* FEATURE: فلتر المسار — كل المسارات / مسار محدد / بدون مسار */}
           <select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)} aria-label="تصفية بالمسار"
@@ -1303,6 +1427,24 @@ export default function DevicesPage() {
           onSetExternal={handleSetExternal}
           externalPending={externalMutation.isPending}
           onDelete={() => requestDelete(detailsDevice)}
+          onExportPdf={(dev) => {
+            const d = dev;
+            const rows = [
+              ['الاسم', d.name], ['رقم الجهاز', d.device_number || '-'], ['رقم الشبكة الظاهرة', d.visible_network_number || '-'],
+              ['اسم العميل', d.customer_name || '-'], ['تلفون العميل', d.customer_phone || '-'], ['الشبكة', d.site_name || '-'],
+              ['المسار', d.route_name || 'بدون مسار / غير مصنف'], ['النوع', TYPE_LABELS[d.device_type] || d.device_type || '-'],
+              ['الموديل / نوع المعدة', d.model || '-'], ['مصنع المعدة', d.manufacturer || '-'], ['الرقم التسلسلي', d.serial_number || '-'],
+              ['عنوان MAC', d.mac_address || '-'], ['عنوان IP', d.ip_address || '-'], ['اسم الجهاز على الشبكة', d.hostname || '-'],
+              ['مصدر الاكتشاف', DISCOVERY_BADGES[d.discovery_source]?.label || d.discovery_source || '-'], ['المنفذ', d.interface_name || '-'],
+              ['اكتُشف عبر الجهاز', d.discovered_from || '-'], ['الحالة', STATUS_LABELS[d.status] || d.status || '-'],
+              ['الموافقة', d.approval_status === 'pending' ? 'بانتظار الموافقة' : 'موافق عليه'], ['الصيانة', d.maintenance_at ? 'قيد الصيانة' : 'لا'],
+              ['تصنيف منزلي', d.is_home_device ? 'منزلي' : 'لا'], ['تصنيف خارجي', d.is_external_device ? 'خارجي' : 'لا'],
+              ['خط العرض', d.location_lat ?? '-'], ['خط الطول', d.location_lng ?? '-'], ['مصدر الإحداثيات', SOURCE_BADGES[d.coordinate_source]?.label || d.coordinate_source || '-'],
+              ['العنوان', d.location_address || '-'], ['تاريخ التركيب', d.installed_at || '-'], ['آخر ظهور', d.last_seen || '-'],
+            ];
+            const ok = downloadDevicePDF({ device: d, meta: rows.map(([label, value]) => ({ label, value })) });
+            if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');
+          }}
         />,
         document.body
       )}

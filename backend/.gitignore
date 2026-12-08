@@ -5,3 +5,6 @@ coverage/
 .DS_Store
 .vercel
 .env*
+
+# Local embedded postgres data (dev only)
+.pgdata/
