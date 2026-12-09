@@ -534,6 +534,18 @@ export default function DevicesPage() {
     onError: (err) => toast.error(err.response?.data?.error || 'فشل الحذف الجماعي'),
   })
 
+  // FEATURE: دمج جهازين (source يدمج بياناته في target) — admin فقط
+  const bulkMergeMutation = useMutation({
+    mutationFn: () => devicesApi.bulkMerge(selectedIds.slice(0, 2)),
+    onSuccess: (resp) => {
+      invalidateAll()
+      toast.success(resp?.data?.message || 'تم دمج الأجهاز بنجاح')
+      setSelectedIds([])
+      setBulkMenuOpen(false)
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل الدمج'),
+  })
+
   const toggleSelected = (id) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
   const allSelected = devices.length > 0 && devices.every((d) => selectedIds.includes(d.id))
   const someSelected = selectedIds.length > 0 && !allSelected
@@ -1268,6 +1280,10 @@ export default function DevicesPage() {
                 <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
                 <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
                   onClick={() => { setBulkMenuOpen(false); setConfirmDialog({ title: 'حذف الأجهزة المحددة؟', message: `سيتم حذف ${selectedIds.length} جهازاً نهائياً من القائمة والخريطة والداشبورد.`, details: ['لا يمكن التراجع عن الحذف بعد تنفيذه.', 'تبقى سجلات الاكتشاف السابقة محفوظة في قاعدة البيانات.'], confirmLabel: 'نعم، احذف', tone: 'danger', run: () => bulkDeleteMutation.mutate() }); }}>
+                  دمج جهازين...
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { setBulkMenuOpen(false); if (selectedIds.length >= 2) setConfirmDialog({ title: 'دمج الأجهاز المحددة؟', message: 'سيتم دمج الجهازين المحددين — بيانات الجهاز الأحدث سُتدمج في الجهاز المستهدف.', details: ['يُفضَّل تحديد جهازين متكررين (كليهما ظاهران أو أحدهما مكتوب يدوياً.'], confirmLabel: 'نعم، ادمج', tone: 'danger', run: () => bulkMergeMutation.mutate() }); }}>
                   حذف جماعي...
                 </button>
                 <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"

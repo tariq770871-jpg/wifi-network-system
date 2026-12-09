@@ -22,6 +22,8 @@ export const devicesApi = {
   bulkExternal: (deviceIds, isExternal) => api.put('/devices/bulk-external', { device_ids: deviceIds, is_external: isExternal }),
   // FEATURE: حذف جماعي
   bulkDelete: (deviceIds) => api.post('/devices/bulk-delete', { device_ids: deviceIds }),
+  // FEATURE: دمج جهازين (source يدمج بياناته في target)
+  bulkMerge: (deviceIds) => api.post('/devices/bulk-merge', { device_ids: deviceIds }),
 
   delete: (id) => api.delete(`/devices/${id}`),
   // FEATURE: تأكيد الصيانة لجهاز "طفت اليوم" عاد للاتصال (admin فقط)

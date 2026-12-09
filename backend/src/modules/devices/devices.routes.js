@@ -78,6 +78,15 @@ router.post('/bulk-delete',
     authorize('admin'),
     devices.bulkDelete
 );
+// FEATURE: دمج جهازين (source يدمج بياناته في target) — admin فقط
+router.post('/bulk-merge',
+    [
+        body('device_ids').isArray({ min: 2, max: 2 }).withMessage('يجب تحديد جهازين للدمج'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    devices.bulkMerge
+);
 router.post('/:id/confirm-maintenance',
     [param('id').isInt({ min: 1 })],
     validateRequest,

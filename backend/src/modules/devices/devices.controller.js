@@ -388,6 +388,21 @@ const bulkDelete = async (req, res) => {
     }
 };
 
+/** FEATURE: دمج جهازين (source يدمج بياناته في target) — admin فقط */
+const bulkMerge = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
+        if (!ids.length || ids.length > 2) return error(res, 'يجب تحديد جهازين للدمج', 400);
+        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرّفات الأجهاز غير صالحة', 400);
+        const result = await devicesService.bulkMerge(ids);
+        refreshRoutesAfterDeviceChange();
+        emitToRoles('device:bulk-merge', { count: 1, source_id: result.source_id, target_id: result.target_id, message: 'تم دمج جهازين بنجاح' });
+        success(res, result, 'تم دمج الجهازين بنجاح');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const confirmMaintenance = async (req, res) => {
     try {
         const result = await devicesService.confirmMaintenance(req.params.id);
@@ -546,6 +561,7 @@ module.exports = {
     bulkSetHome,
     bulkSetExternal,
     bulkDelete,
+    bulkMerge,
     confirmMaintenance,
     ignoreMaintenance,
     setHome,

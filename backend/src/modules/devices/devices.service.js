@@ -518,6 +518,43 @@ async function bulkDelete(deviceIds) {
     return { deleted };
 }
 
+/** FEATURE: دمج جهازين (source يدمج بياناته في target) — admin فقط */
+async function bulkMerge(deviceIds) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (ids.length < 2) {
+        const err = new Error('يجب تحديد جهازين للدمج');
+        err.statusCode = 400;
+        throw err;
+    }
+    const sourceId = Number(ids[0]);
+    const targetId = Number(ids[1]);
+    if (sourceId === targetId) {
+        const err = new Error('لا يمكن دمج جهاز بنفسه');
+        err.statusCode = 400;
+        throw err;
+    }
+    const source = (await query('SELECT * FROM devices WHERE id = $1', [sourceId])).rows[0];
+    const target = (await query('SELECT id, approval_status FROM devices WHERE id = $1', [targetId])).rows[0];
+    if (!source || !target) {
+        const err = new Error('حدد جهازين صحيحين للدمج');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (target.approval_status === 'pending') {
+        const err = new Error('لا يمكن دمج جهاز مع جهاز موكل به مراجعة');
+        err.statusCode = 409;
+        throw err;
+    }
+    const entry = await provisioning.findNeighborSnapshot(source).catch(() => null);
+    const merged = await provisioning.mergeDeviceWithNeighbor(targetId, source, entry);
+    if (!merged) {
+        const err = new Error('تعذرت عملية الدمج');
+        err.statusCode = 500;
+        throw err;
+    }
+    return { merged: true, source_id: sourceId, target_id: targetId };
+}
+
 async function reviewApproval(id, action, reviewerId = null) {
     const current = await query('SELECT * FROM devices WHERE id = $1', [id]);
     if (!current.rowCount) return { notFound: true };
@@ -729,6 +766,7 @@ module.exports = {
     bulkSetHome,
     bulkSetExternal,
     bulkDelete,
+    bulkMerge,
     deleteDevice,
     reviewApproval,
     markSeen,
