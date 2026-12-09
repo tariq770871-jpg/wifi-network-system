@@ -184,3 +184,16 @@ pm run build للويب (نجح).
 - **ملاحظة:** يُنقل للإنتاج بعد تأكيد المستخدم.
 
 ---
+
+## 2026-12-09 - P0 أداء: استبعاد صور الأجهزة من القائمة + حماية التعديل + ضبط polling
+
+- **النطاق/الفرع:** `wifi-network-system-dev` / `feat/devices-duplicate-filter` (تشغيل محلي فقط).
+- **التعديلات:**
+  - Backend: فصل أعمدة القائمة/التفاصيل في `devices.service.js` بحيث لا تُرجع `/api/devices` صور `device_photo_data/customer_id_photo_data` (تُرجع في تفاصيل الجهاز فقط) لتقليل حجم الاستجابة.
+  - Backend: حماية تحديث الصور في `updateDevice` لمنع مسحها ضمنيًا عند حفظ نموذج مبني على قائمة خفيفة (يسمح فقط بقيمة Data URL فعلية أو مسح صريح null).
+  - DB: إضافة فهرس مركب idempotent `devices(site_id,status)` في `migrate.js`.
+  - Web: جلب تفاصيل الجهاز الكاملة عند فتح التفاصيل/التحرير؛ وضبط `refetchIntervalInBackground:false` (main + صفحات polling).
+- **التحقق:** `node --check` (service/migrate) + `npm run build` (web) OK.
+- **ملاحظة:** لم يُمس الإنتاج/DB الإنتاج في هذه الخطوة؛ يلزم تأكيد المستخدم قبل المزامنة.
+
+---

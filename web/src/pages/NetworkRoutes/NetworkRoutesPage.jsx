@@ -167,6 +167,7 @@ function AlertsModal({ route, onClose }) {
     queryKey: ['network-route-alerts', route.id],
     queryFn: () => networkRoutesApi.getAlerts(route.id, 50),
     refetchInterval: 15000,
+    refetchIntervalInBackground: false,
   })
   const alerts = Array.isArray(data?.data) ? data.data : []
 

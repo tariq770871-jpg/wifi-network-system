@@ -300,10 +300,26 @@ export default function DevicesPage() {
   const [viewMode, setViewMode] = useState(getInitialViewMode)
   const [formTarget, setFormTarget] = useState(null)   // null | 'new' | device
   const [detailsDevice, setDetailsDevice] = useState(null)
+  const [detailsLoading, setDetailsLoading] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState(null)
   // تصدير PDF (شامل/مجموعة/فردي)
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false)
   const [exportAllPdfPending, setExportAllPdfPending] = useState(false)
+
+  // P0: جلب تفاصيل الجهاز كاملة عند الفتح (الصور غير موجودة في القائمة لتقليل حجم الاستجابة)
+  const openDeviceDetails = async (d) => {
+    if (!d?.id) return;
+    setDetailsLoading(true);
+    try {
+      const res = await devicesApi.get(d.id);
+      setDetailsDevice(res?.data || d);
+    } catch {
+      setDetailsDevice(d);
+      toast.error('تعذر تحميل تفاصيل الجهاز كاملة');
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
   // تحديد/إجراءات جماعية
   const [selectMenuOpen, setSelectMenuOpen] = useState(false)
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false)
@@ -357,6 +373,19 @@ export default function DevicesPage() {
   })
 
   const devices = Array.isArray(data?.data?.items) ? data.data.items : []
+
+  // refresh-open-details: عند بقاء نافذة التفاصيل مفتوحة، حدّث التفاصيل من API (عنصر واحد فقط)
+  useEffect(() => {
+    if (!detailsDevice?.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await devicesApi.get(detailsDevice.id);
+        if (!cancelled && res?.data) setDetailsDevice((prev) => (prev?.id === detailsDevice.id ? { ...prev, ...res.data } : prev));
+      } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+  }, [detailsDevice?.id, data?.data?.pagination?.total]);
   const pagination = data?.data?.pagination
 
   // FEATURE: مسارات الشبكة المختارة — تُحدَّث تلقائياً عند تغيير الشبكة، وتُستخدم للفلترة والملخص والنقل الجماعي
@@ -365,6 +394,7 @@ export default function DevicesPage() {
     queryKey: ['sites', 'all'],
     queryFn: () => sitesApi.getAll({ page: 1, limit: 200 }),
     staleTime: 60000,
+    refetchOnWindowFocus: false,
   })
   const sites = Array.isArray(sitesData?.data?.items) ? sitesData.data.items : (Array.isArray(sitesData?.data) ? sitesData.data : [])
 
@@ -438,6 +468,7 @@ export default function DevicesPage() {
     enabled: canReview,
     // RATE LIMIT: 30s بدل 10s — يقلل استهلاك حد الطلبات دون تأخير ملحوظ للموافقات
     refetchInterval: canReview ? 30000 : false,
+    refetchIntervalInBackground: false,
     staleTime: 5000,
   })
   const pendingApprovalCount = pendingCountData?.data?.count ?? 0
@@ -723,6 +754,7 @@ export default function DevicesPage() {
     queryFn: devicesApi.discoveryStatus,
     // RATE LIMIT: 20s بدل 5s — كان 5s يستهلك 180 طلباً/15د من حد 200
     refetchInterval: 20000,
+    refetchIntervalInBackground: false,
   })
   const disc = discData?.data
 
@@ -1332,10 +1364,10 @@ export default function DevicesPage() {
               key={d.id}
               className="card p-4 hover:shadow-lg transition-all duration-200 cursor-pointer animate-fade-in"
               style={{ animationDelay: `${Math.min(idx, 12) * 0.03}s` }}
-              onClick={() => setDetailsDevice(d)}
+              onClick={() => openDeviceDetails(d)}
               role="button"
               tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && setDetailsDevice(d)}
+              onKeyDown={(e) => e.key === 'Enter' && openDeviceDetails(d)}
               aria-label={`تفاصيل الجهاز ${d.name}`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -1472,7 +1504,7 @@ export default function DevicesPage() {
                 <tr
                   key={d.id}
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/30"
-                  onClick={() => setDetailsDevice(d)}
+                  onClick={() => openDeviceDetails(d)}
                 >
                   <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selectedIds.includes(d.id)} onChange={() => toggleSelected(d.id)}
@@ -1622,7 +1654,16 @@ export default function DevicesPage() {
           onReject={() => handleReject(detailsDevice)}
           approvePending={approveMutation.isPending}
           rejectPending={rejectMutation.isPending}
-          onEdit={() => { setFormTarget(detailsDevice); setDetailsDevice(null) }}
+          onEdit={async () => {
+            const base = detailsDevice;
+            setDetailsDevice(null);
+            try {
+              const res = await devicesApi.get(base.id);
+              setFormTarget(res?.data || base);
+            } catch {
+              setFormTarget(base);
+            }
+          }}
           onConfirm={() => handleConfirm(detailsDevice)}
           confirming={confirmMutation.isPending}
           onIgnore={() => handleIgnore(detailsDevice)}

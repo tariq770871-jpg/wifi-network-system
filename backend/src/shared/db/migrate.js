@@ -212,6 +212,7 @@ const migrations = [
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
     `CREATE INDEX IF NOT EXISTS tickets_site_idx ON tickets (site_id)`,
     `CREATE INDEX IF NOT EXISTS devices_site_idx ON devices (site_id)`,
+    `CREATE INDEX IF NOT EXISTS devices_site_status_idx ON devices (site_id, status)`,
 
     // ─── FEATURE: اكتشاف الأجهزة تلقائياً من MikroTik (Neighbors/ARP/DHCP/WiFi) ───
     // بيانات الاكتشاف: اسم الجهاز على الشبكة، المصدر، الراوتر المكتشِف، الواجهة، قوة الإشارة

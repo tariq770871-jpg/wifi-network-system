@@ -29,7 +29,7 @@ const DEVICE_SORT_COLUMNS = {
 };
 
 // الأعمدة المعادة موحّدة بين القائمة والتفاصيل — تشمل حالة "طفت اليوم" → الصيانة
-const DEVICE_SELECT_COLUMNS = `
+const DEVICE_LIST_COLUMNS = `
                 d.id, d.name, d.device_number, d.visible_network_number, d.customer_name, d.customer_phone,
                 d.device_type, d.model, d.manufacturer, d.serial_number, d.mac_address,
                 d.ip_address, d.location_lat, d.location_lng, d.location_address, d.coordinate_source, d.gps_accuracy,
@@ -45,7 +45,6 @@ const DEVICE_SELECT_COLUMNS = `
                 d.offline_since, d.maintenance_at, d.offline_ignored_at,
                 d.is_home_device, d.home_assigned_at, d.home_assigned_by,
                 d.is_external_device, d.external_assigned_at, d.external_assigned_by,
-                                d.device_photo_data, d.customer_id_photo_data,
                 d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at, d.first_seen_at,
                 -- FEATURE: شارة "جديد" لمدة 7 أيام من أول ظهور فعلي (المطابقة مع Neighbors أو الإنشاء)
                 (COALESCE(d.neighbor_matched_at, d.created_at) >= NOW() - INTERVAL '7 days') AS is_new,
@@ -53,6 +52,15 @@ const DEVICE_SELECT_COLUMNS = `
                 (d.is_home_device = false AND d.maintenance_at IS NULL
                  AND (d.status = 'offline' OR d.offline_since IS NOT NULL)
                  AND d.offline_ignored_at IS NULL) AS maintenance_candidate`;
+// تفاصيل الجهاز فقط (تشمل الصور) — لا تُستخدم في القائمة لتقليل حجم الاستجابة
+const DEVICE_DETAIL_COLUMNS = DEVICE_LIST_COLUMNS.replace(
+  `d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at, d.first_seen_at,`,
+  `d.device_photo_data, d.customer_id_photo_data,
+                d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at, d.first_seen_at,`
+);
+
+// توافق داخلي: أي استخدام قديم يشير لأعمدة القائمة الخفيفة
+const DEVICE_SELECT_COLUMNS = DEVICE_LIST_COLUMNS;
 
 /** جلب كل الأجهزة مع ترقيم صفحات وترشيح (الحالة/النوع/مصدر الإحداثية/فلتر الاكتشاف) وبحث نصي */
 async function listDevices(queryParams = {}) {
@@ -213,7 +221,7 @@ async function countInstalledThisMonth(siteId = null) {
 /** جلب جهاز واحد بالتفاصيل الكاملة (يشمل اسم الفني المركّب) */
 async function getDevice(id) {
     const result = await query(
-        `SELECT ${DEVICE_SELECT_COLUMNS}
+        `SELECT ${DEVICE_DETAIL_COLUMNS}
          FROM devices d
          LEFT JOIN users installer ON installer.id = d.installed_by
           LEFT JOIN users creator ON creator.id = d.created_by
@@ -361,7 +369,20 @@ async function updateDevice(id, fields) {
     if (fields.is_external_device !== undefined) {
         fields = { ...fields, is_external_device: fields.is_external_device === true ? true : null };
     }
-    const sets = [];
+        // حماية الأداء/البيانات: لا تمسح صور الجهاز ضمنياً عندما تأتي فارغة من نموذج تعديل مبني على قائمة خفيفة.
+    // يسمح بالتحديث فقط عندما تصل قيمة Data URL فعلية (أو null لمسح صريح من واجهة تفاصيل محمّلة بالكامل).
+    const photoKeys = ['device_photo_data', 'customer_id_photo_data'];
+    for (const k of photoKeys) {
+        if (fields[k] === undefined) continue;
+        const v = fields[k];
+        const isDataImage = typeof v === 'string' && v.startsWith('data:image/');
+        const isExplicitClear = v === null; // مسح صريح فقط
+        if (!isDataImage && !isExplicitClear) {
+            delete fields[k]; // تجاهل ''/قيم فارغة لتجنب مسح الصور بدون قصد
+        }
+    }
+
+const sets = [];
     const params = [];
     for (const key of allowed) {
         if (fields[key] !== undefined) {
