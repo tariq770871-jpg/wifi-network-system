@@ -414,6 +414,7 @@ async function syncAllRouters(trigger = 'manual') {
                                 offline_ignored_at = NULL,
                                 last_seen = CASE WHEN last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 seconds'
                                     THEN NOW() ELSE last_seen END,
+                                first_seen_at = COALESCE(first_seen_at, NOW()),
                                 discovery_updated_at = CASE WHEN last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 seconds'
                                     THEN NOW() ELSE discovery_updated_at END,
                                 updated_at = NOW()
@@ -441,8 +442,8 @@ async function syncAllRouters(trigger = 'manual') {
                             `INSERT INTO devices (name, device_type, mac_address, ip_address, hostname,
                                                   interface_name, discovery_source,
                                                   discovered_from, site_id, status, is_auto_discovered,
-                                                  last_seen, discovery_updated_at)
-                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW())`,
+                                                  last_seen, discovery_updated_at, first_seen_at)
+                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
                             [buildAutoName(entry),
                              // أجهزة النيبرز (MNDP/LLDP) راوترات/سويتشات مجاورة غالباً
                              'router',

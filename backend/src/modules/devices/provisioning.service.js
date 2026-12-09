@@ -179,6 +179,7 @@ async function mergeDeviceWithNeighbor(deviceId, technician = {}, entry = {}) {
     sets.push(
         'status = \'online\'',
         'last_seen = NOW()',
+        'first_seen_at = COALESCE(first_seen_at, NOW())',
         'discovery_updated_at = NOW()',
         'offline_ignored_at = NULL',
         'is_pre_provisioned = false',
@@ -216,6 +217,7 @@ async function activatePreProvisioned(entry, context = {}, client = null) {
              site_id = COALESCE(site_id, $7),
              status = 'online',
              last_seen = NOW(),
+             first_seen_at = COALESCE(first_seen_at, NOW()),
              discovery_updated_at = NOW(),
              offline_ignored_at = NULL,
              is_pre_provisioned = false,

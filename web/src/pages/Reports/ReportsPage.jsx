@@ -235,6 +235,63 @@ export default function ReportsPage() {
           </div>
         )}
       </div>
+
+      {/* ربط التقارير بالبلاغات وأعطال الأجهزة */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.4s' }}>
+          <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">آخر البلاغات</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">مرتبطة بتبويب البلاغات</p>
+            </div>
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400">{(dashStats.recent_tickets || []).length}</span>
+          </div>
+          {dashLoading ? (
+            <div className="flex items-center justify-center py-12"><Loader2 size={22} className="animate-spin text-primary" /></div>
+          ) : (dashStats.recent_tickets || []).length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">لا توجد بلاغات</p></div>
+          ) : (
+            <div className="divide-y divide-gray-50 dark:divide-gray-700/30">
+              {(dashStats.recent_tickets || []).map((t) => (
+                <div key={t.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{t.title || ('بلاغ #' + t.id)}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{t.customer_name || '-'} {t.technician_name ? ('• ' + t.technician_name) : ''}{t.site_name ? (' • ' + t.site_name) : ''}</p>
+                  </div>
+                  <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-full ${t.status === 'completed' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : t.status === 'in_progress' ? 'bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400' : t.status === 'cancelled' ? 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'}`}>{statusLabelMap[t.status] || t.status || '-'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.45s' }}>
+          <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">أجهزة تحتاج متابعة</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">مرتبطة بحالة الأجهزة (صيانة/أوفلاين)</p>
+            </div>
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">{(dashStats.device_alerts || []).length}</span>
+          </div>
+          {dashLoading ? (
+            <div className="flex items-center justify-center py-12"><Loader2 size={22} className="animate-spin text-primary" /></div>
+          ) : (dashStats.device_alerts || []).length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">لا توجد أجهزة تحتاج متابعة</p></div>
+          ) : (
+            <div className="divide-y divide-gray-50 dark:divide-gray-700/30">
+              {(dashStats.device_alerts || []).map((d) => (
+                <div key={d.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{d.name || ('جهاز #' + d.id)}{d.device_number ? (' — ' + d.device_number) : ''}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{d.site_name || 'بدون شبكة'} {d.last_seen ? ('• آخر ظهور: ' + new Date(d.last_seen).toLocaleString('ar-EG')) : ''}</p>
+                  </div>
+                  <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-full ${d.maintenance_at ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'}`}>{d.maintenance_at ? 'قيد الصيانة' : 'أوفلاين'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

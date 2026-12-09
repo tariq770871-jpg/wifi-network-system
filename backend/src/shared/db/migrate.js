@@ -225,6 +225,10 @@ const migrations = [
     `CREATE INDEX IF NOT EXISTS devices_status_idx ON devices (status)`,
     `CREATE INDEX IF NOT EXISTS devices_last_seen_idx ON devices (last_seen)`,
     `CREATE INDEX IF NOT EXISTS devices_discovery_idx ON devices (discovery_source)`,
+    // FEATURE: أول مرة ظهور للجهاز (يُسجَّل مرة واحدة ولا يتغير)
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMP WITH TIME ZONE`,
+    `UPDATE devices SET first_seen_at = COALESCE(neighbor_matched_at, created_at, last_seen) WHERE first_seen_at IS NULL`,
+    `CREATE INDEX IF NOT EXISTS devices_first_seen_idx ON devices (first_seen_at)`,
     // إعدادات عامة (مفتاح/قيمة) — فترة الجلب التلقائي من MikroTik (الافتراضي 5 ثوانٍ = 5s)
     `CREATE TABLE IF NOT EXISTS app_settings (
         key VARCHAR(100) PRIMARY KEY,

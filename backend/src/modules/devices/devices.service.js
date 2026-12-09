@@ -46,7 +46,7 @@ const DEVICE_SELECT_COLUMNS = `
                 d.is_home_device, d.home_assigned_at, d.home_assigned_by,
                 d.is_external_device, d.external_assigned_at, d.external_assigned_by,
                                 d.device_photo_data, d.customer_id_photo_data,
-                d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at,
+                d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at, d.first_seen_at,
                 -- FEATURE: شارة "جديد" لمدة 7 أيام من أول ظهور فعلي (المطابقة مع Neighbors أو الإنشاء)
                 (COALESCE(d.neighbor_matched_at, d.created_at) >= NOW() - INTERVAL '7 days') AS is_new,
                 COALESCE(d.neighbor_matched_at, d.created_at) + INTERVAL '7 days' AS new_until,
@@ -305,8 +305,8 @@ async function createDevice({ name, device_number, visible_network_number, custo
                               mikrotik_password_encrypted, notes, device_photo_data, customer_id_photo_data,
                               created_by, offline_since,
                               is_pre_provisioned, pre_provisioned_at, neighbor_matched_at,
-                               approval_status, approval_requested_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38) RETURNING *`,
+                               approval_status, approval_requested_at, first_seen_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,NOW()) RETURNING *`,
         [finalName, device_number || null, visible_network_number || null, customer_name || null,
          customer_phone || null, device_type || 'router', model || null, manufacturer || null,
          serial_number || null, finalMac, ip_address || null, location_lat ?? null, location_lng ?? null,
@@ -552,6 +552,11 @@ async function bulkMerge(deviceIds) {
         err.statusCode = 500;
         throw err;
     }
+    // نقل المراجع ثم حذف المصدر لتجنب التكرار
+    await query('UPDATE subscriptions SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]);
+    await query('UPDATE map_points SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]);
+    await query('UPDATE tickets SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]).catch(() => {});
+    await deleteDevice(sourceId);
     return { merged: true, source_id: sourceId, target_id: targetId };
 }
 

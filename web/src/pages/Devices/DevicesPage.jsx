@@ -1279,11 +1279,22 @@ export default function DevicesPage() {
                 </button>
                 <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
                 <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
-                  onClick={() => { setBulkMenuOpen(false); setConfirmDialog({ title: 'حذف الأجهزة المحددة؟', message: `سيتم حذف ${selectedIds.length} جهازاً نهائياً من القائمة والخريطة والداشبورد.`, details: ['لا يمكن التراجع عن الحذف بعد تنفيذه.', 'تبقى سجلات الاكتشاف السابقة محفوظة في قاعدة البيانات.'], confirmLabel: 'نعم، احذف', tone: 'danger', run: () => bulkDeleteMutation.mutate() }); }}>
+                  onClick={() => {
+                    setBulkMenuOpen(false);
+                    if (selectedIds.length !== 2) { toast.error('حدد جهازين فقط للدمج (الأول = المصدر، الثاني = الهدف)'); return; }
+                    setConfirmDialog({
+                      title: 'دمج الجهازين المحددين؟',
+                      message: 'سيتم دمج الجهاز الأول (المصدر) داخل الجهاز الثاني (الهدف) ثم حذف المصدر.',
+                      details: ['حدد جهازين فقط: الأول = المصدر، الثاني = الهدف.', 'سيتم نقل بيانات المصدر الناقصة إلى الهدف ثم حذف المصدر.', 'لا يمكن التراجع بعد التنفيذ.'],
+                      confirmLabel: 'نعم، ادمج',
+                      tone: 'danger',
+                      run: () => bulkMergeMutation.mutate(),
+                    });
+                  }}>
                   دمج جهازين...
                 </button>
-                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
-                  onClick={() => { setBulkMenuOpen(false); if (selectedIds.length >= 2) setConfirmDialog({ title: 'دمج الأجهاز المحددة؟', message: 'سيتم دمج الجهازين المحددين — بيانات الجهاز الأحدث سُتدمج في الجهاز المستهدف.', details: ['يُفضَّل تحديد جهازين متكررين (كليهما ظاهران أو أحدهما مكتوب يدوياً.'], confirmLabel: 'نعم، ادمج', tone: 'danger', run: () => bulkMergeMutation.mutate() }); }}>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400"
+                  onClick={() => { setBulkMenuOpen(false); setConfirmDialog({ title: 'حذف الأجهزة المحددة؟', message: `سيتم حذف ${selectedIds.length} جهازاً نهائياً من القائمة والخريطة والداشبورد.`, details: ['لا يمكن التراجع عن الحذف بعد تنفيذه.', 'تبقى سجلات الاكتشاف السابقة محفوظة في قاعدة البيانات.'], confirmLabel: 'نعم، احذف', tone: 'danger', run: () => bulkDeleteMutation.mutate() }); }}>
                   حذف جماعي...
                 </button>
                 <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
@@ -1643,7 +1654,7 @@ export default function DevicesPage() {
               ['الموافقة', d.approval_status === 'pending' ? 'بانتظار الموافقة' : 'موافق عليه'], ['الصيانة', d.maintenance_at ? 'قيد الصيانة' : 'لا'],
               ['تصنيف منزلي', d.is_home_device ? 'منزلي' : 'لا'], ['تصنيف خارجي', d.is_external_device ? 'خارجي' : 'لا'],
               ['خط العرض', d.location_lat ?? '-'], ['خط الطول', d.location_lng ?? '-'], ['مصدر الإحداثيات', SOURCE_BADGES[d.coordinate_source]?.label || d.coordinate_source || '-'],
-              ['العنوان', d.location_address || '-'], ['تاريخ التركيب', d.installed_at || '-'], ['آخر ظهور', d.last_seen || '-'],
+              ['العنوان', d.location_address || '-'], ['تاريخ التركيب', d.installed_at || '-'], ['أول ظهور', d.first_seen_at ? new Date(d.first_seen_at).toLocaleString('ar-SA') : (d.neighbor_matched_at ? new Date(d.neighbor_matched_at).toLocaleString('ar-SA') : (d.created_at ? new Date(d.created_at).toLocaleString('ar-SA') : '-'))], ['آخر ظهور', d.last_seen ? new Date(d.last_seen).toLocaleString('ar-SA') : '-'],
             ];
             const ok = downloadDevicePDF({ device: d, meta: rows.map(([label, value]) => ({ label, value })) });
             if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');
@@ -1762,7 +1773,8 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
     ['حالة المطابقة', d.neighbor_matched_at ? 'مُطابق مع MikroTik Neighbors' : (d.is_pre_provisioned ? 'محضّر — بانتظار أول ظهور في Neighbors' : '—')],
     ['دقة الموقع', d.gps_accuracy != null ? `±${Math.round(d.gps_accuracy)} متر` : '—'],
     ['آخر SSID', d.last_ssid || '—'],
-    ['آخر ظهور', d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'],
+    ['أول ظهور', d.first_seen_at ? new Date(d.first_seen_at).toLocaleString('ar-EG') : (d.neighbor_matched_at ? new Date(d.neighbor_matched_at).toLocaleString('ar-EG') : (d.created_at ? new Date(d.created_at).toLocaleString('ar-EG') : '—'))],
+        ['آخر ظهور', d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'],
     ['آخر تحديث اكتشاف', d.discovery_updated_at ? new Date(d.discovery_updated_at).toLocaleString('ar-EG') : '—'],
     ['ملاحظات', d.notes || '—'],
   ]

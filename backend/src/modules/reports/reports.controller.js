@@ -118,7 +118,27 @@ const getDashboardStats = async (req, res) => {
             monthly_tickets: monthlyTickets.rows,
             devices: devicesStats.rows[0],
             map_points: mapPointsStats.rows,
-            subscriptions: subsStats.rows[0]
+            subscriptions: subsStats.rows[0],
+            recent_tickets: (await query(`
+                SELECT t.id, t.title, t.status, t.priority, t.customer_name, t.created_at,
+                       u.full_name AS technician_name, s.name AS site_name
+                FROM tickets t
+                LEFT JOIN users u ON u.id = t.assigned_to
+                LEFT JOIN sites s ON s.id = t.site_id
+                ${siteId ? 'WHERE t.site_id = $1' : ''}
+                ORDER BY t.created_at DESC
+                LIMIT 8
+            `, ticketsParams)).rows,
+            device_alerts: (await query(`
+                SELECT d.id, d.name, d.device_number, d.status, d.last_seen, d.site_id, s.name AS site_name,
+                       d.maintenance_at, d.offline_since, d.is_home_device
+                FROM devices d
+                LEFT JOIN sites s ON s.id = d.site_id
+                WHERE (d.maintenance_at IS NOT NULL OR (d.status = 'offline' AND d.is_home_device = false))
+                  ${siteId ? 'AND d.site_id = $1' : ''}
+                ORDER BY COALESCE(d.offline_since, d.last_seen) DESC NULLS LAST
+                LIMIT 8
+            `, ticketsParams)).rows
         });
     } catch (err) {
         error(res, err.message, 500);
