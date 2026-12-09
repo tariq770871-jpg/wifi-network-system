@@ -114,20 +114,13 @@ const SORT_OPTIONS = [
   ...Object.entries(SORT_FIELD_LABELS).map(([value, label]) => ({ value, label })),
 ]
 
-// FEATURE: فتح Winbox — رابط الوصول عن بعد للراوتر من داخل التطبيق
-// العنوان: IP أو MAC — الصيغة: winbox://IP أو winbox://المستخدم@IP
-// التفعيل بالنقرة الواحدة يتطلب تسجيل معالج winbox:// مرة واحدة على Windows
-// (شغّل setup-winbox-link.ps1 المرفق في مجلد النظام مرة واحدة)
-const canWinbox = (d) => d.device_type === 'router' && !!(d.ip_address || d.mac_address)
-function openWinbox(d) {
-  const addr = d.ip_address || d.mac_address
-  if (!addr) return
-  window.location.href = `winbox://${addr}`
-  // المتصفح لا يخبرنا إن فتح المعالج فعلاً — بعد لحظة ننسخ العنوان كاحتياط للصق اليدوي
-  setTimeout(() => {
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(addr).catch(() => {})
-    toast('إذا لم يفتح Winbox تلقائياً: تم نسخ عنوان الاتصال — الصقه في Winbox. للفتح بنقرة واحدة شغّل setup-winbox-link.ps1 في مجلد النظام مرة واحدة.', { duration: 9000 })
-  }, 1800)
+// FEATURE: فتح واجهة الجهاز في المتصفح (للإدارة/الدعم فقط) — لا يظهر للفني
+const canOpenInBrowser = (d, roleAllowed) => roleAllowed && !!String(d?.ip_address || '').trim()
+function openDeviceInBrowser(d) {
+  const ip = String(d?.ip_address || '').trim()
+  if (!ip) return
+  const url = /^https?:\/\//i.test(ip) ? ip : `http://${ip}`
+  window.open(url, '_blank', 'noopener,noreferrer')
 }
 
 // FEATURE: تبديل عرض الأجهزة (بطاقات/قوائم) — حالة محلية جديدة باتباع نمط الملف النشط
@@ -170,13 +163,13 @@ function DeviceActions({ d, isAdmin, canReview, onEdit, onDelete, onConfirm, onI
       className={`flex items-center gap-1.5 flex-wrap ${inTable ? '' : 'mt-3 pt-3 border-t border-gray-100 dark:border-gray-700/50'}`}
       onClick={(e) => e.stopPropagation()}
     >
-      {canWinbox(d) && (
+      {canOpenInBrowser(d, isAdmin || canReview) && (
         <button
-          onClick={() => openWinbox(d)}
-          className={`${btnCls} text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700`}
-          title="يفتح Winbox متصلاً بهذا الراوتر (رابط الوصول عن بعد winbox://)"
+          onClick={() => openDeviceInBrowser(d)}
+          className={`${btnCls} text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/20`}
+          title="فتح واجهة الجهاز في المتصفح (للإدارة/الدعم فقط)"
         >
-          <ExternalLink size={12} /> Winbox
+          <ExternalLink size={12} /> فتح في المتصفح
         </button>
       )}
       {canReview && d.approval_status === 'pending' && (
@@ -1814,15 +1807,21 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
             )}
           </div>
 
-          {/* FEATURE: رابط الوصول عن بعد — فتح Winbox متصلاً بالراوتر (IP أو MAC) */}
-          {canWinbox(d) && (
-            <button
-              onClick={() => openWinbox(d)}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-gray-900 dark:bg-gray-700 text-white hover:opacity-90 transition-opacity"
-              title="يفتح Winbox متصلاً بهذا الراوتر — رابط winbox:// (يتطلب تسجيل المعالج مرة واحدة عبر setup-winbox-link.ps1)"
-            >
-              <ExternalLink size={13} /> فتح Winbox {d.ip_address ? `(${d.ip_address})` : `(${d.mac_address})`}
-            </button>
+          {/* IP في الأعلى + فتح في المتصفح (زر الفتح للإدارة/الدعم فقط، لا يظهر للفني) */}
+          {d.ip_address && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-gray-500 dark:text-gray-400">IP:</span>
+              <span className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-600" dir="ltr">{d.ip_address}</span>
+              {(isAdmin || canReview) && (
+                <button
+                  onClick={() => openDeviceInBrowser(d)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                  title="فتح واجهة الجهاز في المتصفح"
+                >
+                  <ExternalLink size={13} /> فتح في المتصفح
+                </button>
+              )}
+            </div>
           )}
 
           {/* All fields */}
