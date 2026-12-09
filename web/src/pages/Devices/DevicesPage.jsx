@@ -1784,6 +1784,25 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
             </div>
           )}
 
+          {/* FEATURE: عرض الصور المرفقة — صورة الجهاز / هوية العميل بعد الحفظ */}
+
+          {(d.device_photo_data || d.customer_id_photo_data) && (
+            <div className="space-y-2">
+              {d.device_photo_data && (
+                <div>
+                  <p className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5">صورة الجهاز</p>
+                  <img src={d.device_photo_data} alt="صورة الجهاز" className="w-full h-40 object-cover rounded-xl border border-gray-200 dark:border-gray-700 bg-white" />
+                </div>
+              )}
+              {d.customer_id_photo_data && (
+                <div>
+                  <p className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5">صورة هوية العميل</p>
+                  <img src={d.customer_id_photo_data} alt="صورة هوية العميل" className="w-full h-40 object-cover rounded-xl border border-gray-200 dark:border-gray-700 bg-white" />
+                </div>
+              )}
+            </div>
+          )}
+
           {/* FEATURE: موافقة المدير/الدعم على جهاز أضافه فني */}
           {/* تصدير / مشاركة PDF */}
           {onExportPdf && (
@@ -1794,34 +1813,6 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
               <FileText size={15} /> مشاركة / حفظ بيانات الجهاز PDF
             </button>
           )}
-
-          {/* تصدير / مشاركة PDF */}
-          {onExportPdf && (
-            <button
-              onClick={() => onExportPdf(d)}
-              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors border border-gray-200 dark:border-gray-600"
-            >
-              <FileText size={15} /> مشاركة / حفظ بيانات الجهاز PDF
-            </button>
-          )}
-
-          {/* تصدير / مشاركة PDF */}
-          {onExportPdf && (
-            <button
-              onClick={() => onExportPdf(d)}
-              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors border border-gray-200 dark:border-gray-600"
-            >
-              <FileText size={15} /> مشاركة / حفظ بيانات الجهاز PDF
-            </button>
-          )}
-
-          {/* تصدير / مشاركة PDF */}
-          <button
-            onClick={() => onExportPdf?.(d)}
-            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors border border-gray-200 dark:border-gray-600"
-          >
-            <FileText size={15} /> مشاركة / حفظ بيانات الجهاز PDF
-          </button>
 
           {canReview && d.approval_status === 'pending' && (
             <div className="flex gap-2 flex-wrap pt-2 border-t border-gray-100 dark:border-gray-700/50">
