@@ -84,7 +84,6 @@ export function downloadDevicesPDF({ title = 'تقرير الأجهزة', device
         <th style="width:55px">الحالة</th>
         <th>IP</th>
         <th>MAC</th>
-        <th>الرقم التسلسلي</th>
         <th>الشبكة</th>
         <th>المسار</th>
         <th>العميل</th>
