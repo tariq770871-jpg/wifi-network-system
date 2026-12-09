@@ -293,7 +293,13 @@ export default function Layout() {
 
     // FEATURE: إشعارات الأجهزة — إضافة جهاز / جهاز طفي (من اكتشاف MikroTik)
     const onDeviceEvent = (event) => {
-      const message = event?.message || 'تحديث على الأجهزة'
+      const parts = [];
+      if (event?.name) parts.push(event.name);
+      if (event?.site_name) parts.push(`الشبكة: ${event.site_name}`);
+      if (event?.route_name) parts.push(`المسار: ${event.route_name}`);
+      const suffix = parts.length ? ' — ' + parts.join(' — ') : '';
+      const base = event?.message || 'تحديث حالة جهاز';
+      const message = (String(base).includes('الشبكة:') || String(base).includes('المسار:')) ? base : (base + suffix);
       toast.success(message, { position: 'top-left', duration: TOAST_MS })
       addNotification(message, event?.id != null ? `/devices?device=${event.id}` : '/devices')
       scheduleDeviceRefresh()

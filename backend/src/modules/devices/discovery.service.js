@@ -479,20 +479,46 @@ async function syncAllRouters(trigger = 'manual') {
 
                 await client.query('COMMIT');
                 // إشعارات الانقطاع بعد الحفظ — حد أقصى 15 حتى لا نُغرق صندوق الإشعارات
-                offlineDevices.slice(0, 15).forEach((d) => {
+                                // إثراء الإشعارات باسم الشبكة/المسار (للمستخدم النهائي)
+                const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
+                let notifyMetaById = new Map();
+                if (notifyIds.length > 0) {
+                    const metaRes = await client.query(
+                        `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name\n                           FROM devices d\n                           LEFT JOIN sites s ON s.id = d.site_id\n                           LEFT JOIN network_routes r ON r.id = d.route_id\n                          WHERE d.id = ANY($1::int[])`,
+                        [notifyIds]
+                    ).catch(() => ({ rows: [] }));
+                    notifyMetaById = new Map(metaRes.rows.map((r) => [Number(r.id), r]));
+                }
+                const enrich = (d) => {
+                    const m = notifyMetaById.get(Number(d.id)) || {};
+                    return { ...d, site_id: d.site_id ?? m.site_id ?? null, site_name: m.site_name || null, route_name: m.route_name || null, name: d.name || m.name || d.name };
+                };
+                const label = (d) => {
+                    const parts = [d.name];
+                    if (d.site_name) parts.push(`الشبكة: ${d.site_name}`);
+                    if (d.route_name) parts.push(`المسار: ${d.route_name}`);
+                    return parts.join(' — ');
+                };
+
+                // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15
+                offlineDevices.slice(0, 15).map(enrich).forEach((d) => {
                     emitToRoles('device:offline', {
                         id: d.id,
                         name: d.name,
                         site_id: d.site_id,
-                        message: `جهاز طفي (انقطع عن الاتصال): ${d.name}`,
+                        site_name: d.site_name,
+                        route_name: d.route_name,
+                        message: `جهاز طفي (انقطع عن الاتصال): ${label(d)}`,
                     });
                 });
-                recoveredDevices.slice(0, 15).forEach((d) => {
+                recoveredDevices.slice(0, 15).map(enrich).forEach((d) => {
                     emitToRoles('device:online', {
                         id: d.id,
                         name: d.name,
                         site_id: d.site_id,
-                        message: `جهاز عاد للاتصال: ${d.name}`,
+                        site_name: d.site_name,
+                        route_name: d.route_name,
+                        message: `جهاز عاد للاتصال: ${label(d)}`,
                     });
                 });
             } catch (e) {
