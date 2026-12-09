@@ -130,3 +130,16 @@ pm run build للويب (نجح).
 - **الإنتاج:** لم يُمس بعد هذا التصحيح.
 
 ---
+
+## 2026-12-09 - ميزة الإجراءات الجماعية + تنظيف حقل الرقم التسلسلي (تطوير)
+
+- **النطاق/الفرع:** `wifi-network-system-dev` / `feat/devices-duplicate-filter`.
+- **الميزة:** إضافة في تبويب "إجراءات جماعية" على تحديد الأجهزة: تعيين منزلي جماعي / تعيين خارجي جماعي / حذف جماعي.
+- **التعديلات:**
+  - Backend: مسارات `PUT /api/devices/bulk-home`, `PUT /api/devices/bulk-external`, `POST /api/devices/bulk-delete` + خدمات/controllers مطابقة.
+  - Web: خدمة الأجهاز (`bulkHome`, `bulkExternal`, `bulkDelete`) + قوائم في الشريط الجماعي + إجراءات في `confirmDialog` للحذف.
+  - Web: إزالة حقل "الرقم التسلسلي" من تقارير الأجهاز (CSV/PDF) وصف التفاصيل ومحتوى مشاركة PDF.
+- **التحقق:** `npm run build` (web) OK.
+- **الإنتاج:** لم يُمس بعد هذا التعديل.
+
+---
