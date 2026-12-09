@@ -1,4 +1,4 @@
-/**
+﻿/**
  * تصدير تقرير أجهزة كـ PDF (عبر نافذة طباعة المتصفح) — بدون مكتبات خارجية.
  * يمكن حفظه كـ PDF من نافذة الطباعة (Save as PDF).
  */
@@ -63,9 +63,9 @@ export function downloadDevicesPDF({ title = 'تقرير الأجهزة', device
 </head>
 <body>
   <div class="no-print">
-    <button class="btn" onclick="window.print()">حفظ / طباعة PDF</button>
+    <button class="btn" onclick="window.print()">طباعة / حفظ PDF</button>
     <button class="btn" onclick="window.close()">إغلاق</button>
-    <span style="font-size:12px;color:#555">اختر "Save as PDF" من نافذة الطباعة لتصدير ملف PDF.</span>
+    <span style="font-size:12px;color:#555">اختر "Save as PDF" من نافذة الطباعة لحفظ الملف أو مشاركته.</span>
   </div>
   <div class="header">
     <div>
@@ -120,7 +120,7 @@ export function downloadDevicePDF({ device, meta = [] } = {}) {
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<title>${esc(`جهاز - ${d.name || d.id || ''}`)}</title>
+<title>${esc(`بيانات جهاز - ${d.name || d.id || ''}`)}</title>
 <style>
   @page { size: A4 portrait; margin: 12mm; }
   body { font-family: Tahoma, Arial, sans-serif; direction: rtl; margin:0; color:#111; font-size:12px; }
@@ -142,10 +142,18 @@ export function downloadDevicePDF({ device, meta = [] } = {}) {
     <span style="font-size:12px;color:#555">اختر "Save as PDF" من نافذة الطباعة لتصدير ملف PDF.</span>
   </div>
   <div class="header">
-    <h1>تقرير جهاز: ${esc(d.name || '')}</h1>
+    <h1>بيانات الجهاز: ${esc(d.name || '')}</h1>
     <div class="sub">تاريخ التصدير: ${esc(new Date().toLocaleString('ar-EG'))}</div>
   </div>
   <table><tbody>${rows}</tbody></table>
+  ${(d.device_photo_data || d.customer_id_photo_data) ? `
+  <div style="margin-top:14px; page-break-inside: avoid;">
+    <h2 style="font-size:14px;margin:0 0 8px 0;">الصور المرفقة</h2>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;">
+      ${d.device_photo_data ? `<div style="flex:1;min-width:220px;"><div style="font-size:11px;color:#555;margin-bottom:4px;">صورة الجهاز</div><img src="${d.device_photo_data}" style="max-width:100%;max-height:320px;border:1px solid #bbb;border-radius:6px;object-fit:contain;background:#fff;" /></div>` : ''}
+      ${d.customer_id_photo_data ? `<div style="flex:1;min-width:220px;"><div style="font-size:11px;color:#555;margin-bottom:4px;">صورة هوية العميل</div><img src="${d.customer_id_photo_data}" style="max-width:100%;max-height:320px;border:1px solid #bbb;border-radius:6px;object-fit:contain;background:#fff;" /></div>` : ''}
+    </div>
+  </div>` : ''}
 </body>
 </html>`;
   const w = window.open('', '_blank');
@@ -157,3 +165,4 @@ export function downloadDevicePDF({ device, meta = [] } = {}) {
   setTimeout(() => { try { w.print(); } catch (_) { /* manual */ } }, 350);
   return true;
 }
+

@@ -45,6 +45,7 @@ const DEVICE_SELECT_COLUMNS = `
                 d.offline_since, d.maintenance_at, d.offline_ignored_at,
                 d.is_home_device, d.home_assigned_at, d.home_assigned_by,
                 d.is_external_device, d.external_assigned_at, d.external_assigned_by,
+                                d.device_photo_data, d.customer_id_photo_data,
                 d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at,
                 -- FEATURE: شارة "جديد" لمدة 7 أيام من أول ظهور فعلي (المطابقة مع Neighbors أو الإنشاء)
                 (COALESCE(d.neighbor_matched_at, d.created_at) >= NOW() - INTERVAL '7 days') AS is_new,
@@ -253,9 +254,10 @@ async function createDevice({ name, device_number, visible_network_number, custo
                               device_type, model, manufacturer, serial_number, mac_address,
                               ip_address, location_lat, location_lng, location_address,
                               coordinate_source, gps_accuracy, installed_at, installed_by, status,
-                              site_id, route_id, is_external_device, is_mikrotik_linked,
+                              site_id, route_id, is_external_device, is_home_device, is_mikrotik_linked,
                               mikrotik_username, mikrotik_api_port, mikrotik_mode,
-                              mikrotik_password, notes, created_by, created_by_role }) {
+                              mikrotik_password, notes, device_photo_data, customer_id_photo_data,
+                              created_by, created_by_role }) {
     const effectiveSite = await resolveRouteSite(route_id ?? null, site_id ?? null);
     // FEATURE: أجهزة الفني تظهر فوراً بشارة انتظار، ولا تُفعّل من Neighbors قبل موافقة المدير/الدعم
     const isPendingApproval = created_by_role === 'technician';
@@ -272,7 +274,8 @@ async function createDevice({ name, device_number, visible_network_number, custo
         model, manufacturer, serial_number, mac_address: finalMac, ip_address,
         location_lat, location_lng, location_address, coordinate_source, gps_accuracy,
         installed_at: finalInstalledAt, installed_by, status: initialStatus,
-        site_id: effectiveSite, route_id, is_external_device, notes, created_by,
+        site_id: effectiveSite, route_id, is_external_device, is_home_device,
+        notes, device_photo_data, customer_id_photo_data, created_by,
     };
 
     // المطابقة من لقطة Neighbors المحفوظة — لا اتصال إضافي بالراوتر عند الإضافة
@@ -297,21 +300,24 @@ async function createDevice({ name, device_number, visible_network_number, custo
                               device_type, model, manufacturer, serial_number, mac_address,
                               ip_address, location_lat, location_lng, location_address,
                               coordinate_source, gps_accuracy, installed_at, installed_by, status,
-                              site_id, route_id, is_external_device, is_mikrotik_linked,
+                              site_id, route_id, is_external_device, is_home_device, is_mikrotik_linked,
                               mikrotik_username, mikrotik_api_port, mikrotik_mode,
-                              mikrotik_password_encrypted, notes, created_by, offline_since,
+                              mikrotik_password_encrypted, notes, device_photo_data, customer_id_photo_data,
+                              created_by, offline_since,
                               is_pre_provisioned, pre_provisioned_at, neighbor_matched_at,
                                approval_status, approval_requested_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35) RETURNING *`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38) RETURNING *`,
         [finalName, device_number || null, visible_network_number || null, customer_name || null,
          customer_phone || null, device_type || 'router', model || null, manufacturer || null,
          serial_number || null, finalMac, ip_address || null, location_lat ?? null, location_lng ?? null,
          location_address || null,
          coordinate_source || (gps_accuracy != null && location_lat != null ? 'gps' : 'manual'),
          gps_accuracy ?? null, finalInstalledAt, installed_by || null, initialStatus,
-         effectiveSite, route_id ?? null, is_external_device === true ? true : null,
+         effectiveSite, route_id ?? null, is_external_device === true ? true : null, is_home_device === true,
          !!is_mikrotik_linked, mikrotik_username || 'monitor', mikrotik_api_port || 8728,
-         mikrotik_mode === 'ssh' ? 'ssh' : 'api', encrypted, notes || null, created_by || null,
+         mikrotik_mode === 'ssh' ? 'ssh' : 'api', encrypted, notes || null,
+         device_photo_data || null, customer_id_photo_data || null,
+         created_by || null,
          initialStatus === 'offline' ? new Date().toISOString() : null,
          !neighbor, neighbor ? null : new Date().toISOString(), neighbor ? new Date().toISOString() : null,
          isPendingApproval ? 'pending' : 'approved', isPendingApproval ? new Date().toISOString() : null]
@@ -333,7 +339,8 @@ async function updateDevice(id, fields) {
                      'ip_address', 'location_lat', 'location_lng', 'location_address',
                      'coordinate_source', 'gps_accuracy',
                      'installed_at', 'installed_by', 'status',
-                     'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'mikrotik_mode', 'notes', 'site_id', 'route_id', 'is_external_device'];
+                     'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'mikrotik_mode', 'notes', 'site_id', 'route_id', 'is_external_device', 'is_home_device',
+                     'device_photo_data', 'customer_id_photo_data'];
     // FEATURE: تغيير الشبكة/المسار معاً — نتحقق من التوافق ونحدّث الشبكة تلقائياً إن أُسند مسار جديد
     if (fields.route_id !== undefined || fields.site_id !== undefined) {
         const current = await query('SELECT site_id, route_id FROM devices WHERE id = $1', [id]);

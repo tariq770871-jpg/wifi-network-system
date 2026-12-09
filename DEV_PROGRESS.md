@@ -101,3 +101,20 @@ Invoke-WebRequest -Uri "http://localhost:3000/health" -UseBasicParsing | Select-
 ode --check لملفات backend المتغيرة + 
 pm run build للويب (نجح).
 - **ملاحظات:** التحديد متاح لكل الأدوار للتصدير؛ إجراءات النقل الجماعي للأدمن فقط. لا تغيير على بيانات الإنتاج/DB.
+
+## 2026-12-09 - طلب المستخدم: إضافة جهاز (منزلي/خارجي إلزامي + صور اختيارية + مشاركة PDF)
+
+- **النطاق/الفرع:** `wifi-network-system-dev` / `feat/devices-duplicate-filter` (نسخة التطوير فقط — الإنتاج لم يُمس).
+- **الطلب:** عند الضغط على "إضافة جهاز" تظهر خيارات **منزلي/خارجي** إلزامية (من دونها لا يُحفظ)، مع **صور اختيارية** (صورة الجهاز / هوية العميل: رفع أو تصوير كاميرا أو معاينة أو حذف)، وبعد الحفظ أو الرفع **مشاركة بيانات الجهاز كـ PDF**.
+
+- **التنفيذ:**
+  - `web/src/pages/Devices/DeviceFormModal.jsx`: كتلة "البيانات الأساسية" (اختيار `device_class` منزلي/خارجي إلزامي + بيانات الجهاز) + كتلة "الصور (اختيارية)" (رفع/تصوير/معاينة/حذف) مرتبطة بـ `form.device_photo_data` / `form.customer_id_photo_data`.
+  - التحقق: `device_number` و`device_class` إلزاميان (`validate`/`fieldError`).
+  - الحفظ يرسل: `device_type`، `is_external_device`، `is_home_device`، `device_photo_data`، `customer_id_photo_data`.
+  - إضافة خاصية `onSaved` للـ modal؛ بعد نجاح الإنشاء/التعديل يُفتح تفاصيل الجهاز مع توجيه لمشاركة PDF.
+  - `web/src/pages/Devices/DevicesPage.jsx`: ربط `onSaved` لفتح التفاصيل بعد الحفظ + زر "مشاركة / حفظ بيانات الجهاز PDF".
+  - `web/src/utils/pdf.js`: دعم الصور المرفقة + تحديث محتوى التصدير.
+- **التحقق:** `node --check` backend OK؛ `npm run build` (web) OK.
+- **قيد الانتظار:** رفع تحديثات migration/dev إلى GitHub ثم PR — ثم سحب آمن للإنتاج بعد تأكيد المستخدم.
+
+---

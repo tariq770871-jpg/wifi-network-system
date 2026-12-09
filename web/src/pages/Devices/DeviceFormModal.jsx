@@ -8,7 +8,7 @@ import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import LocationPicker from './LocationPicker'
 import toast from 'react-hot-toast'
-import { X, Router, Loader2 } from 'lucide-react'
+import { X, Router, Loader2, Camera, ImagePlus, Trash2 } from 'lucide-react'
 
 const inputCls = 'w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/60 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-primary/40 focus:border-primary outline-none transition-all'
 
@@ -31,6 +31,38 @@ function todayLocal() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
+async function readImageAsDataUrl(file, { maxDim = 1280, quality = 0.78, maxBytes = 2_000_000 } = {}) {
+  if (!file) return ''
+  if (!String(file.type || '').startsWith('image/')) throw new Error('الملف ليس صورة')
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('فشل قراءة الصورة'))
+    reader.readAsDataURL(file)
+  })
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('فشل تحميل الصورة'))
+    el.src = dataUrl
+  })
+  const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1))
+  const w = Math.max(1, Math.round((img.width || 1) * ratio))
+  const h = Math.max(1, Math.round((img.height || 1) * ratio))
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('تعذر معالجة الصورة')
+  ctx.drawImage(img, 0, 0, w, h)
+  let out = canvas.toDataURL('image/jpeg', quality)
+  let q = quality
+  while (out.length > Math.ceil(maxBytes * 1.37) && q > 0.45) { q -= 0.08; out = canvas.toDataURL('image/jpeg', q) }
+  const approxBytes = Math.floor((out.length - (out.indexOf(',') + 1)) * 0.75)
+  if (approxBytes > maxBytes) throw new Error('الصورة كبيرة جداً بعد الضغط (الحد 2MB تقريباً)')
+  return out
+}
+
 const EMPTY = {
   name: '',
   device_number: '',
@@ -43,21 +75,23 @@ const EMPTY = {
   installed_by: '',
   location: null,
   location_address: '',
-  // قيم مخفية محفوظة للتوافق مع البيانات القديمة — اختيارية بالكامل في النموذج المبسّط
   ip_address: '',
   status: 'offline',
   site_id: '',
   route_id: '',
-  // '' = بدون تحديد (اختياري)، 'true' = خارجي — أُزيل تصنيف «داخلي»
+  // home | external (إلزامي عند الإضافة)
+  device_class: '',
   is_external_device: '',
   installed_at: '',
   manufacturer: '',
   serial_number: '',
   mac_address: '',
+  device_photo_data: '',
+  customer_id_photo_data: '',
 }
 
 /** نموذج إضافة/تعديل جهاز مبسّط: بيانات الفني فقط + الموقع، والمطابقة الفنية تتم تلقائياً */
-export default function DeviceFormModal({ device, onClose, canEdit }) {
+export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
   const isEdit = !!device
   const [form, setForm] = useState(EMPTY)
   const [errors, setErrors] = useState({})
@@ -124,11 +158,14 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
         status: device.status || 'offline',
         site_id: device.site_id ? String(device.site_id) : '',
         route_id: device.route_id ? String(device.route_id) : '',
+        device_class: device.is_home_device ? 'home' : (device.is_external_device === true ? 'external' : ''),
         is_external_device: device.is_external_device === true ? 'true' : '',
         installed_at: installedAt,
         manufacturer: device.manufacturer || '',
         serial_number: device.serial_number || '',
         mac_address: device.mac_address || '',
+        device_photo_data: device.device_photo_data || '',
+        customer_id_photo_data: device.customer_id_photo_data || '',
         location: device.location_lat != null && device.location_lng != null
           ? {
               lat: device.location_lat,
@@ -141,12 +178,10 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
     } else {
       setOriginalInstalledAt('')
       setRestoredLocation(false)
-      setForm((f) => ({
-        ...f,
-        // FEATURE: الشبكة الافتراضية هي الشبكة المختارة في المبدّل العام، وقابلة للتغيير هنا
-        site_id: f.site_id || (selectedSiteId !== 'all' && selectedSiteId ? String(selectedSiteId) : ''),
+      setForm(() => ({
+        ...EMPTY,
+        site_id: (selectedSiteId !== 'all' && selectedSiteId ? String(selectedSiteId) : ''),
         installed_by: currentUser?.id ? String(currentUser.id) : '',
-        // FEATURE: تعبئة تلقائية بتاريخ اليوم عند الإضافة — قابلة للتعديل يدوياً
         installed_at: todayLocal(),
       }))
       // استعادة آخر إحداثية يدوية في جهاز جديد فقط — التعديل لا يلمس موقع الجهاز الحالي
@@ -175,7 +210,11 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
           : (isEdit
             ? 'تم تحديث الجهاز — تزامنت القائمة والخريطة والداشبورد'
             : 'تم حفظ الجهاز — سيُفعّل تلقائياً عند أول ظهور له في MikroTik'))
-      onClose()
+      if (resp?.data?.id) {
+        onSaved?.(resp.data)
+      } else {
+        onClose()
+      }
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الحفظ', { duration: 6000 }),
   })
@@ -183,6 +222,7 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
   function fieldError(key, raw) {
     const value = String(raw ?? '').trim()
     if (key === 'device_number' && !value) return 'رقم الجهاز مطلوب — اكتب الاسم أو الرقم الظاهر للفني'
+    if (key === 'device_class' && !value) return 'اختر نوع الجهاز: منزلي أو خارجي (إلزامي)'
     if (key === 'customer_phone' && value && !/^[0-9+\-\s()]{5,30}$/.test(value)) {
       return 'رقم التلفون غير صالح — استخدم أرقاماً ورموز الهاتف فقط'
     }
@@ -238,11 +278,12 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
   const validate = () => {
     const e = {
       device_number: fieldError('device_number', form.device_number),
+      device_class: fieldError('device_class', form.device_class),
       customer_phone: fieldError('customer_phone', form.customer_phone),
     }
     setSubmitted(true)
     setErrors(e)
-    return !e.device_number && !e.customer_phone
+    return !e.device_number && !e.device_class && !e.customer_phone
   }
 
   const submit = (ev) => {
@@ -273,11 +314,14 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
       status: form.status,
       site_id: form.site_id ? Number(form.site_id) : null,
       route_id: form.route_id ? Number(form.route_id) : null,
-      // التصنيف اختياري تماماً: خارجي فقط أو بدون تحديد (لا تصنيف داخلي)
-      is_external_device: form.is_external_device === 'true' ? true : null,
+      // تصنيف الجهاز (إلزامي)
+      is_external_device: form.device_class === 'external' ? true : null,
+      is_home_device: form.device_class === 'home' ? true : false,
       manufacturer: form.manufacturer.trim() || null,
       serial_number: form.serial_number.trim() || null,
       mac_address: form.mac_address.trim() || null,
+      device_photo_data: form.device_photo_data || null,
+      customer_id_photo_data: form.customer_id_photo_data || null,
     }
     mutation.mutate(payload)
   }
@@ -303,12 +347,12 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
 
         <div className="flex-1 overflow-y-auto p-5">
           <form id="device-modal-form" onSubmit={submit} className="space-y-4">
-            {/* الحقول الأساسية — تظهر أولاً وتتحقق فور الكتابة */}
+            {/* البيانات الأساسية */}
             <section className="rounded-2xl border border-emerald-200 dark:border-emerald-700/50 bg-emerald-50/50 dark:bg-emerald-500/5 p-3 sm:p-4">
               <div className="flex items-center gap-2 mb-3">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <h3 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">الحقول الأساسية</h3>
-                <span className="text-[10px] text-emerald-700/70 dark:text-emerald-400/70">حقل واحد مطلوب فقط، والباقي اختياري</span>
+                <h3 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">البيانات الأساسية</h3>
+                <span className="text-[10px] text-emerald-700/70 dark:text-emerald-400/70">اختر النوع (إلزامي) ثم أكمل البيانات</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
@@ -319,30 +363,41 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
                     value={form.device_number}
                     onChange={(e) => set('device_number', e.target.value)}
                     onBlur={() => setTouched((t) => ({ ...t, device_number: true }))}
-                    placeholder="مثال: DEV-105 أو MK_10.0.0.107"
+                    placeholder="مثال: DEV-105"
                     aria-invalid={!!errorFor('device_number')}
                   />
                   {errorFor('device_number') && <p className="text-[11px] text-red-500 mt-1">{errorFor('device_number')}</p>}
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">تصنيف الجهاز * (منزلي / خارجي)</label>
+                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="تصنيف الجهاز">
+                    <button type="button" role="radio" aria-checked={form.device_class === 'home'}
+                      onClick={() => { set('device_class', 'home'); set('is_external_device', ''); setTouched((t) => ({ ...t, device_class: true })); }}
+                      className={`min-h-[44px] px-3 rounded-xl border text-sm font-bold transition-all ${form.device_class === 'home' ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 ring-2 ring-emerald-500/20' : 'border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/40 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
+                      منزلي
+                    </button>
+                    <button type="button" role="radio" aria-checked={form.device_class === 'external'}
+                      onClick={() => { set('device_class', 'external'); set('is_external_device', 'true'); setTouched((t) => ({ ...t, device_class: true })); }}
+                      className={`min-h-[44px] px-3 rounded-xl border text-sm font-bold transition-all ${form.device_class === 'external' ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300 ring-2 ring-orange-500/20' : 'border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/40 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
+                      خارجي
+                    </button>
+                  </div>
+                  {errorFor('device_class') && <p className="text-[11px] text-red-500 mt-1">{errorFor('device_class')}</p>}
+                  <p className="text-[10px] text-gray-400 mt-1">إلزامي: يظهر مباشرة عند إضافة الجهاز.</p>
+                </div>
+
                 <div className="sm:col-span-2">
                   <label htmlFor="device-model" className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">نوع الجهاز / الموديل</label>
-                  <input id="device-model" className={inputCls} value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="مثال: MikroTik hAP ac² أو سويتش 8 منافذ" />
+                  <input id="device-model" className={inputCls} value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="مثال: MikroTik hAP ac" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">اسم العميل الرباعي</label>
-                  <input className={inputCls} value={form.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="الاسم الرباعي للعميل" />
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">اسم العميل (اختياري)</label>
+                  <input className={inputCls} value={form.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="الاسم الكامل للعميل" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم تلفون العميل</label>
-                  <input
-                    className={`${inputCls} ${errorFor('customer_phone') ? 'border-red-400 focus:ring-red-400/30' : ''}`}
-                    value={form.customer_phone}
-                    onChange={(e) => set('customer_phone', e.target.value)}
-                    onBlur={() => setTouched((t) => ({ ...t, customer_phone: true }))}
-                    placeholder="05xxxxxxxx"
-                    dir="ltr"
-                    aria-invalid={!!errorFor('customer_phone')}
-                  />
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم هاتف العميل</label>
+                  <input className={`${inputCls} ${errorFor('customer_phone') ? 'border-red-400 focus:ring-red-400/30' : ''}`} value={form.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} onBlur={() => setTouched((t) => ({ ...t, customer_phone: true }))} placeholder="05xxxxxxxx" dir="ltr" aria-invalid={!!errorFor('customer_phone')} />
                   {errorFor('customer_phone') && <p className="text-[11px] text-red-500 mt-1">{errorFor('customer_phone')}</p>}
                 </div>
                 <div>
@@ -358,43 +413,64 @@ export default function DeviceFormModal({ device, onClose, canEdit }) {
                     <option value="">بدون شبكة</option>
                     {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
                   </select>
-                  <p className="text-[10px] text-gray-400 mt-1">الشبكة المختارة في الأعلى هي الافتراضية — يمكنك تغييرها هنا</p>
                 </div>
                 <div>
                   <label htmlFor="device-route" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">المسار (اختياري)</label>
                   <select id="device-route" className={inputCls} value={form.route_id} onChange={(e) => changeRoute(e.target.value)}>
                     <option value="">بدون مسار</option>
-                    {routeOptions.map((r) => (
-                      <option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>
-                    ))}
+                    {routeOptions.map((r) => (<option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>))}
                   </select>
-                  <p className="text-[10px] text-gray-400 mt-1">اختيار المسار يحدّد شبكة الجهاز تلقائياً</p>
                 </div>
                 <div className="sm:col-span-2 flex items-end gap-2 flex-wrap">
                   <div className="flex-1 min-w-[160px]">
                     <label htmlFor="installed-at" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">تاريخ التركيب</label>
-                    <input
-                      id="installed-at"
-                      type="date"
-                      dir="ltr"
-                      className={inputCls}
-                      value={form.installed_at}
-                      onChange={(e) => set('installed_at', e.target.value)}
-                      aria-label="تاريخ التركيب"
-                    />
+                    <input id="installed-at" type="date" dir="ltr" className={inputCls} value={form.installed_at} onChange={(e) => set('installed_at', e.target.value)} />
                   </div>
                   {isEdit && (
-                    <button
-                      type="button"
-                      onClick={() => set('installed_at', todayLocal())}
-                      title="يحدّث تاريخ التركيب فقط بدون لمس بقية بيانات الجهاز"
-                      className="min-h-[44px] px-3 rounded-xl text-xs font-bold border border-emerald-200 dark:border-emerald-600/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors whitespace-nowrap"
-                    >
-                      تعيين كتركيب جديد اليوم
-                    </button>
+                    <button type="button" onClick={() => set('installed_at', todayLocal())} className="min-h-[44px] px-3 rounded-xl text-xs font-bold border border-emerald-200 dark:border-emerald-600/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors whitespace-nowrap">اعتبر مركّباً اليوم</button>
                   )}
                 </div>
               </div>
+            </section>
+
+            {/* صور اختيارية */}
+            <section className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 sm:p-4">
+              <div className="flex items-center gap-2 mb-3">
+                <ImagePlus size={15} className="text-gray-500" />
+                <h3 className="text-xs font-bold text-gray-700 dark:text-gray-200">صور (اختياري)</h3>
+                <span className="text-[10px] text-gray-400">صورة الجهاز / هوية العميل — رفع أو تصوير بالكاميرا</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { key: 'device_photo_data', label: 'صورة الجهاز' },
+                  { key: 'customer_id_photo_data', label: 'صورة هوية العميل' },
+                ].map(({ key, label }) => (
+                  <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 bg-gray-50/50 dark:bg-gray-900/20">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">{label}</p>
+                      {form[key] && (
+                        <button type="button" onClick={() => set(key, '')} className="inline-flex items-center gap-1 text-[11px] text-red-500 hover:underline"><Trash2 size={12} /> حذف</button>
+                      )}
+                    </div>
+                    {form[key] ? (
+                      <img src={form[key]} alt={label} className="w-full h-36 object-cover rounded-lg border border-gray-200 dark:border-gray-700 bg-white" />
+                    ) : (
+                      <div className="w-full h-36 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900/30 flex items-center justify-center text-[11px] text-gray-400">لا توجد صورة</div>
+                    )}
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
+                        <ImagePlus size={13} /> رفع صورة
+                        <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { const data = await readImageAsDataUrl(f); set(key, data); toast.success('تم إرفاق الصورة'); } catch (err) { toast.error(err?.message || 'فشل إرفاق الصورة'); } }} />
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
+                        <Camera size={13} /> تصوير
+                        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { const data = await readImageAsDataUrl(f); set(key, data); toast.success('تم التقاط الصورة'); } catch (err) { toast.error(err?.message || 'فشل التقاط الصورة'); } }} />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-400 mt-2">تُضغط الصورة تلقائياً قبل الحفظ. بعد الحفظ يمكنك فتح تفاصيل الجهاز ومشاركته كـ PDF.</p>
             </section>
 
             {/* الموقع — GPS مع بيان الدقة، والتحديد اليدوي متاح من البداية */}

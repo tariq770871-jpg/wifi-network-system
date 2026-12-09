@@ -145,7 +145,7 @@ const createDevice = async (req, res) => {
                 coordinate_source, gps_accuracy, installed_at, installed_by, status,
                 site_id, route_id, is_external_device, is_mikrotik_linked,
                 mikrotik_username, mikrotik_api_port, mikrotik_mode,
-                mikrotik_password, notes } = req.body;
+                mikrotik_password, notes, device_photo_data, customer_id_photo_data, is_home_device } = req.body;
 
         const finalName = String(name || device_number || '').trim();
         if (!finalName) {
@@ -167,6 +167,13 @@ const createDevice = async (req, res) => {
             customer_phone, location_address, mac_address, coordinate_source, gps_accuracy,
             installed_at, installed_by, location_lat, location_lng });
         if (fieldError) return error(res, fieldError, 400);
+        // صور اختيارية (Data URL مضغوط من الواجهة) - حد حجم لحماية السيرفر
+        const MAX_PHOTO_LEN = 2_800_000; // ~2MB base64 payload
+        for (const [k, v] of [['صورة الجهاز', device_photo_data], ['صورة هوية العميل', customer_id_photo_data]]) {
+            if (v === undefined || v === null || v === '') continue;
+            if (typeof v !== 'string' || !v.startsWith('data:image/')) return error(res, k + ' غير صالحة', 400);
+            if (v.length > MAX_PHOTO_LEN) return error(res, k + ' كبيرة جداً (الحد 2MB تقريباً)', 400);
+        }
         if (route_id !== undefined && route_id !== null && route_id !== '' && !/^\d+$/.test(String(route_id))) {
             return error(res, 'معرف المسار غير صالح', 400);
         }
@@ -202,6 +209,9 @@ const createDevice = async (req, res) => {
             mikrotik_mode,
             mikrotik_password,
             notes,
+            device_photo_data: device_photo_data || null,
+            customer_id_photo_data: customer_id_photo_data || null,
+            is_home_device: is_home_device === true,
             created_by: req.user.id,
             created_by_role: req.user.role,
         });
@@ -246,6 +256,13 @@ const updateDevice = async (req, res) => {
         }
         const fieldError = validateDeviceFields(fields);
         if (fieldError) return error(res, fieldError, 400);
+        const MAX_PHOTO_LEN_U = 2_800_000;
+        for (const [k, key] of [['صورة الجهاز', 'device_photo_data'], ['صورة هوية العميل', 'customer_id_photo_data']]) {
+            const v = fields[key];
+            if (v === undefined || v === null || v === '') continue;
+            if (typeof v !== 'string' || !v.startsWith('data:image/')) return error(res, k + ' غير صالحة', 400);
+            if (v.length > MAX_PHOTO_LEN_U) return error(res, k + ' كبيرة جداً (الحد 2MB تقريباً)', 400);
+        }
         if (fields.mikrotik_mode !== undefined && fields.mikrotik_mode !== null && !['api', 'ssh'].includes(fields.mikrotik_mode)) {
             return error(res, 'وضع الاتصال بالراوتر غير صالح (القيم المسموحة: api أو ssh)', 400);
         }

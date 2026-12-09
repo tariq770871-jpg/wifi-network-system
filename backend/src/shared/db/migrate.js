@@ -461,6 +461,10 @@ const migrations = [
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_manual_zoom INTEGER`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS map_manual_at TIMESTAMPTZ`,
 
+    // صور الجهاز وهوية العميل (اختيارية) - Data URL مضغوط من الواجهة
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS device_photo_data TEXT`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS customer_id_photo_data TEXT`,
+
     // FEATURE: موافقة المدير/الدعم على الأجهزة التي يضيفها الفني
     // القيمة الافتراضية approved حتى لا تتأثر الأجهزة القديمة، والفني يُنشئها pending صراحةً
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'approved'`,
