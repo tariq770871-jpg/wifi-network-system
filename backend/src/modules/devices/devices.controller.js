@@ -340,6 +340,54 @@ const bulkAssignSite = async (req, res) => {
     }
 };
 
+/** FEATURE: وضع تصنيف "منزلي" جماعي — admin فقط */
+const bulkSetHome = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
+        if (!ids.length || ids.length > 500) return error(res, 'يجب تحديد جهاز واحد على الأقل وبحد أقصى 500', 400);
+        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرّفات الأجهزة غير صالحة', 400);
+        const isHome = req.body.is_home;
+        if (typeof isHome !== 'boolean') return error(res, 'قيمة التعيين غير صالحة — يجب أن تكون true أو false', 400);
+        const result = await devicesService.bulkSetHome(ids, isHome, req.user.id);
+        refreshRoutesAfterDeviceChange();
+        emitToRoles('device:bulk-home', { count: result.updated, is_home: isHome, message: `تم تعيين ${result.updated} جهاز كمنزلي` });
+        success(res, result, `تم تعيين ${result.updated} جهاز كمنزلي`);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** FEATURE: وضع تصنيف "خارجي" جماعي — admin فقط */
+const bulkSetExternal = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
+        if (!ids.length || ids.length > 500) return error(res, 'يجب تحديد جهاز واحد على الأقل وبحد أقصى 500', 400);
+        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرّفات الأجهزة غير صالحة', 400);
+        const isExternal = req.body.is_external;
+        if (typeof isExternal !== 'boolean') return error(res, 'قيمة التعيين غير صالحة — يجب أن تكون true أو false', 400);
+        const result = await devicesService.bulkSetExternal(ids, isExternal, req.user.id);
+        refreshRoutesAfterDeviceChange();
+        emitToRoles('device:bulk-external', { count: result.updated, is_external: isExternal, message: `تم تعيين ${result.updated} جهاز كخارجي` });
+        success(res, result, `تم تعيين ${result.updated} جهاز كخارجي`);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** FEATURE: حذف جماعي — admin فقط */
+const bulkDelete = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
+        if (!ids.length || ids.length > 500) return error(res, 'يجب تحديد جهاز واحد على الأقل وبحد أقصى 500', 400);
+        if (ids.some((id) => !/^\d+$/.test(String(id)))) return error(res, 'معرّفات الأجهزة غير صالحة', 400);
+        const result = await devicesService.bulkDelete(ids);
+        emitToRoles('device:bulk-delete', { count: result.deleted, message: `تم حذف ${result.deleted} جهازاً` });
+        success(res, result, `تم حذف ${result.deleted} جهازاً`);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const confirmMaintenance = async (req, res) => {
     try {
         const result = await devicesService.confirmMaintenance(req.params.id);
@@ -495,6 +543,9 @@ module.exports = {
     updateDevice,
     bulkAssignRoute,
     bulkAssignSite,
+    bulkSetHome,
+    bulkSetExternal,
+    bulkDelete,
     confirmMaintenance,
     ignoreMaintenance,
     setHome,

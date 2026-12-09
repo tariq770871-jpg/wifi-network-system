@@ -458,6 +458,66 @@ async function bulkAssignSite(deviceIds, siteId) {
     return { updated: res.rowCount, site_id: normalizedSiteId };
 }
 
+/** FEATURE: تعيين تصنيف "منزلي" جماعي — مستثنى من الصيانة الميدانية (admin) */
+async function bulkSetHome(deviceIds, isHome, assignedBy = null) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { updated: 0 };
+    if (isHome !== true && isHome !== false) {
+        const err = new Error('قيمة تعيين المنزلي غير صالحة — يجب أن تكون true أو false');
+        err.statusCode = 400;
+        throw err;
+    }
+    const res = await query(
+        `UPDATE devices
+            SET is_home_device = $2,
+                is_external_device = CASE WHEN $2 THEN false ELSE NULL END,
+                home_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
+                home_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+                updated_at = NOW()
+          WHERE id = ANY($1::int[])
+          RETURNING id`,
+        [ids, isHome, assignedBy == null ? null : Number(assignedBy)]
+    );
+    return { updated: res.rowCount };
+}
+
+/** FEATURE: تعيين تصنيف "خارجي" جماعي — admin */
+async function bulkSetExternal(deviceIds, isExternal, assignedBy = null) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { updated: 0 };
+    if (isExternal !== true && isExternal !== false) {
+        const err = new Error('قيمة تعيين الخارجي غير صالحة — يجب أن تكون true أو false');
+        err.statusCode = 400;
+        throw err;
+    }
+    const res = await query(
+        `UPDATE devices
+            SET is_home_device = CASE WHEN $2 THEN false ELSE NULL END,
+                is_external_device = CASE WHEN $2 THEN true ELSE NULL END,
+                external_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
+                external_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+                updated_at = NOW()
+          WHERE id = ANY($1::int[])
+          RETURNING id`,
+        [ids, isExternal, assignedBy == null ? null : Number(assignedBy)]
+    );
+    return { updated: res.rowCount };
+}
+
+/** FEATURE: حذف جماعي للأجهزة (admin) */
+async function bulkDelete(deviceIds) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { deleted: 0 };
+    let deleted = 0;
+    for (const id of ids) {
+        await query('DELETE FROM subscriptions WHERE device_id = $1', [id]);
+        await query('DELETE FROM map_points WHERE device_id = $1', [id]);
+        const removed = await deleteDevice(id);
+        if (removed) deleted += 1;
+    }
+    return { deleted };
+}
+
 async function reviewApproval(id, action, reviewerId = null) {
     const current = await query('SELECT * FROM devices WHERE id = $1', [id]);
     if (!current.rowCount) return { notFound: true };
@@ -666,6 +726,9 @@ module.exports = {
     updateDevice,
     bulkAssignRoute,
     bulkAssignSite,
+    bulkSetHome,
+    bulkSetExternal,
+    bulkDelete,
     deleteDevice,
     reviewApproval,
     markSeen,

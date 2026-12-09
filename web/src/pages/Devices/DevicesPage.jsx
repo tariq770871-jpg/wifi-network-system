@@ -499,6 +499,41 @@ export default function DevicesPage() {
     onError: (err) => toast.error(err.response?.data?.error || 'فشل نقل الأجهزة إلى الشبكة'),
   })
 
+  // FEATURE: تعيين تصنيف "منزلي" جماعي — مستثنى من الصيانة الميدانية (admin فقط)
+  const bulkSetHomeMutation = useMutation({
+    mutationFn: () => devicesApi.bulkHome(selectedIds, true),
+    onSuccess: (resp) => {
+      invalidateAll()
+      toast.success(resp?.data?.message || `تم تعيين ${resp?.data?.updated ?? selectedIds.length} جهاز كمنزلي`)
+      setSelectedIds([])
+      setBulkMenuOpen(false)
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل تعيين الأجهاز كمنزلي'),
+  })
+
+  // FEATURE: تعيين تصنيف "خارجي" جماعي — admin فقط
+  const bulkSetExternalMutation = useMutation({
+    mutationFn: () => devicesApi.bulkExternal(selectedIds, true),
+    onSuccess: (resp) => {
+      invalidateAll()
+      toast.success(resp?.data?.message || `تم تعيين ${resp?.data?.updated ?? selectedIds.length} جهاز كخارجي`)
+      setSelectedIds([])
+      setBulkMenuOpen(false)
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل تعيين الأجهاز كخارجي'),
+  })
+
+  // FEATURE: حذف جماعي للأجهزة المحددة (admin فقط)
+  const bulkDeleteMutation = useMutation({
+    mutationFn: () => devicesApi.bulkDelete(selectedIds),
+    onSuccess: () => {
+      invalidateAll()
+      toast.success(`تم حذف ${selectedIds.length} جهازاً`)
+      setSelectedIds([])
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل الحذف الجماعي'),
+  })
+
   const toggleSelected = (id) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
   const allSelected = devices.length > 0 && devices.every((d) => selectedIds.includes(d.id))
   const someSelected = selectedIds.length > 0 && !allSelected
@@ -905,7 +940,6 @@ export default function DevicesPage() {
                   { label: 'النوع', value: (d) => TYPE_LABELS[d.device_type] || d.device_type },
                   { label: 'الموديل', value: (d) => d.model },
                   { label: 'المصنع', value: (d) => d.manufacturer },
-                  { label: 'الرقم التسلسلي', value: (d) => d.serial_number },
                   { label: 'MAC', value: (d) => d.mac_address },
                   { label: 'IP', value: (d) => d.ip_address },
                   { label: 'اسم الجهاز على الشبكة', value: (d) => d.hostname },
@@ -1223,6 +1257,19 @@ export default function DevicesPage() {
                   نقل إلى شبكة...
                 </button>
                 <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { setBulkMenuOpen(false); bulkSetHomeMutation.mutate(); }}>
+                  تعيين منزلي (مستثنى من الصيانة)...
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { setBulkMenuOpen(false); bulkSetExternalMutation.mutate(); }}>
+                  تعيين خارجي...
+                </button>
+                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { setBulkMenuOpen(false); setConfirmDialog({ title: 'حذف الأجهزة المحددة؟', message: `سيتم حذف ${selectedIds.length} جهازاً نهائياً من القائمة والخريطة والداشبورد.`, details: ['لا يمكن التراجع عن الحذف بعد تنفيذه.', 'تبقى سجلات الاكتشاف السابقة محفوظة في قاعدة البيانات.'], confirmLabel: 'نعم، احذف', tone: 'danger', run: () => bulkDeleteMutation.mutate() }); }}>
+                  حذف جماعي...
+                </button>
                 <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
                   onClick={() => { exportDevicesPdf('selected'); setBulkMenuOpen(false); }}>
                   تصدير المحدد PDF
@@ -1573,7 +1620,7 @@ export default function DevicesPage() {
               ['الاسم', d.name], ['رقم الجهاز', d.device_number || '-'], ['رقم الشبكة الظاهرة', d.visible_network_number || '-'],
               ['اسم العميل', d.customer_name || '-'], ['تلفون العميل', d.customer_phone || '-'], ['الشبكة', d.site_name || '-'],
               ['المسار', d.route_name || 'بدون مسار / غير مصنف'], ['النوع', TYPE_LABELS[d.device_type] || d.device_type || '-'],
-              ['الموديل / نوع المعدة', d.model || '-'], ['مصنع المعدة', d.manufacturer || '-'], ['الرقم التسلسلي', d.serial_number || '-'],
+              ['الموديل / نوع المعدة', d.model || '-'], ['مصنع المعدة', d.manufacturer || '-'],
               ['عنوان MAC', d.mac_address || '-'], ['عنوان IP', d.ip_address || '-'], ['اسم الجهاز على الشبكة', d.hostname || '-'],
               ['مصدر الاكتشاف', DISCOVERY_BADGES[d.discovery_source]?.label || d.discovery_source || '-'], ['المنفذ', d.interface_name || '-'],
               ['اكتُشف عبر الجهاز', d.discovered_from || '-'], ['الحالة', STATUS_LABELS[d.status] || d.status || '-'],
@@ -1680,7 +1727,6 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
     ['المسار', d.route_name || 'بدون مسار / غير مصنّف'],
     ['الموديل / نوع القطعة', d.model || '—'],
     ['الشركة المصنّعة', d.manufacturer || '—'],
-    ['الرقم التسلسلي', d.serial_number || '—'],
     ['عنوان MAC', d.mac_address || '—'],
     ['عنوان IP', d.ip_address || '—'],
     // FEATURE: بيانات الاكتشاف من MikroTik

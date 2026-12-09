@@ -49,6 +49,35 @@ router.put('/bulk-site',
     devices.bulkAssignSite
 );
 
+// FEATURE: تعيين تصنيف "منزلي" جماعي — admin فقط
+router.put('/bulk-home',
+    [
+        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للتصنيف'),
+        body('is_home').isBoolean().withMessage('قيمة التعيين يجب أن تكون true أو false'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    devices.bulkSetHome
+);
+// FEATURE: تعيين تصنيف "خارجي" جماعي — admin فقط
+router.put('/bulk-external',
+    [
+        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للتصنيف'),
+        body('is_external').isBoolean().withMessage('قيمة التعيين يجب أن تكون true أو false'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    devices.bulkSetExternal
+);
+// FEATURE: حذف جماعي — admin فقط
+router.post('/bulk-delete',
+    [
+        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهاز للحذف'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    devices.bulkDelete
+);
 router.post('/:id/confirm-maintenance',
     [param('id').isInt({ min: 1 })],
     validateRequest,

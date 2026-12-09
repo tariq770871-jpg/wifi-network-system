@@ -24,7 +24,6 @@ export function downloadDevicesPDF({ title = 'تقرير الأجهزة', device
       <td>${esc(d.status_label || d.status || '')}</td>
       <td>${esc(d.ip_address || '')}</td>
       <td>${esc(d.mac_address || '')}</td>
-      <td>${esc(d.serial_number || '')}</td>
       <td>${esc(d.site_name || '')}</td>
       <td>${esc(d.route_name || '')}</td>
       <td>${esc(d.customer_name || '')}</td>

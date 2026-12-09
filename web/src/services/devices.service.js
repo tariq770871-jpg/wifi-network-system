@@ -16,6 +16,13 @@ export const devicesApi = {
   bulkRoute: (deviceIds, routeId) => api.put('/devices/bulk-route', { device_ids: deviceIds, route_id: routeId }),
   // نقل جماعي إلى شبكة (site_id = null لفك الربط)
   bulkSite: (deviceIds, siteId) => api.put('/devices/bulk-site', { device_ids: deviceIds, site_id: siteId }),
+  // FEATURE: تعيين تصنيف "منزلي" جماعي (is_home = true مستثنّ من الصيانة الميدانية)
+  bulkHome: (deviceIds, isHome) => api.put('/devices/bulk-home', { device_ids: deviceIds, is_home: isHome }),
+  // FEATURE: تعيين تصنيف "خارجي" جماعي
+  bulkExternal: (deviceIds, isExternal) => api.put('/devices/bulk-external', { device_ids: deviceIds, is_external: isExternal }),
+  // FEATURE: حذف جماعي
+  bulkDelete: (deviceIds) => api.post('/devices/bulk-delete', { device_ids: deviceIds }),
+
   delete: (id) => api.delete(`/devices/${id}`),
   // FEATURE: تأكيد الصيانة لجهاز "طفت اليوم" عاد للاتصال (admin فقط)
   confirmMaintenance: (id) => api.post(`/devices/${id}/confirm-maintenance`),
