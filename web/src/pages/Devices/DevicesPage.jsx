@@ -307,6 +307,17 @@ export default function DevicesPage() {
   const [exportAllPdfPending, setExportAllPdfPending] = useState(false)
 
   // P0: جلب تفاصيل الجهاز كاملة عند الفتح (الصور غير موجودة في القائمة لتقليل حجم الاستجابة)
+  const openEditForm = async (d) => {
+    if (!d?.id) { setFormTarget(d); return; }
+    try {
+      const res = await devicesApi.get(d.id);
+      setFormTarget(res?.data || d);
+    } catch {
+      setFormTarget(d);
+      toast.error('تعذر تحميل بيانات الجهاز كاملة للتعديل');
+    }
+  };
+
   const openDeviceDetails = async (d) => {
     if (!d?.id) return;
     setDetailsLoading(true);
@@ -1460,7 +1471,7 @@ export default function DevicesPage() {
                 d={d}
                 isAdmin={isAdmin}
                 canReview={canReview}
-                onEdit={setFormTarget}
+                onEdit={openEditForm}
                 onDelete={requestDelete}
                 onConfirm={handleConfirm}
                 onIgnore={handleIgnore}
@@ -1550,7 +1561,7 @@ export default function DevicesPage() {
                       d={d}
                       isAdmin={isAdmin}
                       canReview={canReview}
-                      onEdit={setFormTarget}
+                      onEdit={openEditForm}
                       onDelete={requestDelete}
                       onConfirm={handleConfirm}
                       onIgnore={handleIgnore}
