@@ -109,7 +109,7 @@ const getDashboardStats = async (req, res) => {
                 COUNT(CASE WHEN end_date < CURRENT_DATE AND status <> 'cancelled' THEN 1 END)::int AS expired,
                 COUNT(CASE WHEN status = 'active' AND end_date >= CURRENT_DATE AND end_date <= CURRENT_DATE + INTERVAL '7 days' THEN 1 END)::int AS expiring_soon,
                 COALESCE(SUM(CASE WHEN status = 'active' THEN monthly_price ELSE 0 END), 0)::float AS monthly_revenue
-            FROM 
+            FROM subscriptions
         `);
 
         success(res, {
@@ -118,7 +118,7 @@ const getDashboardStats = async (req, res) => {
             monthly_tickets: monthlyTickets.rows,
             devices: devicesStats.rows[0],
             map_points: mapPointsStats.rows,
-            : subsStats.rows[0],
+            subscriptions: subsStats.rows[0],
             recent_tickets: (await query(`
                 SELECT t.id, t.title, t.status, t.priority, t.customer_name, t.created_at,
                        u.full_name AS technician_name, s.name AS site_name
@@ -280,19 +280,6 @@ const buildReport = async (req, res) => {
                 FROM network_branches b JOIN network_routes r ON r.id=b.route_id LEFT JOIN sites s ON s.id=r.site_id
                 WHERE ${where.join(' AND ')} ORDER BY s.name ASC NULLS LAST, r.name ASC, b.name ASC`, params)).rows;
             out.sections.branches = { summary: { total: rows.length }, rows };
-        }
-
-        if (sections.includes()) {
-            const params = []; const where = ['1=1'];
-            if (status) { params.push(status); where.push(`sub.status = ${params.length}`); }
-            const rows = (await query(`SELECT sub.id,sub.customer_name,sub.customer_phone,sub.plan,sub.monthly_price,sub.start_date,sub.end_date,sub.status,d.name AS device_name
-                FROM  sub LEFT JOIN devices d ON d.id=sub.device_id WHERE ${where.join(' AND ')} ORDER BY sub.created_at DESC LIMIT 5000`, params)).rows;
-            const summary = (await query(`SELECT COUNT(*)::int total,
-                COUNT(*) FILTER (WHERE status='active')::int active,
-                COUNT(*) FILTER (WHERE status='suspended')::int suspended,
-                COALESCE(SUM(monthly_price) FILTER (WHERE status='active'),0)::float monthly_revenue
-                FROM  sub WHERE ${where.join(' AND ')}`, params)).rows[0];
-            out.sections. = { summary, rows };
         }
 
         if (sections.includes('users')) {
