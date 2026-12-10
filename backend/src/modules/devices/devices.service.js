@@ -228,21 +228,45 @@ async function countInstalledThisMonth(siteId = null) {
 }
 
 /** جلب جهاز واحد بالتفاصيل الكاملة (يشمل اسم الفني المركّب) */
-async function getDevice(id, opts = {}) {
-    const includeDeleted = opts && opts.includeDeleted === true;
+async function getDevice(id) {
     const result = await query(
         `SELECT ${DEVICE_DETAIL_COLUMNS}
          FROM devices d
-         LEFT JOIN network_sites ns ON d.site_id = ns.id
-         LEFT JOIN users u ON d.installed_by = u.id
-         LEFT JOIN users u2 ON d.created_by = u2.id
-         LEFT JOIN network_routes nr ON d.route_id = nr.id
-         WHERE d.id = $1${includeDeleted ? '' : ' AND d.deleted_at IS NULL'}`,
+         LEFT JOIN users installer ON installer.id = d.installed_by
+          LEFT JOIN users creator ON creator.id = d.created_by
+         LEFT JOIN sites s ON s.id = d.site_id
+         LEFT JOIN network_routes r ON r.id = d.route_id
+         WHERE d.id = $1`,
         [id]
     );
     return result.rows[0] || null;
 }
 
+/** جلب جهاز واحد بالكامل (يشمل كلمة المرور المشفرة للاستخدام الداخلي) */
+async function getDeviceRaw(id) {
+    const result = await query('SELECT * FROM devices WHERE id = $1', [id]);
+    return result.rows[0] || null;
+}
+
+/** FEATURE: المسار المُسند يجب أن يكون موجوداً ومنتمياً إلى شبكة الجهاز إن وُجدت شبكة */
+async function resolveRouteSite(routeId, siteId) {
+    if (routeId == null || routeId === '') return siteId || null;
+    const res = await query('SELECT id, site_id FROM network_routes WHERE id = $1', [routeId]);
+    if (!res.rowCount) {
+        const err = new Error('المسار المحدد غير موجود');
+        err.statusCode = 400;
+        throw err;
+    }
+    const routeSite = res.rows[0].site_id;
+    if (siteId != null && routeSite != null && Number(routeSite) !== Number(siteId)) {
+        const err = new Error('المسار المحدد ليس تابعاً لشبكة الجهاز — اختر مساراً من الشبكة نفسها');
+        err.statusCode = 400;
+        throw err;
+    }
+    return siteId ?? routeSite;
+}
+
+/** إنشاء جهاز جديد: مطابقة فورية مع Neighbors، أو حفظه محضّراً مسبقاً حتى أول ظهور */
 async function createDevice({ name, device_number, visible_network_number, customer_name, customer_phone,
                               device_type, model, manufacturer, serial_number, mac_address,
                               ip_address, location_lat, location_lng, location_address,
@@ -512,7 +536,7 @@ async function bulkSetExternal(deviceIds, isExternal, assignedBy = null) {
 
 /** FEATURE: حذف جماعي للأجهزة (admin) */
 async function bulkDelete(deviceIds, opts = {}) {
-    const ids = (Array.isArray(deviceIds) ? deviceIds : []).map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0);
+    const ids = [...new Set((Array.isArray(deviceIds) ? deviceIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     if (!ids.length) return { deleted: 0 };
     let deleted = 0;
     for (const id of ids) {
@@ -522,6 +546,7 @@ async function bulkDelete(deviceIds, opts = {}) {
     return { deleted };
 }
 
+/** FEATURE: دمج جهازين (source يدمج بياناته في target) — admin فقط */
 async function bulkMerge(deviceIds) {
     const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     if (ids.length < 2) {
@@ -592,7 +617,8 @@ async function deleteDevice(id, opts = {}) {
     const actor = opts && opts.actor ? opts.actor : null;
     const existing = await getDevice(id, { includeDeleted: false });
     if (!existing) return null;
-    // Soft delete (سلة المهملات)
+    // Soft delete (سلة المهملات) + فك ارتباط الارتكاز
+    await query('UPDATE network_routes SET anchor_device_id = NULL WHERE anchor_device_id = $1', [id]);
     const result = await query(
         'UPDATE devices SET deleted_at = NOW(), deleted_by = $2, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id',
         [id, actor?.id || null]
@@ -612,12 +638,155 @@ async function permanentDeleteDevice(id) {
     const rowRes = await query('SELECT id FROM devices WHERE id = $1', [id]);
     const row = rowRes.rows[0];
     if (!row) return null;
+    await query('UPDATE network_routes SET anchor_device_id = NULL WHERE anchor_device_id = $1', [id]);
     await query('DELETE FROM subscriptions WHERE device_id = $1', [id]);
     await query('DELETE FROM map_points WHERE device_id = $1', [id]);
     const removed = await query('DELETE FROM devices WHERE id = $1 RETURNING id', [id]);
     return removed.rows[0] || null;
 }
 
+/** تحديث حالة الجهاز وآخر ظهور (يُستخدم بعد فحص MikroTik) */
+async function markSeen(id, { ssid, status } = {}) {
+    const result = await query(
+        `UPDATE devices
+         SET last_seen = NOW(),
+             last_ssid = COALESCE($2, last_ssid),
+             status = COALESCE($3, status),
+             offline_since = CASE WHEN $3 = 'offline' AND status = 'online'
+                 THEN CASE WHEN offline_since IS NOT NULL AND offline_since >= CURRENT_DATE THEN offline_since ELSE NOW() END
+                 ELSE offline_since END,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, last_ssid, status, last_seen, offline_since, maintenance_at`,
+        [id, ssid || null, status || null]
+    );
+    return result.rows[0] || null;
+}
+
+/** تأكيد الصيانة لأي جهاز غير متصل أو انقطع اليوم (عاد للاتصال أو لا) — admin فقط على مستوى المسار */
+async function confirmMaintenance(id) {
+    const existing = await query(
+        'SELECT id, status, offline_since, maintenance_at, is_home_device, offline_ignored_at FROM devices WHERE id = $1',
+        [id]
+    );
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.maintenance_at) return { alreadyConfirmed: true, device: sanitize(row) };
+    if (row.is_home_device) return { notCandidate: true, device: sanitize(row) };
+    // أي جهاز غير متصل الآن مقبول، لكن المتجاهَل يُرفض حتى انقطاع جديد
+    if ((row.status !== 'offline' && !row.offline_since) || row.offline_ignored_at) {
+        return { notCandidate: true, device: sanitize(row) };
+    }
+
+    const result = await query(
+        `UPDATE devices
+         SET maintenance_at = NOW(), offline_since = NULL, updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/**
+ * FEATURE: تجاهل مرشح الصيانة — يُخفي أزرار تأكيد الصيانة/التعيين المنزلي دون تغيير
+ * حالة الاتصال أو إنشاء صيانة. يعود الزر عند انقطاع جديد فقط.
+ */
+async function ignoreMaintenance(id) {
+    const existing = await query(
+        'SELECT id, status, offline_since, maintenance_at, is_home_device, offline_ignored_at FROM devices WHERE id = $1',
+        [id]
+    );
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.maintenance_at || row.is_home_device) return { notCandidate: true, device: sanitize(row) };
+    if (row.offline_ignored_at) return { unchanged: true, device: sanitize(row) };
+    if (row.status !== 'offline' && !row.offline_since) return { notCandidate: true, device: sanitize(row) };
+
+    // يخفي أزرار الصيانة فقط — لا يلمس الحالة ولا offline_since ولا maintenance_at
+    const result = await query(
+        `UPDATE devices
+         SET offline_ignored_at = NOW(), updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/**
+ * FEATURE: تعيين/إلغاء تصنيف "جهاز منزلي" (مستثنى من الصيانة الميدانية).
+ * الجهاز يبقى في قائمة الأجهزة، لكنه يخرج من مرشح "طفت اليوم"/المرشحين للصيانة.
+ */
+async function setHomeStatus(id, isHome, assignedBy = null) {
+    const existing = await query('SELECT id, is_home_device FROM devices WHERE id = $1', [id]);
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.is_home_device === isHome) return { unchanged: true, device: sanitize(row) };
+
+    const result = await query(
+        `UPDATE devices
+         SET is_home_device = $2,
+             home_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
+             home_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id, isHome, assignedBy == null ? null : Number(assignedBy)]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/**
+ * FEATURE: تعيين/إزالة تصنيف "جهاز خارجي" فقط — لا يوجد تصنيف "داخلي"؛
+ * إلغاء الخارجي يعيد الجهاز إلى «بدون تحديد».
+ */
+async function setExternalStatus(id, isExternal, assignedBy = null) {
+    const next = isExternal === true;
+    const existing = await query('SELECT id, is_external_device FROM devices WHERE id = $1', [id]);
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (row.is_external_device === next) return { unchanged: true, device: sanitize(row) };
+
+    const result = await query(
+        `UPDATE devices
+         SET is_external_device = CASE WHEN $2 THEN true ELSE NULL END,
+             external_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
+             external_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id, next, assignedBy == null ? null : Number(assignedBy)]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/** FEATURE: إتمام الصيانة — إعادة الجهاز إلى الحالة النشطة فعلياً بعد الإصلاح */
+async function resumeFromMaintenance(id) {
+    const existing = await query('SELECT id, maintenance_at FROM devices WHERE id = $1', [id]);
+    const row = existing.rows[0];
+    if (!row) return { notFound: true };
+    if (!row.maintenance_at) return { notMaintenance: true, device: sanitize(row) };
+
+    const result = await query(
+        `UPDATE devices
+         SET maintenance_at = NULL,
+             status = 'online',
+             offline_since = NULL,
+             offline_ignored_at = NULL,
+             last_seen = NOW(),
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+    );
+    return { device: sanitize(result.rows[0]) };
+}
+
+/** إخفاء الحقول الحساسة قبل إرجاع الجهاز للعميل */
+function sanitize(row) {
+    if (!row) return row;
+    // eslint-disable-next-line no-unused-vars
+    const { mikrotik_password_encrypted, ...safe } = row;
+    return safe;
+}
+
+/** اختبار اتصال MikroTik لجهاز مخزن */
 async function testDeviceConnection(id) {
     const device = await getDeviceRaw(id);
     if (!device) return { notFound: true };
