@@ -14,19 +14,15 @@ import toast from 'react-hot-toast'
 import L from '../../lib/leaflet-setup'
 import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 
-const statusColors = {
-  pending: 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20',
-  approved: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20',
-  rejected: 'bg-red-50 text-red-700 ring-1 ring-red-600/20 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/20',
-}
 const statusLabels = { pending: 'بانتظار الموافقة', approved: 'معتمد', rejected: 'مرفوض' }
 
 const TYPE_LABELS = {
   router: 'راوتر', switch: 'سويتش', access_point: 'نقطة وصول', antenna: 'هوائي', other: 'أخرى',
 }
 const DEVICE_STATUS = {
-  online: { label: 'متصل', color: '#10B981' },
+  online: { label: 'متصل', color: '#16A34A' },
   offline: { label: 'غير متصل', color: '#6B7280' },
   maintenance: { label: 'صيانة', color: '#F59E0B' },
 }
@@ -50,14 +46,14 @@ const pointIcon = (color, badge = '') => L.divIcon({
   className: '',
 })
 
-const approvedPointIcon = pointIcon('#10B981')
+const approvedPointIcon = pointIcon('#16A34A')
 const pendingPointIcon = pointIcon('#F59E0B', '?')
 // مقترح الإحداثية لجهاز: دبوس أزرق بعلامة استفهام — يختلف عن نقاط الخريطة المعلّقة
 const suggestionPointIcon = pointIcon('#1976D2', '?')
 
 // دبوس أحمر مؤقت لموضع النقطة الجديدة قبل الحفظ
 const newPointIcon = L.divIcon({
-  html: `<div style="width:20px;height:20px;background:#EF4444;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(239,68,68,0.5);"></div>`,
+  html: `<div style="width:20px;height:20px;background:#DC2626;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(220,38,38,0.5);"></div>`,
   iconSize: [26, 26],
   iconAnchor: [13, 13],
   className: '',
@@ -593,9 +589,9 @@ export default function MapPointsPage() {
                         </span>
                       </div>
                     </div>
-                    <span className={`inline-flex px-2.5 py-1 rounded-lg text-xs font-medium flex-shrink-0 ${statusColors[point.status] || statusColors.pending}`}>
+                    <StatusBadge tone={toneForStatus(point.status)} className="flex-shrink-0">
                       {statusLabels[point.status] || point.status}
-                    </span>
+                    </StatusBadge>
                   </div>
                   {point.status === 'pending' && canReview && (
                     <div className="flex gap-2 mt-3">
@@ -658,22 +654,22 @@ export default function MapPointsPage() {
             <LayerToggle>
               {/* دليل العلامات — يظهر داخل درج الخريطة القابل للفتح/الإغلاق */}
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
-                <span className="w-3 h-3 rounded flex-shrink-0" style={{ background: DEVICE_STATUS.online.color }} /> جهاز متصل
+                <span className="w-3 h-3 rounded flex-shrink-0 bg-success" /> جهاز متصل
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
-                <span className="w-3 h-3 rounded flex-shrink-0" style={{ background: DEVICE_STATUS.offline.color }} /> جهاز غير متصل
+                <span className="w-3 h-3 rounded flex-shrink-0 bg-gray-500" /> جهاز غير متصل
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
-                <span className="w-3 h-3 rounded flex-shrink-0" style={{ background: DEVICE_STATUS.maintenance.color }} /> جهاز بصيانة
+                <span className="w-3 h-3 rounded flex-shrink-0 bg-warning" /> جهاز بصيانة
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
-                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: '#F59E0B' }} /> نقطة بانتظار (?)
+                <span className="w-3 h-3 rounded-full flex-shrink-0 bg-warning" /> نقطة بانتظار (?)
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
-                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: '#1976D2' }} /> مقترح إحداثية لجهاز (?)
+                <span className="w-3 h-3 rounded-full flex-shrink-0 bg-primary" /> مقترح إحداثية لجهاز (?)
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
-                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: '#10B981' }} /> نقطة معتمدة
+                <span className="w-3 h-3 rounded-full flex-shrink-0 bg-success" /> نقطة معتمدة
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
                 <span className="w-3 h-3 rounded bg-emerald-100 ring-1 ring-emerald-600/30 flex-shrink-0" /> جهاز منزلي (مستثنى من الصيانة)

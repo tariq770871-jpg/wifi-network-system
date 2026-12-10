@@ -8,9 +8,12 @@ import { usersApi } from '../services/users.service'
 import { mapTilesApi } from '../services/mapTiles.service'
 import { saveMapPosition, getStoredMapPosition } from '../services/mapPosition'
 
+// لون الهوية الأساسي — نفس قيمة --color-primary في التوكنات (Leaflet يحتاج قيمة صريحة)
+const PRIMARY_HEX = '#1976D2'
+
 // Custom icon for user location marker
 const userLocationIcon = L.divIcon({
-  html: `<div style="width:18px;height:18px;background:#1976D2;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(25,118,210,0.5);"></div>
+  html: `<div style="width:18px;height:18px;background:PRIMARY_HEX;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(25,118,210,0.5);"></div>
          <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:36px;height:36px;background:rgba(25,118,210,0.15);border-radius:50%;"></div>`,
   iconSize: [36, 36],
   iconAnchor: [18, 18],
@@ -106,9 +109,9 @@ export function LocateControl() {
     } else {
       circleRef.current = L.circle(latlng, {
         radius: acc,
-        color: '#1976D2',
+        color: 'PRIMARY_HEX',
         weight: 1,
-        fillColor: '#1976D2',
+        fillColor: 'PRIMARY_HEX',
         fillOpacity: 0.08,
       }).addTo(map)
     }

@@ -5,16 +5,10 @@ import { usersApi } from '../../services/users.service'
 import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
+import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { Search, Filter, Ticket, Inbox, Loader2, UserPlus, UserCheck, Plus, X, Play, CheckCircle2, AlertCircle, Network } from 'lucide-react'
 import toast from 'react-hot-toast'
 
-const statusColors = {
-  pending: 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20',
-  assigned: 'bg-blue-50 text-blue-700 ring-1 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/20',
-  in_progress: 'bg-purple-50 text-purple-700 ring-1 ring-purple-600/20 dark:bg-purple-500/10 dark:text-purple-400 dark:ring-purple-500/20',
-  completed: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20',
-  cancelled: 'bg-gray-50 text-gray-600 ring-1 ring-gray-500/20 dark:bg-gray-700/50 dark:text-gray-400 dark:ring-gray-600/20',
-}
 const statusLabels = { pending: 'قيد الانتظار', assigned: 'معين', in_progress: 'قيد التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' }
 const priorityConfig = {
   low: { label: 'منخفض', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
@@ -446,9 +440,9 @@ export default function TicketsPage() {
                         <span className="text-sm text-gray-700 dark:text-gray-300">{ticket.customer_name}</span>
                       </td>
                       <td className="px-5 py-4">
-                        <span className={`inline-flex px-2.5 py-1 rounded-lg text-xs font-medium ${statusColors[ticket.status] || statusColors.cancelled}`}>
+                        <StatusBadge tone={toneForStatus(ticket.status)}>
                           {statusLabels[ticket.status] || ticket.status}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="px-5 py-4">
                         <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium ${priorityConfig[ticket.priority]?.bg || 'bg-gray-100'} ${priorityConfig[ticket.priority]?.color || 'text-gray-500'}`}>

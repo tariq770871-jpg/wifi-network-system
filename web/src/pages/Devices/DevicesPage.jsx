@@ -10,6 +10,7 @@ import { useSiteStore } from '../../hooks/useSiteStore'
 import DeviceFormModal from './DeviceFormModal'
 import PingPanel from './PingPanel'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import toast from 'react-hot-toast'
 import {
   Router, Plus, Search, Loader2, MapPin, Wifi, WifiOff, Wrench, Radio,
@@ -22,11 +23,6 @@ import { downloadDevicesPDF, downloadDevicePDF } from '../../utils/pdf'
 
 const TYPE_LABELS = {
   router: 'راوتر', switch: 'سويتش', access_point: 'نقطة وصول', antenna: 'هوائي', other: 'أخرى',
-}
-const STATUS_BADGES = {
-  online: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20',
-  offline: 'bg-red-50 text-red-700 ring-1 ring-red-600/20 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/20',
-  maintenance: 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20',
 }
 const STATUS_LABELS = { online: 'متصل', offline: 'غير متصل', maintenance: 'صيانة' }
 // أُزيل تصنيف «داخلي»: خارجي فقط، وكل ما عداه «بدون تحديد»
@@ -1584,9 +1580,9 @@ export default function DevicesPage() {
                   {d.maintenance_at && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20">صيانة</span>
                   )}
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_BADGES[d.status]}`}>
+                  <StatusBadge size="sm" tone={toneForStatus(d.status)}>
                     {STATUS_LABELS[d.status]}
-                  </span>
+                  </StatusBadge>
                 </div>
               </div>
 
@@ -1605,10 +1601,10 @@ export default function DevicesPage() {
                   </div>
                 )}
                 {d.ip_address && (
-                  <div className="flex items-center gap-1.5"><Wifi size={11} /><span className="font-mono" dir="ltr">{d.ip_address}</span></div>
+                  <div className="flex items-center gap-1.5"><Wifi size={11} /><span className="font-mono tnum" dir="ltr">{d.ip_address}</span></div>
                 )}
                 {d.mac_address && (
-                  <div className="flex items-center gap-1.5"><Radio size={11} /><span className="font-mono" dir="ltr">{d.mac_address}</span></div>
+                  <div className="flex items-center gap-1.5"><Radio size={11} /><span className="font-mono tnum" dir="ltr">{d.mac_address}</span></div>
                 )}
                 {/* FEATURE: اسم الجهاز على الشبكة + شارة مصدر الاكتشاف */}
                 {d.hostname && d.hostname !== d.name && (
@@ -1697,10 +1693,10 @@ export default function DevicesPage() {
                     <div className="text-[10px] text-gray-400 dark:text-gray-500">{TYPE_LABELS[d.device_type]}{d.model ? ` · ${d.model}` : ''}</div>
                   </td>
                   <td className="px-3 py-2.5">
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_BADGES[d.status]}`}>{STATUS_LABELS[d.status]}</span>
+                    <StatusBadge size="sm" tone={toneForStatus(d.status)}>{STATUS_LABELS[d.status]}</StatusBadge>
                   </td>
-                  <td className="px-3 py-2.5 font-mono" dir="ltr">{d.ip_address || '—'}</td>
-                  <td className="px-3 py-2.5 font-mono text-gray-500 dark:text-gray-400" dir="ltr">{d.mac_address || '—'}</td>
+                  <td className="px-3 py-2.5 font-mono tnum" dir="ltr">{d.ip_address || '—'}</td>
+                  <td className="px-3 py-2.5 font-mono tnum text-gray-500 dark:text-gray-400" dir="ltr">{d.mac_address || '—'}</td>
                   <td className="px-3 py-2.5">{d.site_name || '—'}</td>
                   <td className="px-3 py-2.5">{DISCOVERY_BADGES[d.discovery_source]?.label || d.discovery_source || '—'}</td>
                   <td className="px-3 py-2.5">{d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'}</td>
@@ -2010,7 +2006,7 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
         <div className="p-5 space-y-5">
           {/* Status chips */}
           <div className="flex flex-wrap gap-2">
-            <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${STATUS_BADGES[d.status]}`}>{STATUS_LABELS[d.status]}</span>
+            <StatusBadge size="pill" tone={toneForStatus(d.status)}>{STATUS_LABELS[d.status]}</StatusBadge>
             {d.approval_status === 'pending' && <PendingBadge by={d.created_by_name} />}
             {d.is_new && <NewBadge until={d.new_until} />}
             {d.maintenance_at && (

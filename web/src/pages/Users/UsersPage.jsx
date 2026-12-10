@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import { usersApi } from '../../services/users.service'
+import StatusBadge from '../../components/StatusBadge'
 import { useAuthStore } from '../../hooks/useAuth'
 import {
   Search, Edit, ToggleLeft, ToggleRight, X, UserPlus,
@@ -278,13 +279,9 @@ export default function UsersPage() {
                         </button>
                       </td>
                       <td className="px-5 py-4">
-                        <span className={`inline-flex px-2.5 py-1 rounded-lg text-xs font-medium ${
-                          u.is_active !== false
-                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20'
-                            : 'bg-gray-50 text-gray-500 ring-1 ring-gray-500/20 dark:bg-gray-700/50 dark:text-gray-400 dark:ring-gray-600/20'
-                        }`}>
+                        <StatusBadge tone={u.is_active !== false ? 'success' : 'neutral'}>
                           {u.is_active !== false ? 'نشط' : 'معطل'}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-1">

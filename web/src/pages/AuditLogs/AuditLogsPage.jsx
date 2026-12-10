@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { auditApi } from '../../services/audit.service'
+import StatusBadge from '../../components/StatusBadge'
 import {
   Search, Loader2, Inbox, ScrollText, ChevronLeft, ChevronRight,
   ChevronDown, ChevronUp, RefreshCw, Shield, ShieldCheck, Wrench, UserX
@@ -65,13 +66,13 @@ const actionLabel = (action) =>
 
 const entityLabel = (entityType) => entityLabels[entityType] || entityType || '-'
 
-function statusBadgeClass(status) {
+function toneForStatusCode(status) {
   const code = Number(status) || 0
-  if (code >= 500) return 'bg-red-50 text-red-700 ring-1 ring-red-600/20 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/20'
-  if (code >= 400) return 'bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20'
-  if (code >= 300) return 'bg-blue-50 text-blue-700 ring-1 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/20'
-  if (code >= 200) return 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/20'
-  return 'bg-gray-50 text-gray-500 ring-1 ring-gray-500/20 dark:bg-gray-700/50 dark:text-gray-400 dark:ring-gray-600/20'
+  if (code >= 500) return 'danger'
+  if (code >= 400) return 'warning'
+  if (code >= 300) return 'info'
+  if (code >= 200) return 'success'
+  return 'neutral'
 }
 
 function formatTime(value) {
@@ -255,12 +256,12 @@ export default function AuditLogsPage() {
                             {entityLabel(log.entity_type)}{log.entity_id ? ` #${log.entity_id}` : ''}
                           </td>
                           <td className={tdClass}>
-                            <span className="text-xs text-gray-600 dark:text-gray-400" dir="ltr">{log.ip || '-'}</span>
+                            <span className="text-xs tnum text-gray-600 dark:text-gray-400" dir="ltr">{log.ip || '-'}</span>
                           </td>
                           <td className={tdClass}>
-                            <span className={`inline-flex px-2.5 py-1 rounded-lg text-xs font-medium ${statusBadgeClass(log.status_code)}`} dir="ltr">
+                            <StatusBadge dir="ltr" tone={toneForStatusCode(log.status_code)}>
                               {log.status_code}
-                            </span>
+                            </StatusBadge>
                           </td>
                           <td className={tdClass}>
                             <button
