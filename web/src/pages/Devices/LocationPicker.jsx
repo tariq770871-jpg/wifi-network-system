@@ -160,15 +160,14 @@ export default function LocationPicker({ value, onPick, manualFocusToken = 0 }) 
         </div>
       )}
       {!value?.lat && !startupView ? (
-        <div style={{ height: 260 }} className="flex items-center justify-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+        <div className="flex items-center justify-center gap-2 text-xs text-gray-500 dark:text-gray-400 h-[260px]">
           <Loader2 size={14} className="animate-spin" /> جارٍ تجهيز الخريطة...
         </div>
       ) : (
       <MapContainer
         center={value?.lat ? [value.lat, value.lng] : (startupView?.center || [24.7136, 46.6753])}
         zoom={value?.lat ? 16 : (startupView?.zoom || 6)}
-        style={{ height: 260, width: '100%', borderRadius: 12 }}
-        className="z-0"
+        className="z-0 h-[260px] w-full rounded-xl"
       >
         <MapViewportSaver />
         <TileLayer

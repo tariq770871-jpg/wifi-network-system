@@ -234,7 +234,7 @@ export default function AuditLogsPage() {
                                 {log.username ? log.username[0].toUpperCase() : <UserX size={15} />}
                               </div>
                               <div>
-                                <div className="font-medium text-sm text-gray-900 dark:text-white" dir="ltr" style={{ textAlign: 'right' }}>
+                                <div className="font-medium text-sm text-gray-900 dark:text-white text-right" dir="ltr">
                                   {log.username || '—'}
                                 </div>
                                 {log.role && (
@@ -248,7 +248,7 @@ export default function AuditLogsPage() {
                           </td>
                           <td className={tdClass}>
                             <div className="text-sm font-medium text-gray-900 dark:text-white">{actionLabel(log.action)}</div>
-                            <div className="text-[11px] text-gray-400 dark:text-gray-500" dir="ltr" style={{ textAlign: 'right' }}>{log.action}</div>
+                            <div className="text-[11px] text-gray-400 dark:text-gray-500 text-right" dir="ltr">{log.action}</div>
                           </td>
                           <td className={tdClass + " text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap"}>
                             {entityLabel(log.entity_type)}{log.entity_id ? ` #${log.entity_id}` : ''}
@@ -277,12 +277,12 @@ export default function AuditLogsPage() {
                           <tr className="bg-gray-50/70 dark:bg-gray-700/20">
                             <td colSpan={7} className="px-5 py-3">
                               <div className="text-xs space-y-1.5 text-gray-600 dark:text-gray-400">
-                                <div dir="ltr" style={{ textAlign: 'left' }}>
+                                <div dir="ltr" className="text-left">
                                   <span className="font-semibold">{log.method}</span> {log.path}
                                 </div>
-                                {log.user_agent && <div dir="ltr" style={{ textAlign: 'left' }} className="break-all">{log.user_agent}</div>}
+                                {log.user_agent && <div dir="ltr" className="break-all text-left">{log.user_agent}</div>}
                                 {log.details && Object.keys(log.details).length > 0 && (
-                                  <pre className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg p-3 overflow-x-auto text-[11px]" dir="ltr" style={{ textAlign: 'left' }}>
+                                  <pre className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg p-3 overflow-x-auto text-[11px] text-left" dir="ltr">
                                     {JSON.stringify(log.details, null, 2)}
                                   </pre>
                                 )}

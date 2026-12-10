@@ -78,7 +78,7 @@ export default function ReportsPage() {
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Bar Chart */}
-        <div className="card p-6 animate-fade-in" style={{ animationDelay: '0.2s' }}>
+        <div className="card p-6 animate-fade-in [animation-delay:200ms]">
           <div className="flex items-center gap-3 mb-6">
             <div className="gradient-blue p-2 rounded-lg text-white">
               <BarChart3 size={18} />
@@ -117,7 +117,7 @@ export default function ReportsPage() {
         </div>
 
         {/* Pie Chart */}
-        <div className="card p-6 animate-fade-in" style={{ animationDelay: '0.28s' }}>
+        <div className="card p-6 animate-fade-in [animation-delay:280ms]">
           <div className="flex items-center gap-3 mb-6">
             <div className="gradient-purple p-2 rounded-lg text-white">
               <PieIcon size={18} />
@@ -172,7 +172,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Technicians Performance Table */}
-      <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.35s' }}>
+      <div className="card overflow-hidden animate-fade-in [animation-delay:350ms]">
         <div className="p-5 border-b border-gray-100 dark:border-gray-700/50">
           <h2 className="text-base font-bold text-gray-900 dark:text-white">أداء الفنيين</h2>
         </div>
@@ -235,7 +235,7 @@ export default function ReportsPage() {
 
       {/* ربط التقارير بالبلاغات وأعطال الأجهزة */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.4s' }}>
+        <div className="card overflow-hidden animate-fade-in [animation-delay:400ms]">
           <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-gray-900 dark:text-white">آخر البلاغات</h2>
@@ -262,7 +262,7 @@ export default function ReportsPage() {
           )}
         </div>
 
-        <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.45s' }}>
+        <div className="card overflow-hidden animate-fade-in [animation-delay:450ms]">
           <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-gray-900 dark:text-white">أجهزة تحتاج متابعة</h2>

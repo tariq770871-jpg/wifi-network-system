@@ -228,7 +228,7 @@ export function LocateControl() {
 
   return (
     <>
-      <div className="leaflet-top leaflet-right" style={{ top: 10, right: 10 }}>
+      <div className="leaflet-top leaflet-right map-ctrl-locate">
         <div className="leaflet-control bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
           <button
             onClick={handleLocate}
@@ -259,16 +259,14 @@ export function LocateControl() {
         {/* شارة الحالة */}
         {located && !locating && isManual && (
           <div
-            className="leaflet-control mt-2 bg-emerald-50/95 dark:bg-emerald-900/80 backdrop-blur rounded-lg shadow border border-emerald-200 dark:border-emerald-700 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
-            style={{ maxWidth: 200 }}
+            className="leaflet-control mt-2 bg-emerald-50/95 dark:bg-emerald-900/80 backdrop-blur rounded-lg shadow border border-emerald-200 dark:border-emerald-700 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 whitespace-nowrap max-w-[200px]"
           >
             ✓ موقع يدوي — حسب تحديدك على الخريطة
           </div>
         )}
         {located && !locating && !isManual && accuracy !== null && (
           <div
-            className="leaflet-control mt-2 bg-white/95 dark:bg-gray-800/95 backdrop-blur rounded-lg shadow border border-gray-200 dark:border-gray-700 px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-200 whitespace-nowrap"
-            style={{ maxWidth: 160 }}
+            className="leaflet-control mt-2 bg-white/95 dark:bg-gray-800/95 backdrop-blur rounded-lg shadow border border-gray-200 dark:border-gray-700 px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-200 whitespace-nowrap max-w-[160px]"
           >
             {accuracy <= 20 ? '✓ موقع دقيق' : accuracy <= 100 ? 'دقة جيدة' : 'دقة تقريبية'}: ±{accuracy}م
           </div>
@@ -276,8 +274,7 @@ export function LocateControl() {
         {/* اسم المدينة والمحافظة */}
         {located && placeName && (
           <div
-            className="leaflet-control mt-2 bg-white/95 dark:bg-gray-800/95 backdrop-blur rounded-lg shadow border border-gray-200 dark:border-gray-700 px-2.5 py-1 text-xs font-semibold text-gray-800 dark:text-gray-100 whitespace-nowrap"
-            style={{ maxWidth: 240 }}
+            className="leaflet-control mt-2 bg-white/95 dark:bg-gray-800/95 backdrop-blur rounded-lg shadow border border-gray-200 dark:border-gray-700 px-2.5 py-1 text-xs font-semibold text-gray-800 dark:text-gray-100 whitespace-nowrap max-w-[240px]"
           >
             <MapPin size={11} className="inline mb-0.5" /> {placeName}
           </div>
@@ -285,8 +282,7 @@ export function LocateControl() {
         {/* تحذير الدقة المتدنية: تقدير شبكة/IP وليس GPS */}
         {lowAccuracy && !isManual && !locating && (
           <div
-            className="leaflet-control mt-2 bg-amber-50/95 dark:bg-amber-900/80 backdrop-blur rounded-lg shadow border border-amber-200 dark:border-amber-700 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 leading-relaxed"
-            style={{ maxWidth: 240 }}
+            className="leaflet-control mt-2 bg-amber-50/95 dark:bg-amber-900/80 backdrop-blur rounded-lg shadow border border-amber-200 dark:border-amber-700 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 leading-relaxed max-w-[240px]"
           >
             <b>الموقع الظاهر بعيد عنك؟</b> الكمبيوتر لا يحتوي GPS والمتصفح يقدّر الموقع عبر WiFi/IP وقد يضعه في دولة أخرى.
             اضغط أيقونة الدبوس ثم انقر على موقعك الحقيقي على الخريطة، أو استخدم هاتفاً لدقة أفضل.
@@ -302,8 +298,7 @@ export function LocateControl() {
         {/* تعليمات وضع التحديد اليدوي */}
         {manualMode && (
           <div
-            className="leaflet-control mt-2 bg-blue-50/95 dark:bg-blue-900/80 backdrop-blur rounded-lg shadow border border-blue-200 dark:border-blue-700 px-3 py-2 text-xs text-blue-700 dark:text-blue-200 leading-relaxed"
-            style={{ maxWidth: 240 }}
+            className="leaflet-control mt-2 bg-blue-50/95 dark:bg-blue-900/80 backdrop-blur rounded-lg shadow border border-blue-200 dark:border-blue-700 px-3 py-2 text-xs text-blue-700 dark:text-blue-200 leading-relaxed max-w-[240px]"
           >
             انقر على الخريطة في موقعك الحقيقي لتحديده كموقعك بدقة
             <button
@@ -318,8 +313,7 @@ export function LocateControl() {
         {/* رسالة الخطأ */}
         {error && (
           <div
-            className="leaflet-control mt-2 bg-red-50/95 dark:bg-red-900/80 backdrop-blur rounded-lg shadow border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-            style={{ maxWidth: 220 }}
+            className="leaflet-control mt-2 bg-red-50/95 dark:bg-red-900/80 backdrop-blur rounded-lg shadow border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300 max-w-[220px]"
           >
             {error}
             <button
@@ -436,7 +430,7 @@ export function FullscreenControl() {
   }, [applyCss, map])
 
   return (
-    <div className="leaflet-top leaflet-right" style={{ top: 10, right: 58 }}>
+    <div className="leaflet-top leaflet-right map-ctrl-fullscreen">
       <div className="leaflet-control bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700">
         <button
           onClick={toggle}
@@ -455,7 +449,7 @@ export function FullscreenControl() {
 export function AddDeviceControl() {
   const navigate = useNavigate()
   return (
-    <div className="leaflet-top leaflet-right" style={{ top: 10, right: 106 }}>
+    <div className="leaflet-top leaflet-right map-ctrl-layers">
       <div className="leaflet-control bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700">
         <button
           onClick={() => navigate('/devices', { state: { openAddDevice: true } })}
@@ -663,7 +657,7 @@ export function LayerToggle({ children } = {}) {
   }, [drawerOpen])
 
   return (
-    <div className="leaflet-top leaflet-right" style={{ top: 56, right: 10 }}>
+    <div className="leaflet-top leaflet-right map-ctrl-drawer">
       {/* زر البرجر — يفتح/يغلق درج الطبقات ودليل العلامات */}
       <div className="leaflet-control bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700">
         <button

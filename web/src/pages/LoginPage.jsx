@@ -28,7 +28,7 @@ export default function LoginPage() {
       {/* Floating decorative elements */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-20 right-20 w-72 h-72 bg-primary/5 rounded-full blur-3xl animate-float" />
-        <div className="absolute bottom-20 left-20 w-96 h-96 bg-blue-400/5 rounded-full blur-3xl animate-float" style={{ animationDelay: '1.5s' }} />
+        <div className="absolute bottom-20 left-20 w-96 h-96 bg-blue-400/5 rounded-full blur-3xl animate-float [animation-delay:1500ms]" />
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary/3 rounded-full blur-3xl" />
       </div>
 
@@ -147,7 +147,7 @@ export default function LoginPage() {
         </div>
 
         {/* Footer */}
-        <div className="text-center mt-6 flex items-center justify-center gap-2 text-xs text-gray-400 dark:text-gray-500 animate-fade-in" style={{ animationDelay: '0.3s' }}>
+        <div className="text-center mt-6 flex items-center justify-center gap-2 text-xs text-gray-400 dark:text-gray-500 animate-fade-in [animation-delay:300ms]">
           <Shield size={12} />
           <span>اتصال آمن ومشفّر</span>
         </div>

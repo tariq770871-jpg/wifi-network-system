@@ -643,7 +643,7 @@ export default function MapPointsPage() {
               <Loader2 size={16} className="animate-spin" /> جارٍ تجهيز الخريطة...
             </div>
           ) : (
-          <MapContainer center={startupView.center} zoom={startupView.zoom} style={{ height: '100%', width: '100%' }} className="z-10">
+          <MapContainer center={startupView.center} zoom={startupView.zoom} className="z-10 h-full w-full">
             <MapViewportSaver />
             <MapClickCatcher active={addMode && !newPoint} onSelect={setNewPoint} />
             <LocateControl />

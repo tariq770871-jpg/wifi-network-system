@@ -46,6 +46,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* مواضع أدوات تحكم الخريطة (Leaflet) — تخصصية مركّبة تنتصر على أصناف Leaflet */
+.leaflet-top.map-ctrl-locate { top: 10px; right: 10px; }
+.leaflet-top.map-ctrl-fullscreen { top: 10px; right: 58px; }
+.leaflet-top.map-ctrl-layers { top: 10px; right: 106px; }
+.leaflet-top.map-ctrl-drawer { top: 56px; right: 10px; }
+
 /* اتساق عناصر التحكم في كل النماذج والجداول والبطاقات */
 button, input, select, textarea {
   font-family: inherit;

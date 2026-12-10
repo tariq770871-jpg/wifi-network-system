@@ -164,8 +164,7 @@ export default function DashboardPage() {
         {/* Pending Map Points — مزامنة مع تبويب الخريطة */}
         <Link
           to="/map-points"
-          className="card p-6 animate-fade-in hover:shadow-lg transition-all group"
-          style={{ animationDelay: '0.16s' }}
+          className="card p-6 animate-fade-in hover:shadow-lg transition-all group [animation-delay:160ms]"
           aria-label="مراجعة نقاط الخريطة المعلقة"
         >
           <div className="flex items-center justify-between mb-4">
@@ -191,7 +190,7 @@ export default function DashboardPage() {
         </Link>
 
         {/* Active Technicians */}
-        <div className="card p-6 animate-fade-in" style={{ animationDelay: '0.2s' }}>
+        <div className="card p-6 animate-fade-in [animation-delay:200ms]">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               <div className="gradient-green p-2.5 rounded-xl text-white">
@@ -221,7 +220,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Live Tracking */}
-        <div className="card p-6 animate-fade-in" style={{ animationDelay: '0.28s' }}>
+        <div className="card p-6 animate-fade-in [animation-delay:280ms]">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               <div className="gradient-blue p-2.5 rounded-xl text-white">

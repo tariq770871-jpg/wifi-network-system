@@ -241,7 +241,7 @@ export default function TrackingPage() {
         </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-4" style={{ height: 'calc(100vh - 10rem)' }}>
+      <div className="flex flex-col lg:flex-row gap-4 h-[calc(100vh_-_10rem)]">
         {/* Technicians List (admin/support only) */}
         {!isTechnician && (
           <div className="w-full lg:w-80 card overflow-hidden flex-shrink-0 lg:max-h-full max-h-52">
@@ -372,7 +372,7 @@ export default function TrackingPage() {
               <Loader2 size={16} className="animate-spin" /> جارٍ تجهيز الخريطة...
             </div>
           ) : (
-          <MapContainer center={startupView.center} zoom={startupView.zoom} style={{ height: '100%', width: '100%' }} className="z-10">
+          <MapContainer center={startupView.center} zoom={startupView.zoom} className="z-10 h-full w-full">
             {/* Default street layer - will be managed by LayerToggle */}
             <MapViewportSaver />
             <LocateControl />
