@@ -368,6 +368,63 @@ async function signalDegradationJob() {
   }
 }
 
+function localDayKey(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * التقرير الصباحي التلقائي (مرة يومياً من MORNING_REPORT_HOUR):
+ * عدّادات المنفصلين/المفقودين/العالق/الجديد + تدهور الإشارة،
+ * تُرسل كإشعار Push+Socket للإدارة/الدعم مع dedupe يومي عبر notification_log.
+ * (/export الأسبوعي مؤجّل بقرار المالك — لا يُبنى هنا.)
+ */
+async function morningReportJob() {
+  if (!envBool('SCHEDULER_MORNING_REPORT_ENABLED', true)) return { skipped: 'disabled' };
+  const rawHour = parseInt(process.env.MORNING_REPORT_HOUR, 10);
+  const hour = Number.isFinite(rawHour) ? Math.min(23, Math.max(0, rawHour)) : 8;
+  const now = new Date();
+  if (now.getHours() < hour) return { skipped: 'before-hour' };
+  const dedupeKey = `morning-report:${localDayKey(now)}`;
+  if (await hasNotification(dedupeKey)) return { skipped: 'already-sent' };
+
+  try {
+    const [offline, missing, stuck, pendingApproval, newDevices, offlineTop, degraded] = await Promise.all([
+      query(`SELECT COUNT(*)::int AS n FROM devices WHERE deleted_at IS NULL AND status = 'offline'`),
+      query(`SELECT COUNT(*)::int AS n FROM devices WHERE deleted_at IS NULL AND last_seen IS NOT NULL AND last_seen < NOW() - INTERVAL '7 days' AND COALESCE(is_home_device, false) = false`),
+      query(`SELECT COUNT(*)::int AS n FROM tickets WHERE status IN ('pending','assigned','in_progress') AND COALESCE(updated_at, created_at) < NOW() - INTERVAL '48 hours'`),
+      query(`SELECT COUNT(*)::int AS n FROM devices WHERE deleted_at IS NULL AND approval_status = 'pending'`),
+      query(`SELECT COUNT(*)::int AS n FROM devices WHERE deleted_at IS NULL AND created_at >= NOW() - INTERVAL '24 hours'`),
+      query(`SELECT name FROM devices WHERE deleted_at IS NULL AND status = 'offline' ORDER BY offline_since ASC NULLS LAST LIMIT 3`),
+      signalService.getDegradedSsids().catch(() => []),
+    ]);
+    const counts = {
+      offline: offline.rows[0]?.n || 0,
+      missing: missing.rows[0]?.n || 0,
+      stuck: stuck.rows[0]?.n || 0,
+      pendingApproval: pendingApproval.rows[0]?.n || 0,
+      newDevices: newDevices.rows[0]?.n || 0,
+      degradedSsids: degraded.length,
+    };
+    const topNames = offlineTop.rows.map((r) => r.name).filter(Boolean).join('، ');
+    const message = `تقرير الصباح — طافية: ${counts.offline} • مفقودة (+7 أيام): ${counts.missing} • بلاغات عالقة (48س): ${counts.stuck} • بانتظار الموافقة: ${counts.pendingApproval} • جديدة خلال 24س: ${counts.newDevices} • شبكات متدهورة الإشارة: ${counts.degradedSsids}${topNames ? ` — أقدم المنفصلين: ${topNames}` : ''}`;
+    const result = await emitOperationalNotification({
+      event: 'report:morning',
+      payload: { message, url: '/reports', counts },
+      roles: ['admin', 'support'],
+      dedupeKey,
+      eventType: 'morning_report',
+      entityType: 'report',
+      entityId: null,
+      respectNightQuiet: false,
+    });
+    return { sent: result.sent === true, ...counts };
+  } catch (e) {
+    logger.error('[Scheduler] morning report failed:', e.message);
+    return { skipped: 'error', error: e.message };
+  }
+}
+
 function startSchedulers() {
   if (started) return;
   started = true;
@@ -403,6 +460,7 @@ function startSchedulers() {
     await staleTicketsJob();
     await maintenanceReminderJob();
     await signalDegradationJob();
+    await morningReportJob();
   }), 45 * 1000);
   setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
   setTimeout(() => runSafe('router-health-initial', routerHealthJob), 90 * 1000);
@@ -413,6 +471,7 @@ function startSchedulers() {
     await staleTicketsJob();
     await maintenanceReminderJob();
     await signalDegradationJob();
+    await morningReportJob();
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
   timers.push(setInterval(() => runSafe('router-health', routerHealthJob), routerHealthMs));
@@ -425,4 +484,4 @@ function stopSchedulers() {
   started = false;
 }
 
-module.exports = { startSchedulers, stopSchedulers, _jobs: { routerHealthJob, signalDegradationJob } };
+module.exports = { startSchedulers, stopSchedulers, _jobs: { routerHealthJob, signalDegradationJob, morningReportJob } };
