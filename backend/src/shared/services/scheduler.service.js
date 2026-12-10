@@ -1,6 +1,7 @@
 const { query } = require('../db');
 const { emitToRoles } = require('../realtime');
 const discovery = require('../../modules/devices/discovery.service');
+const mikrotik = require('../../modules/devices/mikrotik.service');
 const scheduledReports = require('../../modules/reports/scheduled-reports.service');
 const logger = require('../utils/logger');
 
@@ -246,6 +247,98 @@ async function runSafe(name, fn) {
   try { await fn(); } catch (e) { logger.error('[Scheduler] job error', name, e.message); }
 }
 
+async function routerHealthJob() {
+  if (!envBool('SCHEDULER_ROUTER_HEALTH_ENABLED', true)) return;
+  const tempAlertC = envInt('ROUTER_TEMP_ALERT_C', 75);
+  const cpuAlertPct = envInt('ROUTER_CPU_ALERT_PCT', 90);
+  const memFreeMinPct = envInt('ROUTER_MEM_FREE_MIN_PCT', 10);
+  let routers = [];
+  try {
+    routers = (await query(
+      `SELECT * FROM devices
+        WHERE is_mikrotik_linked = true AND ip_address IS NOT NULL
+          AND mikrotik_password_encrypted IS NOT NULL AND deleted_at IS NULL`
+    )).rows;
+  } catch (e) {
+    logger.error('[Scheduler] router health list failed:', e.message);
+    return;
+  }
+
+  for (const device of routers) {
+    let snapshot = null;
+    let fetchError = null;
+    try {
+      snapshot = await mikrotik.getRouterSnapshot(device);
+    } catch (e) {
+      fetchError = e;
+    }
+    const res = snapshot?.resources || null;
+    const temp = snapshot?.temperature_c ?? res?.temperature_c ?? null;
+    const wan = snapshot?.wan || res?.wan || null;
+    const ok = !fetchError && !!snapshot;
+    const memFreePct = (res?.free_memory_mb != null && res?.total_memory_mb) ? (res.free_memory_mb / res.total_memory_mb) * 100 : null;
+
+    await query(
+      `INSERT INTO device_status_logs (device_id, status, ssid, cpu_load, free_memory_mb, total_memory_mb, uptime, temperature_c, wan_status, health_ok)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [device.id, ok ? 'online' : 'offline', snapshot?.ssid || null, res?.cpu_load ?? null, res?.free_memory_mb ?? null, res?.total_memory_mb ?? null, res?.uptime || null, temp, wan?.status || null, ok]
+    ).catch((e) => logger.error('[Scheduler] router health insert failed:', e.message));
+
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const label = device.name || device.ip_address;
+    if (!ok) {
+      await emitOperationalNotification({
+        event: 'router:down',
+        payload: { id: device.id, name: device.name, message: `راوتر لا يستجيب: ${label} (${device.ip_address})` },
+        roles: ['admin', 'support'],
+        dedupeKey: `router-down:${device.id}:${dayKey}`,
+        eventType: 'router_down',
+        entityType: 'device',
+        entityId: device.id,
+        respectNightQuiet: true,
+      });
+      continue;
+    }
+    if (temp != null && temp >= tempAlertC) {
+      await emitOperationalNotification({
+        event: 'router:overheat',
+        payload: { id: device.id, name: device.name, message: `حرارة راوتر مرتفعة (${temp}°C): ${label}` },
+        roles: ['admin', 'support'],
+        dedupeKey: `router-temp:${device.id}:${dayKey}`,
+        eventType: 'router_overheat',
+        entityType: 'device',
+        entityId: device.id,
+        respectNightQuiet: true,
+      });
+    }
+    const overloaded = (res?.cpu_load != null && res.cpu_load >= cpuAlertPct) || (memFreePct != null && memFreePct <= memFreeMinPct);
+    if (overloaded) {
+      await emitOperationalNotification({
+        event: 'router:overloaded',
+        payload: { id: device.id, name: device.name, message: `حمل راوتر مرتفع (${label}): CPU ${res?.cpu_load ?? '—'}% — ذاكرة حرة ${memFreePct != null ? Math.round(memFreePct) + '%' : '—'}` },
+        roles: ['admin', 'support'],
+        dedupeKey: `router-load:${device.id}:${dayKey}`,
+        eventType: 'router_overloaded',
+        entityType: 'device',
+        entityId: device.id,
+        respectNightQuiet: true,
+      });
+    }
+    if (wan && wan.status && wan.status !== 'ok' && wan.status !== 'unknown') {
+      await emitOperationalNotification({
+        event: 'router:wan-down',
+        payload: { id: device.id, name: device.name, message: `اتصال WAN للراوتر متعثر (${wan.status}): ${label}` },
+        roles: ['admin', 'support'],
+        dedupeKey: `router-wan:${device.id}:${dayKey}`,
+        eventType: 'router_wan_down',
+        entityType: 'device',
+        entityId: device.id,
+        respectNightQuiet: true,
+      });
+    }
+  }
+}
+
 function startSchedulers() {
   if (started) return;
   started = true;
@@ -258,6 +351,7 @@ function startSchedulers() {
   const opsMs = envInt('OPS_ALERTS_INTERVAL_MS', 15 * 60 * 1000);
   const syncFallbackMs = envInt('DISCOVERY_SYNC_INTERVAL_MS', 5 * 60 * 1000);
   const scheduledReportsMs = envInt('SCHEDULED_REPORTS_CHECK_INTERVAL_MS', 60 * 1000);
+  const routerHealthMs = envInt('ROUTER_HEALTH_INTERVAL_MS', 5 * 60 * 1000);
 
   // Start existing discovery scheduler (uses saved interval from app_settings/UI).
   // Fallback: if scheduler fails to start, run our own 5-min sync loop.
@@ -281,6 +375,7 @@ function startSchedulers() {
     await maintenanceReminderJob();
   }), 45 * 1000);
   setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
+  setTimeout(() => runSafe('router-health-initial', routerHealthJob), 90 * 1000);
 
   timers.push(setInterval(() => runSafe('disconnect-check', disconnectCheckJob), checkMs));
   timers.push(setInterval(() => runSafe('ops-alerts', async () => {
@@ -289,6 +384,7 @@ function startSchedulers() {
     await maintenanceReminderJob();
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
+  timers.push(setInterval(() => runSafe('router-health', routerHealthJob), routerHealthMs));
 
   logger.info('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
 }
@@ -298,4 +394,4 @@ function stopSchedulers() {
   started = false;
 }
 
-module.exports = { startSchedulers, stopSchedulers };
+module.exports = { startSchedulers, stopSchedulers, _jobs: { routerHealthJob } };

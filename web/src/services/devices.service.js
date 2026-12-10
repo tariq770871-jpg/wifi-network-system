@@ -5,6 +5,7 @@ export const devicesApi = {
   // list يدعم كل الفلاتر + الترتيب: sort_by=name|ip|mac|status|last_seen و sort_dir=asc|desc
   list: (params = {}) => api.get('/devices', { params }),
   get: (id) => api.get(`/devices/${id}`),
+  getStatus: (id) => api.get(`/devices/${id}/status`),
   // FEATURE: عدّاد خفيف للمركّبة هذا الشهر (اختيارياً ضمن شبكة المبدّل)
   monthlyInstallsCount: (siteId) => api.get('/devices/monthly-installs/count', { params: siteId ? { site_id: siteId } : {} }),
   // FEATURE: عدّاد خفيف للأجهزة بانتظار الموافقة

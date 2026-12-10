@@ -151,6 +151,9 @@ function buildNotification(event, payload = {}) {
     } else if (event === 'router:overloaded') {
         title = 'حمل راوتر مرتفع (CPU/ذاكرة)';
         url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
+    } else if (event === 'router:wan-down') {
+        title = 'اتصال WAN للراوتر منقطع';
+        url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
     } else if (event === 'signal:degraded') {
         title = 'تدهور إشارة WiFi';
         url = '/map-points';

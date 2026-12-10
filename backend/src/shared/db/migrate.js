@@ -570,7 +570,13 @@ const migrations = [
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
     )`,
-    `CREATE INDEX IF NOT EXISTS scheduled_reports_due_idx ON scheduled_reports (next_run_at) WHERE enabled = true`
+    `CREATE INDEX IF NOT EXISTS scheduled_reports_due_idx ON scheduled_reports (next_run_at) WHERE enabled = true`,
+
+    // FEATURE: قراءات صحة الراوتر (CPU/ذاكرة/حرارة/WAN) — الجدول كان موجوداً بلا كاتب
+    `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS total_memory_mb INTEGER`,
+    `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS temperature_c DOUBLE PRECISION`,
+    `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS wan_status VARCHAR(20)`,
+    `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS health_ok BOOLEAN`
 ];
 
 async function migrate() {

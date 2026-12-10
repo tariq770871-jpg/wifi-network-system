@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { networkRoutesApi } from '../../services/network-routes.service'
+import { devicesApi } from '../../services/devices.service'
+import { Skeleton } from '../../components/Skeleton'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, NewBadge, PendingBadge } from './DeviceBadges'
 import { openDeviceInBrowser } from './DeviceActions'
@@ -70,6 +72,18 @@ function DeviceRoutePanel({ device }) {
 /** لوحة تفاصيل الجهاز — كل بيانات الجهاز + قراءة الموارد الحية */
 function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfirm, confirming, onIgnore, ignorePending, onSetHome, onResume, homePending, resumePending, onSetExternal, externalPending, onApprove, onReject, approvePending, rejectPending, onDelete, onExportPdf, onPing }) {
   const navigate = useNavigate()
+
+  const { data: resourcesData, isLoading: resourcesLoading, isError: resourcesError } = useQuery({
+    queryKey: ['device-resources', d.id],
+    queryFn: () => devicesApi.getStatus(d.id).then((r) => r.data),
+    enabled: !!d.is_mikrotik_linked,
+  })
+  const resources = resourcesData?.resources || null
+  const wanLabel = !resources?.wan?.status ? '—'
+    : resources.wan.status === 'ok' ? `متصل${resources.wan.gateway ? ` (${resources.wan.gateway})` : ''}`
+    : resources.wan.status === 'interface_down' ? 'الواجهة مطفأة'
+    : resources.wan.status === 'no_default_route' ? 'لا مسار افتراضي'
+    : 'غير معروف'
 
   const rows = [
     ['النوع', TYPE_LABELS[d.device_type]],
@@ -178,6 +192,30 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
           </dl>
 
           {/* FEATURE: مسارات الشبكة — العتبة، التأكيد وسجل التنبيهات المرتبطة */}
+          {/* الموارد الحية من الراوتر */}
+          {d.is_mikrotik_linked && (
+            <div className="rounded-xl border border-gray-100 dark:border-gray-700/60 p-3">
+              <h4 className="text-xs font-bold text-gray-700 dark:text-gray-200 mb-2">الموارد الحية</h4>
+              {resourcesLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : resourcesError || !resources ? (
+                <p className="text-[11px] text-gray-400 dark:text-gray-500">تعذر جلب الموارد الحية حالياً.</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-gray-600 dark:text-gray-300">
+                  <div>المعالج: <b className="tnum">{resources.cpu_load ?? '—'}%</b></div>
+                  <div>الذاكرة الحرة: <b className="tnum">{resources.free_memory_mb ?? '—'} / {resources.total_memory_mb ?? '—'} MB</b></div>
+                  <div>حرارة المعالج: <b className="tnum">{resources.temperature_c != null ? `${resources.temperature_c}°C` : '—'}</b></div>
+                  <div>WAN: <b>{wanLabel}</b></div>
+                  <div className="col-span-2 text-gray-500 dark:text-gray-400">
+                    Uptime: <span className="tnum" dir="ltr">{resources.uptime || '—'}</span>
+                    {resources.version ? ` · الإصدار ${resources.version}` : ''}
+                    {resources.board_name ? ` · ${resources.board_name}` : ''}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <DeviceRoutePanel device={d} />
 
           {/* Location links */}

@@ -166,6 +166,30 @@ function discoveryEntriesFromRows(interfaces, neighbors) {
     return entries;
 }
 
+/** حرارة المعالج من /system/health (قد تغيب في أجهزة بلا حساس) */
+function parseTemperature(rows) {
+    const row = (rows || []).find((r) => String(r.name || '').toLowerCase().includes('temperature'));
+    if (!row) return null;
+    const n = Number(String(row.value || '').replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(n) ? n : null;
+}
+
+/** حالة WAN من المسار الافتراضي وواجهته في /interface/print */
+function findWan(interfaces, routes) {
+    const def = (routes || []).find((r) => String(r['dst-address'] || '') === '0.0.0.0/0');
+    if (!def) return { status: 'no_default_route', gateway: null, interface: null };
+    const gateway = def.gateway || null;
+    let ifaceName = def.interface || null;
+    if (!ifaceName && def['immediate-gw'] && String(def['immediate-gw']).includes('%')) {
+        ifaceName = String(def['immediate-gw']).split('%')[1].split('#')[0] || null;
+    }
+    const ifaceRow = ifaceName ? (interfaces || []).find((i) => i.name === ifaceName) : null;
+    if (ifaceName && ifaceRow && ifaceRow.disabled === 'true') {
+        return { status: 'interface_down', gateway, interface: ifaceName };
+    }
+    return { status: 'ok', gateway, interface: ifaceName };
+}
+
 async function fetchSnapshotApi(device) {
     const conn = buildConnection(device);
     const errors = [];
@@ -185,9 +209,16 @@ async function fetchSnapshotApi(device) {
         const wireless = await readTable('/interface/wireless/print', 'اللاسلكي');
         const interfaces = await readTable('/interface/print', 'الواجهات');
         const neighbors = await readTable('/ip/neighbor/print', 'Neighbors');
+        const healthRows = await readTable('/system/health/print', 'الحرارة');
+        const routes = await readTable('/ip/route/print', 'المسارات');
+        const temperatureC = parseTemperature(healthRows);
+        const wan = findWan(interfaces, routes);
+        const mapped = mapResources(resourceRows[0]);
         return {
             identityName: identity ? identity.name : undefined,
-            resources: mapResources(resourceRows[0]),
+            resources: mapped ? { ...mapped, temperature_c: temperatureC, wan } : null,
+            temperature_c: temperatureC,
+            wan,
             ssid: pickSSID(wireless),
             entries: discoveryEntriesFromRows(interfaces, neighbors),
             errors,
@@ -214,7 +245,7 @@ async function fetchSnapshotSsh(device) {
         entries = discovered.entries || [];
         errors.push(...(discovered.errors || []));
     } catch (e) { errors.push(e.message); }
-    return { identityName: test.identity, resources, ssid, entries, errors };
+    return { identityName: test.identity, resources, ssid, entries, errors, temperature_c: null, wan: { status: 'unknown', gateway: null, interface: null } };
 }
 
 async function getRouterSnapshot(device) {
@@ -402,4 +433,6 @@ module.exports = {
     _setSnapshotFetcherForTests: (fn) => { snapshotFetcher = fn || null; },
     _pickSSID: pickSSID,
     _mapResources: mapResources,
+    _parseTemperature: parseTemperature,
+    _findWan: findWan,
 };
