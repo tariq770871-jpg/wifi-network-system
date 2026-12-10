@@ -103,9 +103,13 @@ async function listDevices(queryParams = {}) {
         conditions.push(`d.site_id = $${params.length}`);
     }
     // FEATURE: فلتر حالة الموافقة ('pending' | 'approved') — يستخدمه تبويب «بانتظار الموافقة»
+    // إخفاء أجهزة "قيد المراجعة" من القوائم/الشبكات العادية — تظهر فقط عند طلب المراجعة صراحة
+    const wantsPending = queryParams.approval_status === 'pending' || device_filter === 'pending_approval';
     if (queryParams.approval_status === 'pending' || queryParams.approval_status === 'approved') {
         params.push(queryParams.approval_status);
-        conditions.push(`d.approval_status = $${params.length}`);
+        conditions.push(`d.approval_status = ${params.length}`);
+    } else if (!wantsPending) {
+        conditions.push("d.approval_status <> 'pending'");
     }
     // FEATURE: فلترة حسب المسار (?route_id=N أو route_id=none للأجهزة غير المُصنّفة)
     if (queryParams.route_id) {
