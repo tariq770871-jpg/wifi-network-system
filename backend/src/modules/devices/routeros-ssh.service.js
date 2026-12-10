@@ -107,7 +107,7 @@ function mapSshError(e) {
  * @param {string[]} commands أوامر RouterOS
  * @returns {Promise<string[]>} مخرجات كل أمر بنفس الترتيب
  */
-async function runCommands(device, commands) {
+async function runCommands(device, commands, opts = {}) {
     const { Client } = loadSsh2();
     // تجنب الاستدعاء الدائري: فك التشفير واستخراج المضيف والمنفذ عبر require متأخر داخل الدالة
     const { decryptPassword, parseHostAndPort } = require('./mikrotik.service');
@@ -119,7 +119,7 @@ async function runCommands(device, commands) {
         port,
         username: device.mikrotik_username || 'monitor',
         password,
-        readyTimeout: SSH_TIMEOUT_MS,
+        readyTimeout: timeoutMs,
         tryKeyboard: false,
         // راوتر داخل شبكة محلية مغلقة — قبول بصمة المضيف تلقائياً (موثق في README)
     };
@@ -262,11 +262,11 @@ async function getSSIDSsh(device) {
 
 
 /** Ping من الراوتر عبر SSH (مثل Winbox) */
-async function pingFromRouterSsh(device, target, { count = 4 } = {}) {
-    const safeCount = Math.min(10, Math.max(1, Number(count) || 4));
+async function pingFromRouterSsh(device, target, { count = 60 } = {}) {
+    const safeCount = Math.min(120, Math.max(1, Number(count) || 60));
     const safeTarget = String(target || '').trim().replace(/[^a-zA-Z0-9.:-]/g, '');
-    const cmd = '/ping address=' + safeTarget + ' count=' + safeCount;
-    const outputs = await runCommands(device, [cmd]);
+    const cmd = '/ping address=' + safeTarget + ' count=' + safeCount + ' interval=1s';
+    const outputs = await runCommands(device, [cmd], { timeoutMs: (safeCount * 2000) + 10000 });
     const out = String(outputs[0] || '');
     const sentMatch = out.match(/sent=(\d+)/i);
     const recvMatch = out.match(/received=(\d+)/i);

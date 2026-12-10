@@ -298,12 +298,12 @@ async function fetchDiscoveryData(device) {
     }
 }
 
-async function pingFromRouter(device, target, { count = 4 } = {}) {
+async function pingFromRouter(device, target, { count = 60 } = {}) {
     if (!device || !device.ip_address) throw new Error('لا يوجد IP للراوتر');
     if (!device.mikrotik_password_encrypted) throw new Error('لا توجد كلمة مرور MikroTik للراوتر');
     const host = String(target || '').trim();
     if (!host) throw new Error('الهدف مطلوب');
-    const safeCount = Math.min(10, Math.max(1, Number(count) || 4));
+    const safeCount = Math.min(120, Math.max(10, Number(count) || 60));
 
     if (deviceMode(device) === 'ssh') return sshTransport.pingFromRouterSsh(device, host, { count: safeCount });
 
@@ -312,7 +312,7 @@ async function pingFromRouter(device, target, { count = 4 } = {}) {
         await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
         const rows = await withTimeout(
             conn.write('/ping', [`=address=${host}`, `=count=${safeCount}`, '=interval=1s']),
-            Math.max(OPERATION_TIMEOUT_MS, (safeCount * 2000) + 3000),
+            Math.max(OPERATION_TIMEOUT_MS, (safeCount * 1500) + 10000),
             'ping'
         );
         const arr = Array.isArray(rows) ? rows : [];
