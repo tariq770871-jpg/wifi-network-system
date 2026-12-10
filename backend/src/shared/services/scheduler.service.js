@@ -2,7 +2,6 @@ const { query } = require('../db');
 const { emitToRoles } = require('../realtime');
 const discovery = require('../../modules/devices/discovery.service');
 const signalService = require('../../modules/signal/signal.service');
-const mikrotik = require('../../modules/devices/mikrotik.service');
 const scheduledReports = require('../../modules/reports/scheduled-reports.service');
 const logger = require('../utils/logger');
 
@@ -248,126 +247,6 @@ async function runSafe(name, fn) {
   try { await fn(); } catch (e) { logger.error('[Scheduler] job error', name, e.message); }
 }
 
-async function routerHealthJob() {
-  if (!envBool('SCHEDULER_ROUTER_HEALTH_ENABLED', true)) return;
-  const tempAlertC = envInt('ROUTER_TEMP_ALERT_C', 75);
-  const cpuAlertPct = envInt('ROUTER_CPU_ALERT_PCT', 90);
-  const memFreeMinPct = envInt('ROUTER_MEM_FREE_MIN_PCT', 10);
-  let routers = [];
-  try {
-    // مصدرا الراوترات: أجهزة مرتبطة مباشرة + راوترات المواقع (mikrotik_host على جدول sites — وهي حالة الإنتاج الفعلية)
-    routers = (await query(
-      `SELECT * FROM (
-         SELECT d.id AS device_id, d.id AS snapshot_id, d.name AS label, d.ip_address,
-                d.mikrotik_api_port, d.mikrotik_username, d.mikrotik_password_encrypted, d.mikrotik_mode,
-                NULL::int AS site_id
-         FROM devices d
-         WHERE d.is_mikrotik_linked = true AND d.ip_address IS NOT NULL
-           AND d.mikrotik_password_encrypted IS NOT NULL AND d.deleted_at IS NULL
-         UNION ALL
-         SELECT dev.id, COALESCE(dev.id, -s.id), s.name, s.mikrotik_host,
-                s.mikrotik_port, s.mikrotik_username, s.mikrotik_password_encrypted, s.mikrotik_mode, s.id
-         FROM sites s
-         LEFT JOIN LATERAL (
-           SELECT id FROM devices WHERE ip_address = s.mikrotik_host AND deleted_at IS NULL ORDER BY id LIMIT 1
-         ) dev ON true
-         WHERE s.mikrotik_host IS NOT NULL AND BTRIM(s.mikrotik_host) <> ''
-           AND s.mikrotik_password_encrypted IS NOT NULL
-           AND COALESCE(s.mikrotik_enabled, true) = true
-       ) r`
-    )).rows;
-  } catch (e) {
-    logger.error('[Scheduler] router health list failed:', e.message);
-    return;
-  }
-
-  for (const router of routers) {
-    const deviceLike = {
-      id: router.snapshot_id,
-      name: router.label,
-      ip_address: router.ip_address,
-      mikrotik_api_port: router.mikrotik_api_port,
-      mikrotik_username: router.mikrotik_username,
-      mikrotik_password_encrypted: router.mikrotik_password_encrypted,
-      mikrotik_mode: router.mikrotik_mode,
-      is_mikrotik_linked: true,
-    };
-    let snapshot = null;
-    let fetchError = null;
-    try {
-      snapshot = await mikrotik.getRouterSnapshot(deviceLike);
-    } catch (e) {
-      fetchError = e;
-    }
-    const res = snapshot?.resources || null;
-    const temp = snapshot?.temperature_c ?? res?.temperature_c ?? null;
-    const wan = snapshot?.wan || res?.wan || null;
-    const ok = !fetchError && !!snapshot;
-    const memFreePct = (res?.free_memory_mb != null && res?.total_memory_mb) ? (res.free_memory_mb / res.total_memory_mb) * 100 : null;
-    const routerKey = router.device_id ? `dev-${router.device_id}` : `site-${router.site_id}`;
-
-    await query(
-      `INSERT INTO device_status_logs (device_id, site_id, router_label, status, ssid, cpu_load, free_memory_mb, total_memory_mb, uptime, temperature_c, wan_status, health_ok)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [router.device_id || null, router.site_id || null, router.label || null, ok ? 'online' : 'offline', snapshot?.ssid || null, res?.cpu_load ?? null, res?.free_memory_mb ?? null, res?.total_memory_mb ?? null, res?.uptime || null, temp, wan?.status || null, ok]
-    ).catch((e) => logger.error('[Scheduler] router health insert failed:', e.message));
-
-    const dayKey = new Date().toISOString().slice(0, 10);
-    const label = router.label || router.ip_address;
-    const alertId = router.device_id || null;
-    if (!ok) {
-      await emitOperationalNotification({
-        event: 'router:down',
-        payload: { id: alertId, name: router.label, message: `راوتر لا يستجيب: ${label} (${router.ip_address})` },
-        roles: ['admin', 'support'],
-        dedupeKey: `router-down:${routerKey}:${dayKey}`,
-        eventType: 'router_down',
-        entityType: 'device',
-        entityId: alertId,
-        respectNightQuiet: true,
-      });
-      continue;
-    }
-    if (temp != null && temp >= tempAlertC) {
-      await emitOperationalNotification({
-        event: 'router:overheat',
-        payload: { id: alertId, name: router.label, message: `حرارة راوتر مرتفعة (${temp}°C): ${label}` },
-        roles: ['admin', 'support'],
-        dedupeKey: `router-temp:${routerKey}:${dayKey}`,
-        eventType: 'router_overheat',
-        entityType: 'device',
-        entityId: alertId,
-        respectNightQuiet: true,
-      });
-    }
-    const overloaded = (res?.cpu_load != null && res.cpu_load >= cpuAlertPct) || (memFreePct != null && memFreePct <= memFreeMinPct);
-    if (overloaded) {
-      await emitOperationalNotification({
-        event: 'router:overloaded',
-        payload: { id: alertId, name: router.label, message: `حمل راوتر مرتفع (${label}): CPU ${res?.cpu_load ?? '—'}% — ذاكرة حرة ${memFreePct != null ? Math.round(memFreePct) + '%' : '—'}` },
-        roles: ['admin', 'support'],
-        dedupeKey: `router-load:${routerKey}:${dayKey}`,
-        eventType: 'router_overloaded',
-        entityType: 'device',
-        entityId: alertId,
-        respectNightQuiet: true,
-      });
-    }
-    if (wan && wan.status && wan.status !== 'ok' && wan.status !== 'unknown') {
-      await emitOperationalNotification({
-        event: 'router:wan-down',
-        payload: { id: alertId, name: router.label, message: `اتصال WAN للراوتر متعثر (${wan.status}): ${label}` },
-        roles: ['admin', 'support'],
-        dedupeKey: `router-wan:${routerKey}:${dayKey}`,
-        eventType: 'router_wan_down',
-        entityType: 'device',
-        entityId: alertId,
-        respectNightQuiet: true,
-      });
-    }
-  }
-}
-
 async function signalDegradationJob() {
   if (!envBool('SCHEDULER_SIGNAL_DEGRADATION_ENABLED', true)) return;
   let rows = [];
@@ -465,7 +344,6 @@ function startSchedulers() {
   const opsMs = envInt('OPS_ALERTS_INTERVAL_MS', 15 * 60 * 1000);
   const syncFallbackMs = envInt('DISCOVERY_SYNC_INTERVAL_MS', 5 * 60 * 1000);
   const scheduledReportsMs = envInt('SCHEDULED_REPORTS_CHECK_INTERVAL_MS', 60 * 1000);
-  const routerHealthMs = envInt('ROUTER_HEALTH_INTERVAL_MS', 5 * 60 * 1000);
 
   // Start existing discovery scheduler (uses saved interval from app_settings/UI).
   // Fallback: if scheduler fails to start, run our own 5-min sync loop.
@@ -491,7 +369,6 @@ function startSchedulers() {
     await morningReportJob();
   }), 45 * 1000);
   setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
-  setTimeout(() => runSafe('router-health-initial', routerHealthJob), 90 * 1000);
 
   timers.push(setInterval(() => runSafe('disconnect-check', disconnectCheckJob), checkMs));
   timers.push(setInterval(() => runSafe('ops-alerts', async () => {
@@ -502,7 +379,6 @@ function startSchedulers() {
     await morningReportJob();
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
-  timers.push(setInterval(() => runSafe('router-health', routerHealthJob), routerHealthMs));
 
   logger.info('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
 }
@@ -512,4 +388,4 @@ function stopSchedulers() {
   started = false;
 }
 
-module.exports = { startSchedulers, stopSchedulers, _jobs: { routerHealthJob, signalDegradationJob, morningReportJob } };
+module.exports = { startSchedulers, stopSchedulers, _jobs: { signalDegradationJob, morningReportJob } };
