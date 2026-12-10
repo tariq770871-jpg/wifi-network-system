@@ -111,4 +111,5 @@ const deleteBranch = async (req, res) => {
 };
 module.exports = {
     listRoutes, getRoute, createRoute, updateRoute, deleteRoute, getAlerts, evaluate,
+    listBranches, getBranch, createBranch, updateBranch, deleteBranch,
 };

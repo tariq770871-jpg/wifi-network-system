@@ -43,6 +43,7 @@ export default function ReportBuilder({ currentSiteId }) {
   const [presetName, setPresetName] = useState('')
   const [presets, setPresets] = useState(loadPresets)
   const [autoRunOnOpen, setAutoRunOnOpen] = useState(false)
+  const [adminNotes, setAdminNotes] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -111,6 +112,7 @@ export default function ReportBuilder({ currentSiteId }) {
     setTo(p.to || '')
     setPresetName(p.name || '')
     setAutoRunOnOpen(!!p.auto)
+    setAdminNotes(p.adminNotes || '')
     if (runNow) {
       setTimeout(async () => {
         setLoading(true)
@@ -132,7 +134,7 @@ export default function ReportBuilder({ currentSiteId }) {
 
   const savePreset = () => {
     const name = presetName.trim() || `تقرير ${new Date().toLocaleString('ar-EG')}`
-    const next = [{ id: Date.now(), name, sections, siteId, routeId, branchId, status, from, to, auto: autoRunOnOpen }, ...presets.filter(p => p.name !== name)]
+    const next = [{ id: Date.now(), name, sections, siteId, routeId, branchId, status, from, to, auto: autoRunOnOpen, adminNotes }, ...presets.filter(p => p.name !== name)]
     setPresets(next); savePresets(next); toast.success('تم حفظ القالب')
   }
   const deletePreset = (id) => {
@@ -142,6 +144,7 @@ export default function ReportBuilder({ currentSiteId }) {
   const exportCsv = () => {
     if (!result?.sections) return
     const lines = []
+    if (adminNotes.trim()) { lines.push('إجراءات الإدارة / ملاحظات'); lines.push(toCsvValue(adminNotes.trim())); lines.push('') }
     for (const [key, val] of Object.entries(result.sections)) {
       const label = SECTION_OPTIONS.find(s => s.key === key)?.label || key
       lines.push(`قسم: ${label}`)
@@ -164,7 +167,8 @@ export default function ReportBuilder({ currentSiteId }) {
     const win = window.open('', '_blank')
     if (!win) return
     const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    const body = Object.entries(result.sections || {}).map(([key, val]) => {
+    const notesBlock = adminNotes.trim() ? `<section style="margin-bottom:24px"><h2 style="margin:0 0 8px">إجراءات الإدارة / ملاحظات</h2><div style="white-space:pre-wrap;border:1px solid #ddd;padding:10px;border-radius:8px">${esc(adminNotes)}</div></section>` : ''
+    const body = notesBlock + Object.entries(result.sections || {}).map(([key, val]) => {
       const label = SECTION_OPTIONS.find(s => s.key === key)?.label || key
       const rows = val.rows || []
       const cols = rows[0] ? Object.keys(rows[0]) : []
@@ -243,6 +247,11 @@ export default function ReportBuilder({ currentSiteId }) {
         </label>
         <button type="button" onClick={savePreset} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-sm"><Save size={14} />حفظ قالب</button>
       </div>
+
+      <label className="text-xs block">
+        <span className="block mb-1 text-gray-600 dark:text-gray-300">إجراءات الإدارة / ملاحظات (تظهر في التقرير والطباعة)</span>
+        <textarea value={adminNotes} onChange={e=>setAdminNotes(e.target.value)} rows={4} placeholder="اكتب إجراءات الإدارة، الملاحظات، التوصيات..." className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
+      </label>
 
       {presets.length > 0 && (
         <div className="flex flex-wrap gap-2">
