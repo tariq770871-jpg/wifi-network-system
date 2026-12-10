@@ -70,6 +70,7 @@ Invoke-WebRequest -Uri "http://localhost:3000/health" -UseBasicParsing | Select-
 ```
 
 ## سجل التاريخ
+- 2026-12-10 04:20:00 +03:00 — مزامنة الإنتاج المحلي مكتملة (تأكيد المستخدم): أخذ نسخة احتياطية DB قبل migration (`C:\Users\lenovo\wifi_network_backup_20261210_041724_before_ping_scheduler.dump`)، سحب main على `C:\Users\lenovo\wifi-network-system` (commit `b8b1fbc`)، تشغيل migrations بنجاح، بناء web، إعادة تشغيل backend، وفحص `/health`=ok و `/api/devices/ping/routers`=401. تم تسجيل مهمة Windows `WiFiNetworkDBBackupDaily` (2:30AM). لم تُمس بيانات/أسرار التشغيل.
 - 2026-12-10 04:10:00 +03:00 — (feat/devices-duplicate-filter / 24d67f5) إضافة نبض/Ping من الراوتر (Winbox-like): endpoints router-based + تبويب/صفحة Ping + زر نبض في الصفوف/التفاصيل + اختيار راوتر/هدف يدوي + scheduler + scripts نسخ احتياطي يومي + notification_log + رفع حد الأجهزة إلى 5000. تحقق: node --check + web build. لم يُمس الإنتاج.
 - 2026-12-08 08:29:29 +03:00 — إنشاء نسخة التطوير `C:\Users\lenovo\wifi-network-system-dev` + إنشاء ملف `DEV_PROGRESS.md` لتتبع آخر تطوير ونقل التحديثات بأمان. (لا تغيير على الإنتاج/DB)
 
