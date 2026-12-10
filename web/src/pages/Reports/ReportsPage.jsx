@@ -1,4 +1,4 @@
-﻿import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { reportsApi } from '../../services/reports.service'
 import { sitesApi } from '../../services/sites.service'
 import { useSiteStore } from '../../hooks/useSiteStore'
@@ -10,15 +10,15 @@ import ReportBuilder from './ReportBuilder'
 const COLORS = ['#4CAF50', '#FF9800', '#2196F3', '#9C27B0', '#F44336']
 
 const statusLabelMap = {
-  pending: 'ظ‚ظٹط¯ ط§ظ„ط§ظ†طھط¸ط§ط±',
-  assigned: 'ظ…ط¹ظٹظ†',
-  in_progress: 'ظ‚ظٹط¯ ط§ظ„طھظ†ظپظٹط°',
-  completed: 'ظ…ظƒطھظ…ظ„',
-  cancelled: 'ظ…ظ„ط؛ظٹ',
+  pending: 'قيد الانتظار',
+  assigned: 'معين',
+  in_progress: 'قيد التنفيذ',
+  completed: 'مكتمل',
+  cancelled: 'ملغي',
 }
 
 export default function ReportsPage() {
-  // FEATURE: ط§ظ„طھظ‚ط§ط±ظٹط± ظ…ظ„طھط²ظ…ط© ط¨ط§ظ„ط´ط¨ظƒط© ط§ظ„ظ…ط®طھط§ط±ط© â€” ظ†ظپط³ ط³ظ„ظˆظƒ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯
+  // FEATURE: التقارير ملتزمة بالشبكة المختارة — نفس سلوك الداشبورد
   const { selectedSiteId } = useSiteStore()
   const siteParams = selectedSiteId !== 'all' ? { site_id: Number(selectedSiteId) } : {}
   const { data: sitesRaw } = useQuery({ queryKey: ['sites'], queryFn: () => sitesApi.getAll() })
@@ -58,9 +58,9 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">ط§ظ„طھظ‚ط§ط±ظٹط± ظˆط§ظ„ط¥ط­طµط§ط¦ظٹط§طھ</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">التقارير والإحصائيات</h1>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          ظ†ط¸ط±ط© ط¹ظ„ظ‰ ط£ط¯ط§ط، ط§ظ„ظپط±ظٹظ‚ ظˆط§ظ„ط¨ظ„ط§ط؛ط§طھ {currentSite ? `â€” ط´ط¨ظƒط©: ${currentSite.name}` : 'â€” ظƒظ„ ط§ظ„ط´ط¨ظƒط§طھ'}
+          نظرة على أداء الفريق والبلاغات {currentSite ? `— شبكة: ${currentSite.name}` : '— كل الشبكات'}
         </p>
       </div>
 
@@ -68,10 +68,10 @@ export default function ReportsPage() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
-        <StatCard title="ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط¨ظ„ط§ط؛ط§طھ" value={totalTickets} icon={Ticket} color="blue" index={0} />
-        <StatCard title="ط§ظ„ظپظ†ظٹظٹظ† ط§ظ„ظ†ط´ط·ظٹظ†" value={technicians.active || 0} icon={Users} color="green" index={1} />
-        <StatCard title="ظ…ط¹ط¯ظ„ ط§ظ„ط¥ظ†ط¬ط§ط²" value={`${avgPerformance}%`} icon={TrendingUp} color="purple" index={2} />
-        <StatCard title="ط£ظپط¶ظ„ ظپظ†ظٹ" value={bestTech?.full_name || '-'} icon={Award} color="orange" index={3} />
+        <StatCard title="إجمالي البلاغات" value={totalTickets} icon={Ticket} color="blue" index={0} />
+        <StatCard title="الفنيين النشطين" value={technicians.active || 0} icon={Users} color="green" index={1} />
+        <StatCard title="معدل الإنجاز" value={`${avgPerformance}%`} icon={TrendingUp} color="purple" index={2} />
+        <StatCard title="أفضل فني" value={bestTech?.full_name || '-'} icon={Award} color="orange" index={3} />
       </div>
 
       {/* Charts Row */}
@@ -82,8 +82,8 @@ export default function ReportsPage() {
             <div className="gradient-blue p-2 rounded-lg text-white">
               <BarChart3 size={18} />
             </div>
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">ط§ظ„ط¨ظ„ط§ط؛ط§طھ ط§ظ„ظٹظˆظ…ظٹط©</h2>
-            <span className="text-xs text-gray-400 dark:text-gray-500 mr-auto">ط¢ط®ط± 30 ظٹظˆظ…</span>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">البلاغات اليومية</h2>
+            <span className="text-xs text-gray-400 dark:text-gray-500 mr-auto">آخر 30 يوم</span>
           </div>
           {dashLoading ? (
             <div className="h-[300px] flex items-center justify-center">
@@ -92,7 +92,7 @@ export default function ReportsPage() {
           ) : monthlyTickets.length === 0 ? (
             <div className="h-[300px] flex flex-col items-center justify-center gap-2">
               <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
-              <p className="text-sm text-gray-400 dark:text-gray-500">ظ„ط§ طھظˆط¬ط¯ ط¨ظٹط§ظ†ط§طھ</p>
+              <p className="text-sm text-gray-400 dark:text-gray-500">لا توجد بيانات</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={300}>
@@ -107,7 +107,7 @@ export default function ReportsPage() {
                 />
                 <YAxis axisLine={false} tickLine={false} fontSize={12} />
                 <Tooltip
-                  formatter={(value) => [value, 'ط¹ط¯ط¯ ط§ظ„ط¨ظ„ط§ط؛ط§طھ']}
+                  formatter={(value) => [value, 'عدد البلاغات']}
                   labelFormatter={(label) => label ? new Date(label).toLocaleDateString('ar-SA') : ''}
                   contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                 />
@@ -123,7 +123,7 @@ export default function ReportsPage() {
             <div className="gradient-purple p-2 rounded-lg text-white">
               <PieIcon size={18} />
             </div>
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">طھظˆط²ظٹط¹ ط§ظ„ط­ط§ظ„ط§طھ</h2>
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">توزيع الحالات</h2>
           </div>
           {dashLoading ? (
             <div className="h-[300px] flex items-center justify-center">
@@ -132,7 +132,7 @@ export default function ReportsPage() {
           ) : pieData.length === 0 ? (
             <div className="h-[300px] flex flex-col items-center justify-center gap-2">
               <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
-              <p className="text-sm text-gray-400 dark:text-gray-500">ظ„ط§ طھظˆط¬ط¯ ط¨ظٹط§ظ†ط§طھ</p>
+              <p className="text-sm text-gray-400 dark:text-gray-500">لا توجد بيانات</p>
             </div>
           ) : (
             <>
@@ -177,29 +177,29 @@ export default function ReportsPage() {
       {/* Technicians Performance Table */}
       <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.35s' }}>
         <div className="p-5 border-b border-gray-100 dark:border-gray-700/50">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white">ط£ط¯ط§ط، ط§ظ„ظپظ†ظٹظٹظ†</h2>
+          <h2 className="text-base font-bold text-gray-900 dark:text-white">أداء الفنيين</h2>
         </div>
         {techLoading ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <Loader2 size={28} className="animate-spin text-primary" />
-            <p className="text-sm text-gray-500 dark:text-gray-400">ط¬ط§ط±ظٹ ط§ظ„طھط­ظ…ظٹظ„...</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">جاري التحميل...</p>
           </div>
         ) : techPerformance.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
-            <p className="text-sm text-gray-400 dark:text-gray-500">ظ„ط§ طھظˆط¬ط¯ ط¨ظٹط§ظ†ط§طھ</p>
+            <p className="text-sm text-gray-400 dark:text-gray-500">لا توجد بيانات</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px]">
               <thead>
                 <tr className="border-b border-gray-100 dark:border-gray-700/50">
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ط§ظ„ظپظ†ظٹ</th>
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…ظ‡ط§ظ…</th>
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ظ…ظƒطھظ…ظ„ط©</th>
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ظ‚ظٹط¯ ط§ظ„طھظ†ظپظٹط°</th>
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ظ…ط¹ظ„ظ‚ط©</th>
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ظ†ط³ط¨ط© ط§ظ„ط¥ظ†ط¬ط§ط²</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">الفني</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">إجمالي المهام</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">مكتملة</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">قيد التنفيذ</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">معلقة</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">نسبة الإنجاز</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-gray-700/30">
@@ -239,27 +239,27 @@ export default function ReportsPage() {
         )}
       </div>
 
-      {/* ط±ط¨ط· ط§ظ„طھظ‚ط§ط±ظٹط± ط¨ط§ظ„ط¨ظ„ط§ط؛ط§طھ ظˆط£ط¹ط·ط§ظ„ ط§ظ„ط£ط¬ظ‡ط²ط© */}
+      {/* ربط التقارير بالبلاغات وأعطال الأجهزة */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.4s' }}>
           <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">ط¢ط®ط± ط§ظ„ط¨ظ„ط§ط؛ط§طھ</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">ظ…ط±طھط¨ط·ط© ط¨طھط¨ظˆظٹط¨ ط§ظ„ط¨ظ„ط§ط؛ط§طھ</p>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">آخر البلاغات</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">مرتبطة بتبويب البلاغات</p>
             </div>
             <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400">{(dashStats.recent_tickets || []).length}</span>
           </div>
           {dashLoading ? (
             <div className="flex items-center justify-center py-12"><Loader2 size={22} className="animate-spin text-primary" /></div>
           ) : (dashStats.recent_tickets || []).length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">ظ„ط§ طھظˆط¬ط¯ ط¨ظ„ط§ط؛ط§طھ</p></div>
+            <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">لا توجد بلاغات</p></div>
           ) : (
             <div className="divide-y divide-gray-50 dark:divide-gray-700/30">
               {(dashStats.recent_tickets || []).map((t) => (
                 <div key={t.id} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{t.title || ('ط¨ظ„ط§ط؛ #' + t.id)}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{t.customer_name || '-'} {t.technician_name ? ('â€¢ ' + t.technician_name) : ''}{t.site_name ? (' â€¢ ' + t.site_name) : ''}</p>
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{t.title || ('بلاغ #' + t.id)}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{t.customer_name || '-'} {t.technician_name ? ('• ' + t.technician_name) : ''}{t.site_name ? (' • ' + t.site_name) : ''}</p>
                   </div>
                   <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-full ${t.status === 'completed' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : t.status === 'in_progress' ? 'bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400' : t.status === 'cancelled' ? 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'}`}>{statusLabelMap[t.status] || t.status || '-'}</span>
                 </div>
@@ -271,24 +271,24 @@ export default function ReportsPage() {
         <div className="card overflow-hidden animate-fade-in" style={{ animationDelay: '0.45s' }}>
           <div className="p-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">ط£ط¬ظ‡ط²ط© طھط­طھط§ط¬ ظ…طھط§ط¨ط¹ط©</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">ظ…ط±طھط¨ط·ط© ط¨ط­ط§ظ„ط© ط§ظ„ط£ط¬ظ‡ط²ط© (طµظٹط§ظ†ط©/ط£ظˆظپظ„ط§ظٹظ†)</p>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">أجهزة تحتاج متابعة</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">مرتبطة بحالة الأجهزة (صيانة/أوفلاين)</p>
             </div>
             <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">{(dashStats.device_alerts || []).length}</span>
           </div>
           {dashLoading ? (
             <div className="flex items-center justify-center py-12"><Loader2 size={22} className="animate-spin text-primary" /></div>
           ) : (dashStats.device_alerts || []).length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">ظ„ط§ طھظˆط¬ط¯ ط£ط¬ظ‡ط²ط© طھط­طھط§ط¬ ظ…طھط§ط¨ط¹ط©</p></div>
+            <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">لا توجد أجهزة تحتاج متابعة</p></div>
           ) : (
             <div className="divide-y divide-gray-50 dark:divide-gray-700/30">
               {(dashStats.device_alerts || []).map((d) => (
                 <div key={d.id} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{d.name || ('ط¬ظ‡ط§ط² #' + d.id)}{d.device_number ? (' â€” ' + d.device_number) : ''}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{d.site_name || 'ط¨ط¯ظˆظ† ط´ط¨ظƒط©'} {d.last_seen ? ('â€¢ ط¢ط®ط± ط¸ظ‡ظˆط±: ' + new Date(d.last_seen).toLocaleString('ar-EG')) : ''}</p>
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{d.name || ('جهاز #' + d.id)}{d.device_number ? (' — ' + d.device_number) : ''}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{d.site_name || 'بدون شبكة'} {d.last_seen ? ('• آخر ظهور: ' + new Date(d.last_seen).toLocaleString('ar-EG')) : ''}</p>
                   </div>
-                  <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-full ${d.maintenance_at ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'}`}>{d.maintenance_at ? 'ظ‚ظٹط¯ ط§ظ„طµظٹط§ظ†ط©' : 'ط£ظˆظپظ„ط§ظٹظ†'}</span>
+                  <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-full ${d.maintenance_at ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'}`}>{d.maintenance_at ? 'قيد الصيانة' : 'أوفلاين'}</span>
                 </div>
               ))}
             </div>
