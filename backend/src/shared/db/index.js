@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
 const config = require('../config');
+const logger = require('../utils/logger');
 
 const pool = new Pool({
     connectionString: config.database.url,
@@ -12,7 +13,7 @@ const pool = new Pool({
 pool.on('error', (err) => {
     // STABILITY: لا نقتل العملية على خطأ عميل خامل — نسجل ونستمر
     // (الـ Pool سيعيد إنشاء اتصالات جديدة تلقائياً)
-    console.error('[db] Unexpected error on idle client:', err.message);
+    logger.error('[db] Unexpected error on idle client:', err.message);
 });
 
 // Graceful shutdown

@@ -1,4 +1,5 @@
 require('dotenv').config();
+const logger = require('../utils/logger');
 
 // مدة الجلسة: JWT + كوكي "تذكرني" بنفس المدة. الافتراضي 72 ساعة (قُلّصت من 7 أيام)،
 // قابلة للضبط عبر SESSION_TTL_HOURS ومحدودة بسقف 7 أيام كحد أقصى.
@@ -40,10 +41,10 @@ const config = {
                 // SECURITY: في الإنتاج يُمنع السماح بكل المصادر — لا بد من قائمة صريحة
                 // (allow-all مع credentials يفتح باب هجمات CSRF/CORS من أي موقع)
                 if ((process.env.NODE_ENV || 'development') === 'production') {
-                    console.error('FATAL: ALLOWED_ORIGINS مطلوب في الإنتاج (قائمة أصول مفصولة بفواصل) — رفض بدء التشغيل');
+                    logger.error('FATAL: ALLOWED_ORIGINS مطلوب في الإنتاج (قائمة أصول مفصولة بفواصل) — رفض بدء التشغيل');
                     process.exit(1);
                 }
-                console.warn('[WARN] ALLOWED_ORIGINS فارغ — يُسمح فقط بـ localhost وشبكات LAN الخاصة (تطوير)');
+                logger.warn('[WARN] ALLOWED_ORIGINS فارغ — يُسمح فقط بـ localhost وشبكات LAN الخاصة (تطوير)');
                 return null;
             }
             return raw.split(',').map(o => o.trim()).filter(Boolean);
@@ -54,11 +55,11 @@ const config = {
 const required = ['DATABASE_URL', 'JWT_SECRET'];
 const missing = required.filter(key => !process.env[key]);
 if (missing.length > 0 && config.env === 'production') {
-    console.error(`Missing required env variables: ${missing.join(', ')}`);
+    logger.error(`Missing required env variables: ${missing.join(', ')}`);
     process.exit(1);
 }
 if (missing.length > 0) {
-    console.warn(`[WARN] Missing env variables: ${missing.join(', ')}`);
+    logger.warn(`[WARN] Missing env variables: ${missing.join(', ')}`);
 }
 
 module.exports = config;

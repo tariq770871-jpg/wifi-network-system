@@ -1,6 +1,7 @@
 const { query } = require('../db');
 const { emitToRoles } = require('../realtime');
 const discovery = require('../../modules/devices/discovery.service');
+const logger = require('../utils/logger');
 
 const timers = [];
 let started = false;
@@ -49,7 +50,7 @@ async function syncDiscoveryJob() {
   try {
     await discovery.syncAllRouters('auto');
   } catch (e) {
-    console.error('[Scheduler] discovery sync failed:', e.message);
+    logger.error('[Scheduler] discovery sync failed:', e.message);
   }
 }
 
@@ -110,7 +111,7 @@ async function disconnectCheckJob() {
       });
     }
   } catch (e) {
-    console.error('[Scheduler] disconnect check failed:', e.message);
+    logger.error('[Scheduler] disconnect check failed:', e.message);
   }
 }
 
@@ -155,7 +156,7 @@ async function missingDevicesJob() {
       });
     }
   } catch (e) {
-    console.error('[Scheduler] missing devices job failed:', e.message);
+    logger.error('[Scheduler] missing devices job failed:', e.message);
   }
 }
 
@@ -193,7 +194,7 @@ async function staleTicketsJob() {
       });
     }
   } catch (e) {
-    console.error('[Scheduler] stale tickets job failed:', e.message);
+    logger.error('[Scheduler] stale tickets job failed:', e.message);
   }
 }
 
@@ -236,19 +237,19 @@ async function maintenanceReminderJob() {
       });
     }
   } catch (e) {
-    console.error('[Scheduler] maintenance reminder failed:', e.message);
+    logger.error('[Scheduler] maintenance reminder failed:', e.message);
   }
 }
 
 async function runSafe(name, fn) {
-  try { await fn(); } catch (e) { console.error('[Scheduler] job error', name, e.message); }
+  try { await fn(); } catch (e) { logger.error('[Scheduler] job error', name, e.message); }
 }
 
 function startSchedulers() {
   if (started) return;
   started = true;
   if (!envBool('SCHEDULER_ENABLED', true)) {
-    console.log('[Scheduler] disabled by SCHEDULER_ENABLED=false');
+    logger.info('[Scheduler] disabled by SCHEDULER_ENABLED=false');
     return;
   }
 
@@ -261,7 +262,7 @@ function startSchedulers() {
   if (envBool('SCHEDULER_DISCOVERY_SYNC_ENABLED', true)) {
     if (typeof discovery.startScheduler === 'function') {
       discovery.startScheduler().catch((e) => {
-        console.error('[Scheduler] discovery.startScheduler failed, using fallback interval:', e.message);
+        logger.error('[Scheduler] discovery.startScheduler failed, using fallback interval:', e.message);
         timers.push(setInterval(() => runSafe('discovery-sync-fallback', syncDiscoveryJob), syncFallbackMs));
       });
     } else {
@@ -285,7 +286,7 @@ function startSchedulers() {
     await maintenanceReminderJob();
   }), opsMs));
 
-  console.log('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
+  logger.info('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
 }
 
 function stopSchedulers() {

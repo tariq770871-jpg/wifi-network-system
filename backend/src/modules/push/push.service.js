@@ -7,6 +7,7 @@
  */
 const webpush = require('web-push');
 const { query } = require('../../shared/db');
+const logger = require('../../shared/utils/logger');
 
 const DEFAULT_SUBJECT = 'mailto:admin@wifi-network.local';
 let configured = false;
@@ -102,7 +103,7 @@ async function sendToRoles(roles, payload) {
         const results = await Promise.allSettled(rows.map((row) => deliver(row, payload)));
         return results.filter((r) => r.status === 'fulfilled' && r.value === 'sent').length;
     } catch (err) {
-        console.error('push sendToRoles failed:', err.message);
+        logger.error('push sendToRoles failed:', err.message);
         return 0;
     }
 }

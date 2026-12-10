@@ -11,6 +11,7 @@ const https = require('https');
 const path = require('path');
 const { URL } = require('url');
 const { query } = require('../../shared/db');
+const logger = require('../../shared/utils/logger');
 
 // من backend/src/modules/map-tiles إلى backend/public/map-tiles (نفس المجلد الذي يخدمه app.js)
 const CACHE_ROOT = path.resolve(__dirname, '..', '..', '..', 'public', 'map-tiles');
@@ -238,7 +239,7 @@ function scheduleCoordinateCache({ lat, lng }, layers = ['street', 'satellite'])
         cacheArea({
             lat: latNum, lng: lngNum, radius_m: 300,
             layer, zoom_min: 13, zoom_max: 16,
-        }).catch((err) => console.error('[map-tiles] area cache failed:', err.message));
+        }).catch((err) => logger.error('[map-tiles] area cache failed:', err.message));
     }
 }
 

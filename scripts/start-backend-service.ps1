@@ -2,6 +2,7 @@
 $port = 3000
 $workdir = "C:\Users\lenovo\wifi-network-system\backend"
 $log = "C:\Users\lenovo\wifi-network-system\logs\backend-service.log"
+$consoleLog = "C:\Users\lenovo\wifi-network-system\logs\backend-service.console.log"
 $err = "C:\Users\lenovo\wifi-network-system\logs\backend-service.err.log"
 $dir = Split-Path $log
 if (!(Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
@@ -29,4 +30,4 @@ if ($listening) {
 # لا تُشغّل نسخة ثانية إذا بقي المنفذ محتجزاً
 if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { exit 1 }
 
-Start-Process -FilePath "C:\Program Files\nodejs\node.exe" -ArgumentList "src/app.js" -WorkingDirectory $workdir -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $err
+Start-Process -FilePath "C:\Program Files\nodejs\node.exe" -ArgumentList "src/app.js" -WorkingDirectory $workdir -WindowStyle Hidden -RedirectStandardOutput $consoleLog -RedirectStandardError $err

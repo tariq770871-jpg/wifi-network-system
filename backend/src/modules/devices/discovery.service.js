@@ -27,6 +27,7 @@ const mikrotik = require('./mikrotik.service');
 const { emitToRoles } = require('../../shared/realtime');
 const { evaluateAll: evaluateAllRoutes } = require('../network-routes/network-routes.service');
 const provisioning = require('./provisioning.service');
+const logger = require('../../shared/utils/logger');
 
 const SETTINGS_KEY = 'discovery_auto_interval_minutes';
 const MAX_NAME_LEN = 100;
@@ -186,7 +187,7 @@ async function runAutoCycle() {
         result = await syncAllRouters('auto');
     } catch (e) {
         quietCycles = 0;
-        console.error('[Discovery] فشلت المزامنة التلقائية:', e.message);
+        logger.error('[Discovery] فشلت المزامنة التلقائية:', e.message);
         if (baseDelay && scheduledDelay !== baseDelay) applySchedule(baseDelay);
         return;
     }
@@ -218,9 +219,9 @@ async function startScheduler() {
     quietCycles = 0;
     if (baseDelay > 0) {
         applySchedule(baseDelay);
-        console.log(`[Discovery] المزامنة التلقائية: ${preset.label} — تهدأ إلى 30 ثانية عند الاستقرار`);
+        logger.info(`[Discovery] المزامنة التلقائية: ${preset.label} — تهدأ إلى 30 ثانية عند الاستقرار`);
     } else {
-        console.log('[Discovery] المزامنة التلقائية موقفة — الجلب يدوي فقط');
+        logger.info('[Discovery] المزامنة التلقائية موقفة — الجلب يدوي فقط');
     }
     return value;
 }
@@ -569,7 +570,7 @@ async function syncAllRouters(trigger = 'manual') {
             `DELETE FROM discovery_sync_log WHERE id NOT IN
                 (SELECT id FROM discovery_sync_log ORDER BY id DESC LIMIT 300)`
         ).catch(() => {});
-        console.log(`[Discovery] مزامنة (${trigger}): ${summary.routers_ok}/${summary.routers_total} راوتر — ` +
+        logger.info(`[Discovery] مزامنة (${trigger}): ${summary.routers_ok}/${summary.routers_total} راوتر — ` +
             `${summary.seen_count} جهاز ظاهر، ${summary.new_count} جديد، ${summary.matched_count} مُطابق، ${summary.offline_count} انقطع`);
         return summary;
     } catch (e) {

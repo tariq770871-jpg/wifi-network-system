@@ -22,6 +22,7 @@ const CryptoJS = require('crypto-js');
 const { RouterOSAPI } = require('node-routeros');
 const config = require('../../shared/config');
 const sshTransport = require('./routeros-ssh.service');
+const logger = require('../../shared/utils/logger');
 
 // SECURITY: لا يوجد مفتاح افتراضي — الإنتاج يفشل فوراً بلا مفتاح صريح قوي
 // (المفتاح الافتراضي القديم 'default_key_change_me' كان يسمح بفك تشفير كلمات المرور المخزنة)
@@ -29,11 +30,11 @@ const WEAK_DEFAULT_KEYS = ['default_key_change_me', 'change_me', 'secret'];
 const rawKey = process.env.MIKROTIK_ENCRYPTION_KEY;
 if (config.env === 'production') {
     if (!rawKey || rawKey.length < 16 || WEAK_DEFAULT_KEYS.includes(rawKey)) {
-        console.error('FATAL: MIKROTIK_ENCRYPTION_KEY مفقود أو ضعيف (مطلوب 16 حرفاً على الأقل) — رفض بدء التشغيل');
+        logger.error('FATAL: MIKROTIK_ENCRYPTION_KEY مفقود أو ضعيف (مطلوب 16 حرفاً على الأقل) — رفض بدء التشغيل');
         process.exit(1);
     }
 } else if (!rawKey || WEAK_DEFAULT_KEYS.includes(rawKey)) {
-    console.warn('[WARN] MIKROTIK_ENCRYPTION_KEY غير مضبوط — يستخدم مفتاح تطوير غير آمن (ممنوع في الإنتاج)');
+    logger.warn('[WARN] MIKROTIK_ENCRYPTION_KEY غير مضبوط — يستخدم مفتاح تطوير غير آمن (ممنوع في الإنتاج)');
 }
 const ENCRYPTION_KEY = rawKey || 'dev_only_insecure_mikrotik_key';
 
@@ -252,7 +253,7 @@ async function getSSID(device) {
     if (!device.is_mikrotik_linked || !device.ip_address) return null;
 
     if (!device.mikrotik_password_encrypted) {
-        console.warn(`[MikroTik] لا توجد كلمة مرور للجهاز ${device.ip_address}`);
+        logger.warn(`[MikroTik] لا توجد كلمة مرور للجهاز ${device.ip_address}`);
         return null;
     }
 
@@ -261,7 +262,7 @@ async function getSSID(device) {
         return snapshot.ssid || null;
     } catch (e) {
         const tag = deviceMode(device) === 'ssh' ? '[MikroTik/SSH]' : '[MikroTik]';
-        console.error(`${tag} خطأ في الجهاز ${device.ip_address}: ${e.message}`);
+        logger.error(`${tag} خطأ في الجهاز ${device.ip_address}: ${e.message}`);
         return null;
     }
 }
@@ -279,7 +280,7 @@ async function getResources(device) {
         return snapshot.resources;
     } catch (e) {
         const tag = deviceMode(device) === 'ssh' ? '[MikroTik/SSH]' : '[MikroTik]';
-        console.error(`${tag} خطأ قراءة الموارد ${device.ip_address}: ${e.message}`);
+        logger.error(`${tag} خطأ قراءة الموارد ${device.ip_address}: ${e.message}`);
         return null;
     }
 }

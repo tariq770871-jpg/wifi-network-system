@@ -4,6 +4,7 @@
  * كذلك يُرسل نفس الحدث كإشعار Push حقيقي للأجهزة المشتركة (حتى والتاب مغلق).
  */
 const { emitPushForEvent } = require('../modules/push/push.service');
+const logger = require('./utils/logger');
 let io = null;
 
 function setIo(instance) {
@@ -24,7 +25,7 @@ function emitToRoles(event, payload, roles = ['admin', 'support', 'technician'])
   try {
     emitPushForEvent(event, payload, roles);
   } catch (err) {
-    console.error('push emit skipped:', err.message);
+    logger.error('push emit skipped:', err.message);
   }
   return true;
 }

@@ -1,4 +1,5 @@
 const { pool } = require('./index');
+const logger = require('../utils/logger');
 
 const migrations = [
     // Users table
@@ -559,14 +560,14 @@ async function migrate() {
         await client.query('BEGIN');
         for (const migration of migrations) {
             await client.query(migration);
-            console.log('✅ Migration applied');
+            logger.debug('✅ Migration applied');
         }
         await client.query('COMMIT');
-        console.log('🎉 All migrations completed');
+        logger.info('🎉 All migrations completed');
         return true;
     } catch (err) {
         await client.query('ROLLBACK');
-        console.error('❌ Migration failed:', err);
+        logger.error('❌ Migration failed:', err);
         throw err;
     } finally {
         client.release();
@@ -603,7 +604,7 @@ function runMigrationsOnBoot() {
             if (!lock.rows[0].ok) {
                 migrationState.status = 'skipped';
                 migrationState.at = new Date().toISOString();
-                console.log('⏭️ Migration skipped — another instance holds the lock');
+                logger.info('⏭️ Migration skipped — another instance holds the lock');
                 return;
             }
             try {
@@ -625,9 +626,9 @@ function runMigrationsOnBoot() {
                 `).catch(() => {});
                 for (const migration of migrations) {
                     await client.query(migration);
-                    console.log('✅ Migration applied');
+                    logger.debug('✅ Migration applied');
                 }
-                console.log('🎉 All migrations completed');
+                logger.info('🎉 All migrations completed');
                 migrationState.status = 'done';
                 migrationState.at = new Date().toISOString();
             } finally {
@@ -636,7 +637,7 @@ function runMigrationsOnBoot() {
         } catch (err) {
             migrationState.status = 'failed';
             migrationState.error = err.message;
-            console.error('❌ Boot migration failed:', err.message);
+            logger.error('❌ Boot migration failed:', err.message);
         } finally {
             client.release();
         }

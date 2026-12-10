@@ -13,6 +13,7 @@
  */
 const bcrypt = require('bcryptjs');
 const { pool } = require('./index');
+const logger = require('../utils/logger');
 
 async function seed() {
     const force = process.argv.includes('--force');
@@ -23,8 +24,8 @@ async function seed() {
     );
 
     if (existingAdmins.rows.length > 0 && !force) {
-        console.log(`✅ يوجد admin مسبقاً (username: ${existingAdmins.rows[0].username}) - لا حاجة للـ seed`);
-        console.log('   لإنشاء admin إضافي: npm run seed -- --force');
+        logger.info(`✅ يوجد admin مسبقاً (username: ${existingAdmins.rows[0].username}) - لا حاجة للـ seed`);
+        logger.info('   لإنشاء admin إضافي: npm run seed -- --force');
         return;
     }
 
@@ -40,14 +41,14 @@ async function seed() {
     }
 
     if (password.length < 8) {
-        console.error('❌ ADMIN_PASSWORD يجب أن تكون 8 أحرف على الأقل');
+        logger.error('❌ ADMIN_PASSWORD يجب أن تكون 8 أحرف على الأقل');
         process.exit(1);
     }
 
     // هل اسم المستخدم محجوز؟
     const taken = await pool.query('SELECT id FROM users WHERE username = $1', [username]);
     if (taken.rows.length > 0) {
-        console.error(`❌ اسم المستخدم "${username}" محجوز مسبقاً - اختر اسماً آخر عبر ADMIN_USERNAME`);
+        logger.error(`❌ اسم المستخدم "${username}" محجوز مسبقاً - اختر اسماً آخر عبر ADMIN_USERNAME`);
         process.exit(1);
     }
 
@@ -57,17 +58,17 @@ async function seed() {
         [username, hashed, fullName]
     );
 
-    console.log('🎉 تم إنشاء المدير الأول بنجاح:');
-    console.log(`   id:       ${result.rows[0].id}`);
-    console.log(`   username: ${result.rows[0].username}`);
-    console.log(`   full_name: ${result.rows[0].full_name}`);
-    console.log(`   role:     ${result.rows[0].role}`);
+    logger.info('🎉 تم إنشاء المدير الأول بنجاح:');
+    logger.info(`   id:       ${result.rows[0].id}`);
+    logger.info(`   username: ${result.rows[0].username}`);
+    logger.info(`   full_name: ${result.rows[0].full_name}`);
+    logger.info(`   role:     ${result.rows[0].role}`);
     if (generated) {
-        console.log('');
-        console.log(`🔑 كلمة المرور المؤقتة (احفظها الآن - لن تُعرض مجدداً): ${password}`);
-        console.log('   ⚠️  غيّرها فوراً بعد أول دخول عبر PUT /api/auth/password');
+        logger.info('');
+        logger.info(`🔑 كلمة المرور المؤقتة (احفظها الآن - لن تُعرض مجدداً): ${password}`);
+        logger.info('   ⚠️  غيّرها فوراً بعد أول دخول عبر PUT /api/auth/password');
     } else {
-        console.log('🔑 كلمة المرور: (المعينة عبر ADMIN_PASSWORD)');
+        logger.info('🔑 كلمة المرور: (المعينة عبر ADMIN_PASSWORD)');
     }
 }
 
@@ -75,6 +76,6 @@ seed()
     .then(() => pool.end())
     .then(() => process.exit(0))
     .catch((err) => {
-        console.error('❌ Seed failed:', err.message);
+        logger.error('❌ Seed failed:', err.message);
         process.exit(1);
     });
