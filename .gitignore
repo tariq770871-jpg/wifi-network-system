@@ -1,0 +1,22 @@
+# ===== مخرجات محلية وقت التشغيل — ليست مصدراً للحقيقة في Git =====
+backups/
+logs/
+*.log
+
+# بلاطات خرائط مولّدة ومخزّنة محلياً على القرص (تُخدم من القرص، لا تُتتبّع)
+backend/public/map-tiles/
+
+# ثنائيات/إعدادات الأنفاق المحلية في جهاز الإنتاج فقط
+*.exe
+ngrok.yml
+ngrok*.yml
+cloudflared*
+
+# أسرار محلية (النسخ المتتبّعة مثل .env.example تبقى متتبّعة)
+.env
+.env.local
+
+# أغلفة خدمة محلية قديمة غير مستخدمة (المهمة المجدولة تستخدم start-backend-service.ps1 المتتبَّع)
+scripts/start-backend-service.cmd
+scripts/start-backend-hidden.vbs
+scripts/stop-backend-service.ps1
