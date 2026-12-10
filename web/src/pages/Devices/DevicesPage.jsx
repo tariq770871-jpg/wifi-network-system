@@ -456,6 +456,12 @@ export default function DevicesPage() {
     queryKey: ['network-routes', selectedSiteId !== 'all' ? Number(selectedSiteId) : 'all'],
     queryFn: () => networkRoutesApi.getAll(selectedSiteId !== 'all' ? { site_id: Number(selectedSiteId) } : {}),
   })
+
+  const { data: branchesData } = useQuery({
+    queryKey: ['branches-for-devices', selectedSiteId, routeFilter],
+    queryFn: () => networkRoutesApi.listBranches(routeFilter && routeFilter !== 'none' ? { route_id: routeFilter } : (selectedSiteId !== 'all' ? { site_id: selectedSiteId } : {})).then((r) => r.data),
+  })
+  const branches = Array.isArray(branchesData) ? branchesData : (branchesData?.data || [])
   const allRoutes = Array.isArray(routesData?.data) ? routesData.data : []
   // حماية إضافية: حتى لو تجاهل الخادم فلتر الشبكة لا تظهر مسارات شبكات أخرى
   const routes = useMemo(() => (selectedSiteId === 'all'
