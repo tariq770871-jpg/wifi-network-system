@@ -46,7 +46,8 @@ export const devicesApi = {
   // ضبط فترة الجلب التلقائي: off | 1m | 3m | 5m | 10m | 30m | 1h
   discoverySettings: (interval) => api.put('/devices/discovery/settings', { interval }),
   // نبض/Ping من الراوتر (Winbox-like) - Admin/Support
+  // timeout طويل لأن النبض قد يستغرق حتى ~5 دقائق حسب عدد الحزم
   pingRouters: () => api.get('/devices/ping/routers'),
-  pingDevice: (id, payload = {}) => api.post(`/devices/${id}/ping`, payload),
-  pingTarget: (payload) => api.post('/devices/ping', payload),
+  pingDevice: (id, payload = {}) => api.post(`/devices/${id}/ping`, payload, { timeout: 360000 }),
+  pingTarget: (payload) => api.post('/devices/ping', payload, { timeout: 360000 }),
 }
