@@ -30,12 +30,21 @@ export default class ErrorBoundary extends React.Component {
                 {this.state.error?.message || 'Unknown error'}
               </pre>
             </details>
-            <button
-              onClick={() => { this.setState({ hasError: false, error: null }); window.location.href = '/login'; }}
-              className="px-6 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark transition-colors font-medium"
-            >
-              العودة لتسجيل الدخول
-            </button>
+            {/* BUGFIX: كان الزر يقود إلى /login فبدا كل انهيار صفحة كخطأ تسجيل دخول */}
+            <div className="flex items-center justify-center gap-3">
+              <button
+                onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload() }}
+                className="px-6 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark transition-colors font-medium"
+              >
+                إعادة المحاولة
+              </button>
+              <button
+                onClick={() => { this.setState({ hasError: false, error: null }); window.location.href = '/' }}
+                className="px-6 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors font-medium"
+              >
+                العودة للصفحة الرئيسية
+              </button>
+            </div>
           </div>
         </div>
       )

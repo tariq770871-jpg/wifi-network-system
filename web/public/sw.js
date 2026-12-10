@@ -7,7 +7,8 @@
  * - API: Network First (مع fallback عند انقطاع الشبكة)
  * - لا نكاشي أبداً: /api/auth (أمان)
  */
-const CACHE_NAME = 'wifi-dashboard-v12';
+// BUMP: مع كل نشر جديد — v13 (إصلاح نص الخطأ + دوال الفروع + 500 التقارير)
+const CACHE_NAME = 'wifi-dashboard-v13';
 const TILE_CACHE_NAME = 'wifi-map-tiles-v1';
 const APP_SHELL = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/logo.svg'];
 

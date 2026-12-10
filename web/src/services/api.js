@@ -19,7 +19,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 15000,
+  timeout: 45000,
   // إرسال/استقبال كوكي الجلسة مع كل طلب (نفس الموقع عبر Vite proxy، وعبر النطاق مع CORS صريح)
   withCredentials: true,
 })

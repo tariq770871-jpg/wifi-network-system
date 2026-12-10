@@ -260,6 +260,14 @@ const PORT = config.port;
 if (process.env.NODE_ENV !== 'test' && require.main === module) {
     server.listen(PORT, () => {
         logger.info(`Server running on port ${PORT}`, { env: config.env, docs: `/api-docs` });
+        // STABILITY: تشغيل مهام المجدول (فحص الانقطاع كل دقيقة + تنبيهات التشغيل + مزامنة الاكتشاف)
+        // كان الاستيراد موجوداً بدون استدعاء — أي المهام لم تكن تعمل أبداً.
+        try {
+            startSchedulers();
+            logger.info('Schedulers started (disconnect-check + ops-alerts + discovery-sync)');
+        } catch (err) {
+            logger.error('Failed to start schedulers', { reason: err.message });
+        }
     });
 }
 

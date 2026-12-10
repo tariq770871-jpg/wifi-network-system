@@ -31,17 +31,21 @@ async function main() {
     const admin = new Client({ connectionString: devUrl });
     try {
         await admin.connect();
+        // قاعدة نظيفة في كل تشغيل: الاختبارات تفترض غياب البيانات القديمة (مثل فلتر التكرارات)
+        // وكان التراكم بين التشغيلات المحلية يُفشل اختبارات سليمة.
         const found = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [testDb]);
-        if (found.rowCount === 0) {
-            try {
-                await admin.query(`CREATE DATABASE "${testDb}"`);
-                console.log(`[test] أُنشئت قاعدة الاختبار ${testDb}`);
-            } catch (err) {
-                console.error(`[test] تعذّر إنشاء ${testDb}: ${err.message}`);
-                console.error('[test] نفّذ مرة واحدة بحساب مدير PostgreSQL ثم أعد المحاولة:');
-                console.error(`       CREATE DATABASE ${testDb} OWNER ${url.username};`);
-                process.exit(1);
-            }
+        if (found.rowCount > 0) {
+            await admin.query(`DROP DATABASE "${testDb}"`);
+            console.log(`[test] حُذفت قاعدة الاختبار القديمة ${testDb} لبدء نظيف`);
+        }
+        try {
+            await admin.query(`CREATE DATABASE "${testDb}"`);
+            console.log(`[test] أُنشئت قاعدة الاختبار ${testDb}`);
+        } catch (err) {
+            console.error(`[test] تعذّر إنشاء ${testDb}: ${err.message}`);
+            console.error('[test] نفّذ مرة واحدة بحساب مدير PostgreSQL ثم أعد المحاولة:');
+            console.error(`       CREATE DATABASE ${testDb} OWNER ${url.username};`);
+            process.exit(1);
         }
     } catch (err) {
         console.error(`[test] تعذّر الاتصال بقاعدة البيانات: ${err.message}`);

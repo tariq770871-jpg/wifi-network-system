@@ -255,7 +255,9 @@ async function countInstalledThisMonth(siteId = null) {
 }
 
 /** جلب جهاز واحد بالتفاصيل الكاملة (يشمل اسم الفني المركّب) */
-async function getDevice(id) {
+async function getDevice(id, opts = {}) {
+    // BUGFIX: كانت تُرجع الأجهزة المحذوفة (سلة المهملات) — GET /:id و ping كانا ينجحان على جهاز محذوف
+    const includeDeleted = opts && opts.includeDeleted === true;
     const result = await query(
         `SELECT ${DEVICE_DETAIL_COLUMNS}
          FROM devices d
@@ -264,7 +266,7 @@ async function getDevice(id) {
          LEFT JOIN sites s ON s.id = d.site_id
          LEFT JOIN network_routes r ON r.id = d.route_id
          LEFT JOIN network_branches b ON b.id = d.branch_id
-         WHERE d.id = $1`,
+         WHERE d.id = $1${includeDeleted ? '' : ' AND d.deleted_at IS NULL'}`,
         [id]
     );
     return result.rows[0] || null;
@@ -407,7 +409,8 @@ async function updateDevice(id, fields) {
         if (!current.rowCount) return null;
         const cur = current.rows[0];
         // إسناد جهاز إلى مسار آخر ينقله تلقائياً إلى شبكة ذلك المسار ما لم تُحدَّد شبكة صراحةً
-        const nextSite = fields.site_id !== undefined
+        // BUGFIX: كان const ثم يُعاد فرضه (no-const-assign) — الآن let
+        let nextSite = fields.site_id !== undefined
             ? (fields.site_id || null)
             : (fields.route_id !== undefined && fields.route_id != null ? null : cur.site_id);
         let nextRoute = fields.route_id !== undefined ? (fields.route_id || null) : cur.route_id;

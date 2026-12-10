@@ -48,6 +48,13 @@ router.put('/bulk-branch', authorize('admin'), [
     body('branch_id').optional({ values: 'null' }).isInt({ min: 1 }),
 ], validateRequest, devices.bulkAssignBranch);
 
+// BUGFIX: مسار النقل الجماعي للمسارات كان غير مسجّل — الطلبات كانت تسقط على PUT /:id وترجع 400
+router.put('/bulk-route', authorize('admin'), [
+    body('device_ids').isArray({ min: 1 }).withMessage('يجب تحديد جهاز واحد على الأقل'),
+    body('device_ids.*').isInt({ min: 1 }),
+    body('route_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرف المسار غير صالح'),
+], validateRequest, devices.bulkAssignRoute);
+
 router.post('/bulk-merge',
     [
         body('device_ids').isArray({ min: 2, max: 2 }).withMessage('يجب تحديد جهازين للدمج'),

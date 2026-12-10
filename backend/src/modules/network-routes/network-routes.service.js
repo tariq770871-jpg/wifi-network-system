@@ -423,4 +423,10 @@ module.exports = {
     getAlerts,
     evaluateRoute,
     evaluateAll,
+    // FEATURE: الفروع (Site → Route → Branch)
+    listBranches,
+    getBranch,
+    createBranch,
+    updateBranch,
+    deleteBranch,
 };

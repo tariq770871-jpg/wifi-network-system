@@ -113,6 +113,8 @@ async function runCommands(device, commands, opts = {}) {
     const { decryptPassword, parseHostAndPort } = require('./mikrotik.service');
     const password = decryptPassword(device.mikrotik_password_encrypted);
     const { host, port } = parseHostAndPort(device.ip_address, device.mikrotik_api_port, 22);
+    // BUGFIX: كان readyTimeout يشير إلى timeoutMs غير معرّف (no-undef) — الآن من opts مع قيمة افتراضية
+    const timeoutMs = Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : SSH_TIMEOUT_MS;
 
     const cfg = {
         host,

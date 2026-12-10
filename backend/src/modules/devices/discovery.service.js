@@ -45,7 +45,8 @@ const INTERVAL_OPTIONS = [
     { value: '30m', label: 'كل نصف ساعة', minutes: 30, seconds: 1800, ms: 1800000 },
     { value: '1h', label: 'كل ساعة', minutes: 60, seconds: 3600, ms: 3600000 },
 ];
-const DEFAULT_INTERVAL = '5m';
+// BUGFIX: الافتراضي كان 5m بينما الاختبارات وmigrate.js وقيمة prod المحفوظة كلها تقول 5s
+const DEFAULT_INTERVAL = '5s';
 
 let syncTimer = null;
 let syncBusy = false;
@@ -515,7 +516,7 @@ async function syncAllRouters(trigger = 'manual') {
                         if (seen.rowCount || nightQuiet) continue;
                         emitToRoles('device:offline', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز طفي (انقطع عن الاتصال): ${label(d)}` });
                         await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_offline','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery' })]);
-                    } catch (_) { /* لا نُفشل المزامنة */ }
+                    } catch { /* لا نُفشل المزامنة */ }
                 }
                 for (const d of recoveredDevices.slice(0, 15).map(enrich)) {
                     try {
@@ -524,7 +525,7 @@ async function syncAllRouters(trigger = 'manual') {
                         if (seen.rowCount || nightQuiet) continue;
                         emitToRoles('device:online', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز عاد للاتصال: ${label(d)}` });
                         await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_online','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery' })]);
-                    } catch (_) { /* لا نُفشل المزامنة */ }
+                    } catch { /* لا نُفشل المزامنة */ }
                 }
             } catch (e) {
                 await client.query('ROLLBACK').catch(() => {});

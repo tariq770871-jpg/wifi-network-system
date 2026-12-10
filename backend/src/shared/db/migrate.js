@@ -228,6 +228,8 @@ const migrations = [
     `CREATE INDEX IF NOT EXISTS devices_discovery_idx ON devices (discovery_source)`,
     // FEATURE: أول مرة ظهور للجهاز (يُسجَّل مرة واحدة ولا يتغير)
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMP WITH TIME ZONE`,
+    // BUGFIX: يجب إنشاء neighbor_matched_at قبل السطر التالي — على قاعدة جديدة كان الـ UPDATE يفشل بعمود غير موجود
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS neighbor_matched_at TIMESTAMPTZ`,
     `UPDATE devices SET first_seen_at = COALESCE(neighbor_matched_at, created_at, last_seen) WHERE first_seen_at IS NULL`,
     `CREATE INDEX IF NOT EXISTS devices_first_seen_idx ON devices (first_seen_at)`,
     // إعدادات عامة (مفتاح/قيمة) — فترة الجلب التلقائي من MikroTik (الافتراضي 5 ثوانٍ = 5s)
@@ -427,7 +429,6 @@ const migrations = [
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_address VARCHAR(500)`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS is_pre_provisioned BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS pre_provisioned_at TIMESTAMPTZ`,
-    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS neighbor_matched_at TIMESTAMPTZ`,
     `CREATE INDEX IF NOT EXISTS devices_device_number_idx ON devices (device_number)`,
     `CREATE INDEX IF NOT EXISTS devices_customer_phone_idx ON devices (customer_phone)`,
     `CREATE INDEX IF NOT EXISTS devices_pre_provisioned_idx ON devices (is_pre_provisioned)`,

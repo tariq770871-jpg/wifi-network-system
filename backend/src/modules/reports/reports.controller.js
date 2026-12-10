@@ -255,7 +255,7 @@ const buildReport = async (req, res) => {
         }
 
         if (sections.includes('sites')) {
-            const rows = (await query(`SELECT s.id,s.name,s.status,s.created_at,
+            const rows = (await query(`SELECT s.id,s.name,s.is_active,s.created_at,
                 (SELECT COUNT(*)::int FROM devices d WHERE d.site_id=s.id AND d.deleted_at IS NULL) AS devices_count
                 FROM sites s ORDER BY s.name ASC`)).rows;
             out.sections.sites = { summary: { total: rows.length }, rows };
