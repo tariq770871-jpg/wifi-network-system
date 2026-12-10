@@ -26,6 +26,10 @@ export const devicesApi = {
   bulkMerge: (deviceIds) => api.post('/devices/bulk-merge', { device_ids: deviceIds }),
 
   delete: (id) => api.delete(`/devices/${id}`),
+  // سلة المهملات (أجهزة)
+  listTrash: (params = {}) => api.get('/devices/trash', { params }),
+  restore: (id) => api.post(`/devices/${id}/restore`),
+  permanentDelete: (id) => api.delete(`/devices/${id}/permanent`),
   // FEATURE: تأكيد الصيانة لجهاز "طفت اليوم" عاد للاتصال (admin فقط)
   confirmMaintenance: (id) => api.post(`/devices/${id}/confirm-maintenance`),
   // FEATURE: تجاهل مرشح الصيانة — تختفي الأزرار حتى انقطاع جديد (admin فقط)

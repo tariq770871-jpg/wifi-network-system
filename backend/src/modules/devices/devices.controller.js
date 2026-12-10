@@ -516,6 +516,35 @@ const rejectDevice = async (req, res) => {
 };
 
 /** DELETE /api/devices/:id */
+const restoreDevice = async (req, res) => {
+    try {
+        const result = await devicesService.restoreDevice(req.params.id);
+        if (!result) return error(res, req.t('NOT_FOUND'), 404);
+        success(res, result, 'تم استرجاع الجهاز من سلة المهملات');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+const permanentDeleteDevice = async (req, res) => {
+    try {
+        const result = await devicesService.permanentDeleteDevice(req.params.id);
+        if (!result) return error(res, req.t('NOT_FOUND'), 404);
+        success(res, null, 'تم حذف الجهاز نهائياً');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+const listTrash = async (req, res) => {
+    try {
+        const data = await devicesService.listDevices({ ...req.query, trash: true });
+        success(res, data);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const deleteDevice = async (req, res) => {
     try {
         const deleted = await devicesService.deleteDevice(req.params.id);
@@ -660,6 +689,9 @@ module.exports = {
     approveDevice,
     rejectDevice,
     deleteDevice,
+    restoreDevice,
+    permanentDeleteDevice,
+    listTrash,
     testDeviceConnection,
     getDeviceStatus,
     listPingRouters,

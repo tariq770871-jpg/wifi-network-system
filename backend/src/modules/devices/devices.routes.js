@@ -98,6 +98,11 @@ router.post('/:id/resume',
 );
 
 // القراءة: admin / support / technician
+// سلة المهملات (Admin)
+router.get('/trash', authorize('admin'), devices.listTrash);
+router.post('/:id/restore', [param('id').isInt({ min: 1 })], validateRequest, authorize('admin'), devices.restoreDevice);
+router.delete('/:id/permanent', [param('id').isInt({ min: 1 })], validateRequest, authorize('admin'), devices.permanentDeleteDevice);
+
 router.get('/',
     [
         query('status').optional().isIn(['online', 'offline']),

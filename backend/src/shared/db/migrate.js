@@ -491,7 +491,12 @@ const migrations = [
         created_at TIMESTAMPTZ DEFAULT NOW()
     )`,
     `CREATE INDEX IF NOT EXISTS notification_log_event_created_idx ON notification_log (event_type, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS notification_log_entity_idx ON notification_log (entity_type, entity_id)`
+    `CREATE INDEX IF NOT EXISTS notification_log_entity_idx ON notification_log (entity_type, entity_id)`,
+
+    // FEATURE: سلة مهملات الأجهزة (Soft Delete) — استرجاع/حذف نهائي لاحق
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS devices_deleted_at_idx ON devices (deleted_at)`
 ];
 
 async function migrate() {

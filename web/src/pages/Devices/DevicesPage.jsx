@@ -641,11 +641,11 @@ export default function DevicesPage() {
   }, [pdfMenuOpen, selectMenuOpen, bulkMenuOpen])
 
   const requestDelete = (d) => setConfirmDialog({
-    title: 'حذف الجهاز نهائياً؟',
-    message: `سيُحذف الجهاز «${d.name}» من القائمة والخريطة والداشبورد.`,
-    details: ['لا يمكن التراجع عن الحذف بعد تنفيذه.', 'تبقى سجلات الاكتشاف السابقة محفوظة في قاعدة البيانات.'],
-    confirmLabel: 'نعم، احذف',
-    tone: 'danger',
+    title: 'نقل الجهاز إلى سلة المهملات؟',
+    message: `سيتم نقل الجهاز "${d.name || d.ip_address || d.id}" إلى سلة المهملات (يمكن استرجاعه لاحقاً).`,
+    details: ['لن يظهر الجهاز في القوائم/الخريطة بعد النقل.', 'يمكن للأدمن استرجاعه أو حذفه نهائياً من تبويب سلة المهملات.'],
+    confirmLabel: 'نقل إلى السلة',
+    variant: 'danger',
     run: () => deleteMutation.mutate(d.id),
   })
 
@@ -653,10 +653,10 @@ export default function DevicesPage() {
     mutationFn: (id) => devicesApi.delete(id),
     onSuccess: () => {
       invalidateAll()
-      toast.success('تم حذف الجهاز')
+      toast.success('تم نقل الجهاز إلى سلة المهملات')
       setDetailsDevice(null)
     },
-    onError: (err) => toast.error(err.response?.data?.error || 'تعذر حذف الجهاز'),
+    onError: (err) => toast.error(err.response?.data?.error || 'تعذر نقل الجهاز إلى سلة المهملات'),
   })
 
   const changeViewMode = (mode) => {
@@ -950,8 +950,24 @@ export default function DevicesPage() {
             نبض / Ping
           </button>
         )}
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('trash')}
+            aria-pressed={activeTab === 'trash'}
+            className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${
+              activeTab === 'trash'
+                ? 'bg-red-600 text-white border-red-600'
+                : 'bg-white dark:bg-gray-900/60 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30 hover:bg-red-50 dark:hover:bg-red-500/10'
+            }`}
+          >
+            سلة المهملات
+          </button>
+        )}
       </div>
       {activeTab === 'ping' && <PingPanel />}
+      {activeTab === 'trash' && <TrashPanel />}
       {activeTab === 'devices' && (<>
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
