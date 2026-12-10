@@ -109,7 +109,7 @@ export default function MapPointsPage() {
     queryFn: () => signalApi.getHeatmap({ grid_size: 0.002 }).then((r) => r.data),
     enabled: showHeatmap,
   })
-  const heatCells = Array.isArray(heatmapData) ? heatmapData : (heatmapData?.rows || [])
+  const heatCells = Array.isArray(heatmapData) ? heatmapData : (heatmapData?.cells || heatmapData?.rows || [])
   const { data: coverageData } = useQuery({
     queryKey: ['signal-coverage', showHeatmap],
     queryFn: () => signalApi.getCoverage().then((r) => r.data),

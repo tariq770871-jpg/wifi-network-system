@@ -255,21 +255,47 @@ async function routerHealthJob() {
   const memFreeMinPct = envInt('ROUTER_MEM_FREE_MIN_PCT', 10);
   let routers = [];
   try {
+    // مصدرا الراوترات: أجهزة مرتبطة مباشرة + راوترات المواقع (mikrotik_host على جدول sites — وهي حالة الإنتاج الفعلية)
     routers = (await query(
-      `SELECT * FROM devices
-        WHERE is_mikrotik_linked = true AND ip_address IS NOT NULL
-          AND mikrotik_password_encrypted IS NOT NULL AND deleted_at IS NULL`
+      `SELECT * FROM (
+         SELECT d.id AS device_id, d.id AS snapshot_id, d.name AS label, d.ip_address,
+                d.mikrotik_api_port, d.mikrotik_username, d.mikrotik_password_encrypted, d.mikrotik_mode,
+                NULL::int AS site_id
+         FROM devices d
+         WHERE d.is_mikrotik_linked = true AND d.ip_address IS NOT NULL
+           AND d.mikrotik_password_encrypted IS NOT NULL AND d.deleted_at IS NULL
+         UNION ALL
+         SELECT dev.id, COALESCE(dev.id, -s.id), s.name, s.mikrotik_host,
+                s.mikrotik_port, s.mikrotik_username, s.mikrotik_password_encrypted, s.mikrotik_mode, s.id
+         FROM sites s
+         LEFT JOIN LATERAL (
+           SELECT id FROM devices WHERE ip_address = s.mikrotik_host AND deleted_at IS NULL ORDER BY id LIMIT 1
+         ) dev ON true
+         WHERE s.mikrotik_host IS NOT NULL AND BTRIM(s.mikrotik_host) <> ''
+           AND s.mikrotik_password_encrypted IS NOT NULL
+           AND COALESCE(s.mikrotik_enabled, true) = true
+       ) r`
     )).rows;
   } catch (e) {
     logger.error('[Scheduler] router health list failed:', e.message);
     return;
   }
 
-  for (const device of routers) {
+  for (const router of routers) {
+    const deviceLike = {
+      id: router.snapshot_id,
+      name: router.label,
+      ip_address: router.ip_address,
+      mikrotik_api_port: router.mikrotik_api_port,
+      mikrotik_username: router.mikrotik_username,
+      mikrotik_password_encrypted: router.mikrotik_password_encrypted,
+      mikrotik_mode: router.mikrotik_mode,
+      is_mikrotik_linked: true,
+    };
     let snapshot = null;
     let fetchError = null;
     try {
-      snapshot = await mikrotik.getRouterSnapshot(device);
+      snapshot = await mikrotik.getRouterSnapshot(deviceLike);
     } catch (e) {
       fetchError = e;
     }
@@ -278,24 +304,26 @@ async function routerHealthJob() {
     const wan = snapshot?.wan || res?.wan || null;
     const ok = !fetchError && !!snapshot;
     const memFreePct = (res?.free_memory_mb != null && res?.total_memory_mb) ? (res.free_memory_mb / res.total_memory_mb) * 100 : null;
+    const routerKey = router.device_id ? `dev-${router.device_id}` : `site-${router.site_id}`;
 
     await query(
-      `INSERT INTO device_status_logs (device_id, status, ssid, cpu_load, free_memory_mb, total_memory_mb, uptime, temperature_c, wan_status, health_ok)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [device.id, ok ? 'online' : 'offline', snapshot?.ssid || null, res?.cpu_load ?? null, res?.free_memory_mb ?? null, res?.total_memory_mb ?? null, res?.uptime || null, temp, wan?.status || null, ok]
+      `INSERT INTO device_status_logs (device_id, site_id, router_label, status, ssid, cpu_load, free_memory_mb, total_memory_mb, uptime, temperature_c, wan_status, health_ok)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [router.device_id || null, router.site_id || null, router.label || null, ok ? 'online' : 'offline', snapshot?.ssid || null, res?.cpu_load ?? null, res?.free_memory_mb ?? null, res?.total_memory_mb ?? null, res?.uptime || null, temp, wan?.status || null, ok]
     ).catch((e) => logger.error('[Scheduler] router health insert failed:', e.message));
 
     const dayKey = new Date().toISOString().slice(0, 10);
-    const label = device.name || device.ip_address;
+    const label = router.label || router.ip_address;
+    const alertId = router.device_id || null;
     if (!ok) {
       await emitOperationalNotification({
         event: 'router:down',
-        payload: { id: device.id, name: device.name, message: `راوتر لا يستجيب: ${label} (${device.ip_address})` },
+        payload: { id: alertId, name: router.label, message: `راوتر لا يستجيب: ${label} (${router.ip_address})` },
         roles: ['admin', 'support'],
-        dedupeKey: `router-down:${device.id}:${dayKey}`,
+        dedupeKey: `router-down:${routerKey}:${dayKey}`,
         eventType: 'router_down',
         entityType: 'device',
-        entityId: device.id,
+        entityId: alertId,
         respectNightQuiet: true,
       });
       continue;
@@ -303,12 +331,12 @@ async function routerHealthJob() {
     if (temp != null && temp >= tempAlertC) {
       await emitOperationalNotification({
         event: 'router:overheat',
-        payload: { id: device.id, name: device.name, message: `حرارة راوتر مرتفعة (${temp}°C): ${label}` },
+        payload: { id: alertId, name: router.label, message: `حرارة راوتر مرتفعة (${temp}°C): ${label}` },
         roles: ['admin', 'support'],
-        dedupeKey: `router-temp:${device.id}:${dayKey}`,
+        dedupeKey: `router-temp:${routerKey}:${dayKey}`,
         eventType: 'router_overheat',
         entityType: 'device',
-        entityId: device.id,
+        entityId: alertId,
         respectNightQuiet: true,
       });
     }
@@ -316,24 +344,24 @@ async function routerHealthJob() {
     if (overloaded) {
       await emitOperationalNotification({
         event: 'router:overloaded',
-        payload: { id: device.id, name: device.name, message: `حمل راوتر مرتفع (${label}): CPU ${res?.cpu_load ?? '—'}% — ذاكرة حرة ${memFreePct != null ? Math.round(memFreePct) + '%' : '—'}` },
+        payload: { id: alertId, name: router.label, message: `حمل راوتر مرتفع (${label}): CPU ${res?.cpu_load ?? '—'}% — ذاكرة حرة ${memFreePct != null ? Math.round(memFreePct) + '%' : '—'}` },
         roles: ['admin', 'support'],
-        dedupeKey: `router-load:${device.id}:${dayKey}`,
+        dedupeKey: `router-load:${routerKey}:${dayKey}`,
         eventType: 'router_overloaded',
         entityType: 'device',
-        entityId: device.id,
+        entityId: alertId,
         respectNightQuiet: true,
       });
     }
     if (wan && wan.status && wan.status !== 'ok' && wan.status !== 'unknown') {
       await emitOperationalNotification({
         event: 'router:wan-down',
-        payload: { id: device.id, name: device.name, message: `اتصال WAN للراوتر متعثر (${wan.status}): ${label}` },
+        payload: { id: alertId, name: router.label, message: `اتصال WAN للراوتر متعثر (${wan.status}): ${label}` },
         roles: ['admin', 'support'],
-        dedupeKey: `router-wan:${device.id}:${dayKey}`,
+        dedupeKey: `router-wan:${routerKey}:${dayKey}`,
         eventType: 'router_wan_down',
         entityType: 'device',
-        entityId: device.id,
+        entityId: alertId,
         respectNightQuiet: true,
       });
     }
