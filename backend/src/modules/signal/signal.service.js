@@ -79,4 +79,32 @@ async function getCoverageStats() {
     return result.rows[0];
 }
 
-module.exports = { recordReading, getHeatmap, listReadings, getCoverageStats };
+/**
+ * شبكات متدهورة الإشارة: متوسط آخر 7 أيام أضعف من متوسط الأسبوع السابق
+ * بحد أدنى للقراءات في كل نافذة وفرق dBm قابل للضبط (SIGNAL_DEGRADE_*).
+ * (تنبيه الإشارة الضعيفة المطلقة مؤجّل بقرار المالك — هذا تدهور نسبي فقط.)
+ */
+async function getDegradedSsids() {
+    const minReadings = parseInt(process.env.SIGNAL_DEGRADE_MIN_READINGS, 10) || 5;
+    const thresholdDb = parseFloat(process.env.SIGNAL_DEGRADE_THRESHOLD_DB) || 10;
+    const result = await query(
+        `SELECT ssid,
+            COUNT(*) FILTER (WHERE timestamp >= NOW() - INTERVAL '7 days')::int AS recent_count,
+            ROUND(AVG(signal_dbm) FILTER (WHERE timestamp >= NOW() - INTERVAL '7 days')::numeric, 1) AS recent_avg,
+            COUNT(*) FILTER (WHERE timestamp >= NOW() - INTERVAL '14 days' AND timestamp < NOW() - INTERVAL '7 days')::int AS prev_count,
+            ROUND(AVG(signal_dbm) FILTER (WHERE timestamp >= NOW() - INTERVAL '14 days' AND timestamp < NOW() - INTERVAL '7 days')::numeric, 1) AS prev_avg
+         FROM signal_readings
+         WHERE ssid IS NOT NULL AND BTRIM(ssid) <> ''
+         GROUP BY ssid
+         HAVING COUNT(*) FILTER (WHERE timestamp >= NOW() - INTERVAL '7 days') >= $1
+            AND COUNT(*) FILTER (WHERE timestamp >= NOW() - INTERVAL '14 days' AND timestamp < NOW() - INTERVAL '7 days') >= $1
+            AND (AVG(signal_dbm) FILTER (WHERE timestamp >= NOW() - INTERVAL '14 days' AND timestamp < NOW() - INTERVAL '7 days')
+                 - AVG(signal_dbm) FILTER (WHERE timestamp >= NOW() - INTERVAL '7 days')) >= $2
+         ORDER BY (AVG(signal_dbm) FILTER (WHERE timestamp >= NOW() - INTERVAL '14 days' AND timestamp < NOW() - INTERVAL '7 days')
+                 - AVG(signal_dbm) FILTER (WHERE timestamp >= NOW() - INTERVAL '7 days')) DESC`,
+        [minReadings, thresholdDb]
+    );
+    return result.rows.map((r) => ({ ...r, drop_db: Math.round((Number(r.prev_avg) - Number(r.recent_avg)) * 10) / 10 }));
+}
+
+module.exports = { recordReading, getHeatmap, listReadings, getCoverageStats, getDegradedSsids };

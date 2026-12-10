@@ -17,6 +17,8 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import MapPointsMap from './MapPointsMap'
 import MapPointsList, { POINT_STATUS_LABELS as statusLabels } from './MapPointsList'
 import PointModals from './PointModals'
+import SignalCaptureModal from './SignalCaptureModal'
+import { signalApi } from '../../services/signal.service'
 import { TYPE_LABELS } from './mapPointIcons'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { ListSkeleton } from '../../components/Skeleton'
@@ -47,6 +49,9 @@ export default function MapPointsPage() {
   const [showDevices, setShowDevices] = useState(true)
   const [showApproved, setShowApproved] = useState(true)
   const [showPending, setShowPending] = useState(true)
+  const [signalCapture, setSignalCapture] = useState(false)
+  const [signalPoint, setSignalPoint] = useState(null)
+  const [showHeatmap, setShowHeatmap] = useState(false)
   const [focusedDeviceId, setFocusedDeviceId] = useState(null)
   // محرّر الإحداثية: جهاز رسمي (مدير فقط) أو نقطة/مقترح (الصاحب إن كان معلّقاً)
   const [coordEditor, setCoordEditor] = useState(null)
@@ -99,6 +104,18 @@ export default function MapPointsPage() {
   })
   const selectableDevices = Array.isArray(allDevicesData?.data?.items) ? allDevicesData.data.items : []
 
+  const { data: heatmapData } = useQuery({
+    queryKey: ['signal-heatmap', showHeatmap],
+    queryFn: () => signalApi.getHeatmap({ grid_size: 0.002 }).then((r) => r.data),
+    enabled: showHeatmap,
+  })
+  const heatCells = Array.isArray(heatmapData) ? heatmapData : (heatmapData?.rows || [])
+  const { data: coverageData } = useQuery({
+    queryKey: ['signal-coverage', showHeatmap],
+    queryFn: () => signalApi.getCoverage().then((r) => r.data),
+    enabled: showHeatmap,
+  })
+
   // إبطال موحّد لأي تغيير — كل التبويبات تنعكس فوراً
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['map-points'] })
@@ -121,6 +138,17 @@ export default function MapPointsPage() {
     mutationFn: () => mapTilesApi.cacheAll(),
     onSuccess: (resp) => toast.success(resp?.message || 'تم تحديث كاش الخريطة'),
     onError: (err) => toast.error(err.response?.data?.error || 'تعذّر تحديث كاش الخريطة'),
+  })
+
+  const recordSignalMutation = useMutation({
+    mutationFn: (payload) => signalApi.recordReading(payload),
+    onSuccess: () => {
+      toast.success('تم تسجيل قراءة الإشارة')
+      setSignalPoint(null)
+      queryClient.invalidateQueries({ queryKey: ['signal-heatmap'] })
+      queryClient.invalidateQueries({ queryKey: ['signal-coverage'] })
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل تسجيل القراءة'),
   })
 
   const createPointMutation = useMutation({
@@ -395,14 +423,20 @@ export default function MapPointsPage() {
         {layerChip(showDevices, () => setShowDevices(v => !v), <Router size={14} />, `الأجهزة (${devices.length})`)}
         {layerChip(showApproved, () => setShowApproved(v => !v), <MapPin size={14} />, `نقاط معتمدة (${approvedPoints.length})`)}
         {layerChip(showPending, () => setShowPending(v => !v), <Clock size={14} />, `بانتظار المراجعة (${pendingCount})`)}
+        {layerChip(showHeatmap, () => setShowHeatmap(v => !v), <Map size={14} />, 'خريطة الحرارة')}
+        {layerChip(signalCapture, () => { if (!signalCapture) setAddMode(false); setSignalCapture(v => !v) }, <Wifi size={14} />, signalCapture ? 'انقر على الخريطة للقياس…' : 'قياس إشارة هنا')}
       </div>
 
       {/* Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <MapPointsList isLoading={isLoading} visiblePoints={visiblePoints} canReview={canReview} canModifyPoint={canModifyPoint} reviewMutation={reviewMutation} onEditPoint={openPointEditor} onDeletePointCoords={deletePointCoords} />
 
-        <MapPointsMap startupView={startupView} addMode={addMode} newPoint={newPoint} setNewPoint={setNewPoint} devices={devices} approvedPoints={approvedPoints} pendingPoints={pendingPoints} showDevices={showDevices} showApproved={showApproved} showPending={showPending} focusedDeviceId={focusedDeviceId} canCreateDevice={canCreateDevice} canReview={canReview} canModifyPoint={canModifyPoint} reviewMutation={reviewMutation} onEditDevice={openDeviceEditor} onDeleteDeviceCoords={deleteDeviceCoords} onEditPoint={openPointEditor} onDeletePointCoords={deletePointCoords} />
+        <MapPointsMap startupView={startupView} addMode={addMode} newPoint={newPoint} setNewPoint={setNewPoint} devices={devices} approvedPoints={approvedPoints} pendingPoints={pendingPoints} showDevices={showDevices} showApproved={showApproved} showPending={showPending} focusedDeviceId={focusedDeviceId} canCreateDevice={canCreateDevice} canReview={canReview} canModifyPoint={canModifyPoint} reviewMutation={reviewMutation} onEditDevice={openDeviceEditor} onDeleteDeviceCoords={deleteDeviceCoords} onEditPoint={openPointEditor} onDeletePointCoords={deletePointCoords} signalCaptureActive={signalCapture} onSignalPoint={(c) => { setSignalPoint(c); setSignalCapture(false); }} showHeatmap={showHeatmap} heatCells={heatCells} coverage={coverageData || null} />
       </div>
+
+      {signalPoint && (
+        <SignalCaptureModal point={signalPoint} onClose={() => setSignalPoint(null)} onSubmit={(data) => recordSignalMutation.mutate(data)} saving={recordSignalMutation.isPending} />
+      )}
 
         <PointModals newPoint={newPoint} setNewPoint={setNewPoint} newPointDialogRef={newPointDialogRef} saveKind={saveKind} setSaveKind={setSaveKind} name={name} setName={setName} note={note} setNote={setNote} deviceType={deviceType} setDeviceType={setDeviceType} suggestDeviceId={suggestDeviceId} setSuggestDeviceId={setSuggestDeviceId} selectableDevices={selectableDevices} canCreateDevice={canCreateDevice} saving={saving} submitNewPoint={submitNewPoint} globalSiteId={globalSiteId} scopedPoints={scopedPoints} coordEditor={coordEditor} setCoordEditor={setCoordEditor} coordDialogRef={coordDialogRef} editorLat={editorLat} setEditorLat={setEditorLat} editorLng={editorLng} setEditorLng={setEditorLng} submitCoordEdit={submitCoordEdit} saveCoordsMutation={saveCoordsMutation} setConfirmDialog={setConfirmDialog} deleteCoordsMutation={deleteCoordsMutation} />
 

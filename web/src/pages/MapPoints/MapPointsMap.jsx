@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { MapContainer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet'
+import { MapContainer, Marker, Popup, CircleMarker, useMap, useMapEvents } from 'react-leaflet'
 import { Check, X, Pencil, Trash2, Router, Loader2 } from 'lucide-react'
 import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
 import { DEVICE_STATUS, TYPE_LABELS, SOURCE_LABELS, deviceIcon, approvedPointIcon, pendingPointIcon, suggestionPointIcon, newPointIcon } from './mapPointIcons'
@@ -12,6 +12,14 @@ function MapClickCatcher({ active, onSelect }) {
     },
   })
   return null
+}
+
+/** لون خلية الحرارة حسب متوسط الإشارة */
+function heatColor(dbm) {
+  const v = Number(dbm)
+  if (v >= -60) return '#16A34A'
+  if (v >= -70) return '#F59E0B'
+  return '#DC2626'
 }
 
 /** علامة جهاز على الخريطة — popup بتفاصيل الجهاز + فتح تبويب الأجهزة، وتحليق تلقائي عند focusDeviceId */
@@ -99,7 +107,7 @@ function DeviceMarker({ device: d, focused, canEdit, onEdit, onDelete }) {
   )
 }
 
-export default function MapPointsMap({ startupView, addMode, newPoint, setNewPoint, devices, approvedPoints, pendingPoints, showDevices, showApproved, showPending, focusedDeviceId, canCreateDevice, canReview, canModifyPoint, reviewMutation, onEditDevice, onDeleteDeviceCoords, onEditPoint, onDeletePointCoords }) {
+export default function MapPointsMap({ startupView, addMode, newPoint, setNewPoint, devices, approvedPoints, pendingPoints, showDevices, showApproved, showPending, focusedDeviceId, canCreateDevice, canReview, canModifyPoint, reviewMutation, onEditDevice, onDeleteDeviceCoords, onEditPoint, onDeletePointCoords, signalCaptureActive, onSignalPoint, showHeatmap, heatCells, coverage }) {
   return (
     <>
 {/* Map */}
@@ -116,7 +124,7 @@ export default function MapPointsMap({ startupView, addMode, newPoint, setNewPoi
           ) : (
           <MapContainer center={startupView.center} zoom={startupView.zoom} className="z-10 h-full w-full">
             <MapViewportSaver />
-            <MapClickCatcher active={addMode && !newPoint} onSelect={setNewPoint} />
+            <MapClickCatcher active={(addMode && !newPoint) || signalCaptureActive} onSelect={signalCaptureActive && !addMode ? onSignalPoint : setNewPoint} />
             <LocateControl />
             <FullscreenControl />
             <AddDeviceControl />
@@ -143,8 +151,42 @@ export default function MapPointsMap({ startupView, addMode, newPoint, setNewPoi
               <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
                 <span className="w-3 h-3 rounded bg-emerald-100 ring-1 ring-emerald-600/30 flex-shrink-0" /> جهاز منزلي (مستثنى من الصيانة)
               </div>
+              {showHeatmap && (
+                <>
+                  <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
+                    <span className="w-3 h-3 rounded-full flex-shrink-0 bg-success" /> إشارة قوية (أعلى من ‎-60)
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
+                    <span className="w-3 h-3 rounded-full flex-shrink-0 bg-warning" /> إشارة متوسطة (‎-70 .. ‎-60)
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300">
+                    <span className="w-3 h-3 rounded-full flex-shrink-0 bg-danger" /> إشارة ضعيفة (أدنى من ‎-70)
+                  </div>
+                  {coverage && (
+                    <div className="text-[10px] text-gray-400 dark:text-gray-500 pt-1 tnum">
+                      إجمالي القراءات: {coverage.total_readings} · المتوسط: {coverage.avg_dbm} dBm
+                    </div>
+                  )}
+                </>
+              )}
             </LayerToggle>
             {newPoint && <Marker position={[newPoint.lat, newPoint.lng]} icon={newPointIcon} />}
+            {/* طبقة الحرارة — قراءات إشارة مجمّعة شبكياً */}
+            {showHeatmap && (heatCells || []).map((cell, i) => (
+              <CircleMarker
+                key={`heat-${i}`}
+                center={[Number(cell.cell_lat), Number(cell.cell_lng)]}
+                radius={110}
+                pathOptions={{ color: heatColor(cell.avg_dbm), fillColor: heatColor(cell.avg_dbm), fillOpacity: 0.45, weight: 1 }}
+              >
+                <Popup>
+                  <div className="text-right min-w-[150px]" dir="rtl">
+                    <div className="font-bold text-sm tnum" dir="ltr">{cell.avg_dbm} dBm</div>
+                    <div className="text-xs text-gray-500 mt-1">قراءات: <span className="tnum">{cell.readings}</span> · أضعف: <span className="tnum">{cell.min_dbm}</span></div>
+                  </div>
+                </Popup>
+              </CircleMarker>
+            ))}
             {/* الأجهزة — مزامنة حية مع تبويب الأجهزة */}
             {showDevices && devices.map(d => (
               <DeviceMarker

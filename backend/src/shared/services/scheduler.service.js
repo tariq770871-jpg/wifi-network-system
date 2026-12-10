@@ -1,6 +1,7 @@
 const { query } = require('../db');
 const { emitToRoles } = require('../realtime');
 const discovery = require('../../modules/devices/discovery.service');
+const signalService = require('../../modules/signal/signal.service');
 const mikrotik = require('../../modules/devices/mikrotik.service');
 const scheduledReports = require('../../modules/reports/scheduled-reports.service');
 const logger = require('../utils/logger');
@@ -339,6 +340,34 @@ async function routerHealthJob() {
   }
 }
 
+async function signalDegradationJob() {
+  if (!envBool('SCHEDULER_SIGNAL_DEGRADATION_ENABLED', true)) return;
+  let rows = [];
+  try {
+    rows = await signalService.getDegradedSsids();
+  } catch (e) {
+    logger.error('[Scheduler] signal degradation check failed:', e.message);
+    return;
+  }
+  const dayKey = new Date().toISOString().slice(0, 10);
+  for (const r of rows) {
+    await emitOperationalNotification({
+      event: 'signal:degraded',
+      payload: {
+        ssid: r.ssid,
+        message: `تدهور إشارة الشبكة "${r.ssid}": من ${r.prev_avg} إلى ${r.recent_avg} dBm خلال أسبوع (انخفاض ${r.drop_db} dB) — راجع خريطة الحرارة`,
+        url: '/map-points',
+      },
+      roles: ['admin', 'support'],
+      dedupeKey: `signal-degraded:${r.ssid}:${dayKey}`,
+      eventType: 'signal_degraded',
+      entityType: 'ssid',
+      entityId: null,
+      respectNightQuiet: true,
+    });
+  }
+}
+
 function startSchedulers() {
   if (started) return;
   started = true;
@@ -373,6 +402,7 @@ function startSchedulers() {
     await missingDevicesJob();
     await staleTicketsJob();
     await maintenanceReminderJob();
+    await signalDegradationJob();
   }), 45 * 1000);
   setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
   setTimeout(() => runSafe('router-health-initial', routerHealthJob), 90 * 1000);
@@ -382,6 +412,7 @@ function startSchedulers() {
     await missingDevicesJob();
     await staleTicketsJob();
     await maintenanceReminderJob();
+    await signalDegradationJob();
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
   timers.push(setInterval(() => runSafe('router-health', routerHealthJob), routerHealthMs));
@@ -394,4 +425,4 @@ function stopSchedulers() {
   started = false;
 }
 
-module.exports = { startSchedulers, stopSchedulers, _jobs: { routerHealthJob } };
+module.exports = { startSchedulers, stopSchedulers, _jobs: { routerHealthJob, signalDegradationJob } };
