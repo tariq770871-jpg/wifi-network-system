@@ -19,6 +19,9 @@ const { startSchedulers } = require('./shared/services/scheduler.service');
 const { setIo } = require('./shared/realtime');
 
 const errorHandler = require('./shared/middleware/errorHandler');
+const docsAuth = require('./shared/middleware/docs-auth');
+const { loginLimiter } = require('./shared/middleware/login-rate-limit');
+const { isAllowedOrigin } = require('./shared/utils/origin');
 
 const { authRoutes } = require('./modules/auth');
 const { usersRoutes } = require('./modules/users');
@@ -77,11 +80,11 @@ const server = http.createServer(app);
 
 // Initialize Socket.IO
 const corsOrigins = config.cors.origins;
-const ioCorsOrigin = corsOrigins === true ? true : (Array.isArray(corsOrigins) && corsOrigins.length > 0 ? corsOrigins : true);
 
 const io = new Server(server, {
   cors: {
-    origin: ioCorsOrigin,
+    // SECURITY: لا allow-all — قائمة صريحة + localhost/LAN فقط
+    origin: (origin, callback) => callback(null, isAllowedOrigin(origin, corsOrigins)),
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
     credentials: true,
   },
@@ -136,9 +139,9 @@ io.on('connection', (socket) => {
   });
 });
 
-// CORS - allow all origins if ALLOWED_ORIGINS is empty
+// CORS - قائمة صريحة + localhost/LAN فقط (كان origin:true يفتح كل المصادر)
 app.use(cors({
-    origin: corsOrigins === true ? true : (Array.isArray(corsOrigins) && corsOrigins.length > 0 ? corsOrigins : true),
+    origin: (origin, callback) => callback(null, isAllowedOrigin(origin, corsOrigins)),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization'],
@@ -170,6 +173,9 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
+// SECURITY: حد محاولات الدخول (10 فاشلة/15د لكل مستخدم+IP) — الناجحة لا تُحتسب
+app.use('/api/auth/login', loginLimiter);
+
 // Logging: morgan يمر عبر الـ logger المنظم مع request-id
 morgan.token('id', (req) => req.id);
 app.use(morgan(':id :method :url :status :res[content-length] - :response-time ms', {
@@ -199,8 +205,8 @@ app.get('/health', async (req, res) => {
     res.status(db === 'ok' ? 200 : 503).json(payload);
 });
 
-// Swagger
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs, {
+// Swagger — محمي بحساب المدير (كان مكشوفاً للعامة)
+app.use('/api-docs', docsAuth, swaggerUi.serve, swaggerUi.setup(specs, {
     customCss: '.swagger-ui .topbar { display: none }',
     swaggerOptions: { persistAuthorization: true },
 }));

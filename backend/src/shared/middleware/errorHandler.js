@@ -22,12 +22,16 @@ const errorHandler = (err, req, res, next) => {
         stack: statusCode >= 500 ? err.stack : undefined,
     });
 
-    const isDevStack = process.env.NODE_ENV === 'development' && err.stack;
+    // SECURITY: لا تُعرض stack traces إلا بتفعيل صريح (EXPOSE_ERROR_STACK=true) في التطوير.
+    // الوضع المحلي للإنتاج يعمل بـ NODE_ENV=development، لذا الاعتماد على NODE_ENV وحده كان يكشف الـ stack للعامة.
+    const exposeStack = process.env.NODE_ENV === 'development'
+        && process.env.EXPOSE_ERROR_STACK === 'true'
+        && err.stack;
 
     res.status(statusCode).json({
         success: false,
         error: message,
-        ...(isDevStack && { stack: err.stack }),
+        ...(exposeStack && { stack: err.stack }),
         ...(req.id && { request_id: req.id }),
     });
 };

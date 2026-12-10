@@ -27,8 +27,8 @@ const config = {
                     console.error('FATAL: ALLOWED_ORIGINS مطلوب في الإنتاج (قائمة أصول مفصولة بفواصل) — رفض بدء التشغيل');
                     process.exit(1);
                 }
-                console.warn('[WARN] ALLOWED_ORIGINS فارغ — السماح بكل المصادر (تطوير فقط)');
-                return true;
+                console.warn('[WARN] ALLOWED_ORIGINS فارغ — يُسمح فقط بـ localhost وشبكات LAN الخاصة (تطوير)');
+                return null;
             }
             return raw.split(',').map(o => o.trim()).filter(Boolean);
         },

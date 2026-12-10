@@ -1,6 +1,7 @@
 const AuthService = require('./auth.service');
 const { success, respondError } = require('../../shared/utils/response');
 const config = require('../../shared/config');
+const logger = require('../../shared/utils/logger');
 
 // خصائص كوكي الجلسة الآمن — HttpOnly (لا يقرأه JavaScript = محصن ضد سرقة XSS)
 // SameSite: على Vercel الويب والـ API نطاقان مختلفان (cross-site) → الإنتاج يحتاج
@@ -79,8 +80,20 @@ const login = async (req, res) => {
             ...cookieBase,
             ...(remember ? { maxAge: sevenDaysMs } : {}), // بلا maxAge = كوكي جلسة ينتهي بإغلاق المتصفح
         });
+        logger.info('Login success', {
+            ip: req.ip,
+            user_id: result.user?.id,
+            username: result.user?.username,
+            role: result.user?.role,
+        });
         success(res, result, req.t('LOGGED_IN'));
     } catch (err) {
+        // تدقيق خفيف لمحاولات الدخول الفاشلة — بدون كلمات المرور
+        logger.warn('Login failed', {
+            ip: req.ip,
+            username: String(req.body?.username || '').slice(0, 50),
+            status: err.statusCode || 401,
+        });
         respondError(req, res, err);
     }
 };
