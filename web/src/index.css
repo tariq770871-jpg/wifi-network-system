@@ -11,7 +11,7 @@
   --color-success: #16A34A;
   --color-warning: #F59E0B;
   --color-danger: #DC2626;
-  --color-info: #2563EB;
+  --color-info: #0284C7;
   --color-surface: #F8FAFC;
   --color-surface-dark: #0F172A;
 }
@@ -264,19 +264,90 @@ html {
   box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.12);
 }
 
-/* ========== Button Enhancements ========== */
+/* ========== Buttons — عائلة أزرار موحدة على التوكنات ========== */
+/* الأساس بلا حشوة: الحجم يبقى بكلاسات px/py في موضع الاستخدام */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.1s ease;
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
 .btn-primary {
-  background: linear-gradient(135deg, #1976D2 0%, #1565C0 100%);
-  transition: all 0.2s ease;
-  box-shadow: 0 2px 4px rgba(25, 118, 210, 0.3);
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(21, 101, 192, 0.25);
 }
-.btn-primary:hover {
-  box-shadow: 0 4px 12px rgba(25, 118, 210, 0.4);
-  transform: translateY(-1px);
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+  box-shadow: 0 4px 12px rgba(25, 118, 210, 0.28);
 }
-.btn-primary:active {
-  transform: translateY(0);
-  box-shadow: 0 1px 2px rgba(25, 118, 210, 0.3);
+.btn-success {
+  background: var(--color-success);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(22, 163, 74, 0.25);
+}
+.btn-success:hover:not(:disabled) {
+  background: #15803D;
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.28);
+}
+.btn-danger {
+  background: var(--color-danger);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(220, 38, 38, 0.25);
+}
+.btn-danger:hover:not(:disabled) {
+  background: #B91C1C;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
+}
+.btn-accent {
+  background: #9333EA;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(147, 51, 234, 0.25);
+}
+.btn-accent:hover:not(:disabled) {
+  background: #7E22CE;
+  box-shadow: 0 4px 12px rgba(147, 51, 234, 0.28);
+}
+.btn-outline {
+  background: transparent;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.btn-outline:hover:not(:disabled) {
+  background: #f8fafc;
+}
+.dark .btn-outline {
+  border-color: #475569;
+  color: #e2e8f0;
+}
+.dark .btn-outline:hover:not(:disabled) {
+  background: rgba(100, 116, 139, 0.25);
+}
+.btn-ghost {
+  background: transparent;
+  color: #475569;
+}
+.btn-ghost:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+.dark .btn-ghost {
+  color: #cbd5e1;
+}
+.dark .btn-ghost:hover:not(:disabled) {
+  background: rgba(100, 116, 139, 0.25);
 }
 
 /* ========== Table Enhancements ========== */

@@ -92,7 +92,7 @@ export default function Toolbar({ disc, isAdmin, settingsMutation, onlineCount, 
             <button
               onClick={() => syncMutation.mutate()}
               disabled={syncMutation.isPending}
-              className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium bg-purple-500 text-white hover:bg-purple-600 shadow-sm shadow-purple-500/25 disabled:opacity-60 transition-all"
+              className="btn btn-accent flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60 transition-all"
               title="يسحب الأجهزة الظاهرة في تبويب Neighbors في Winbox إلى النظام"
             >
               <RefreshCw size={15} className={syncMutation.isPending ? 'animate-spin' : ''} /> جلب أجهزة MikroTik
@@ -134,7 +134,7 @@ export default function Toolbar({ disc, isAdmin, settingsMutation, onlineCount, 
               if (ok) toast.success(`تم تصدير ${devices.length} جهاز`)
             }}
             disabled={devices.length === 0}
-            className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-all"
+            className="btn btn-outline flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50 transition-all"
             aria-label="تصدير الأجهزة CSV"
           >
             <Download size={15} /> تصدير CSV
@@ -144,7 +144,7 @@ export default function Toolbar({ disc, isAdmin, settingsMutation, onlineCount, 
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setPdfMenuOpen((v) => !v); setSelectMenuOpen(false); setBulkMenuOpen(false); }}
-              className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all"
+              className="btn btn-outline flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all"
               aria-label="تصدير PDF"
               aria-haspopup="menu"
               aria-expanded={pdfMenuOpen}
@@ -177,7 +177,7 @@ export default function Toolbar({ disc, isAdmin, settingsMutation, onlineCount, 
           {(isAdmin || user?.role === 'technician') && (
             <button
               onClick={() => setFormTarget('new')}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/25 transition-all"
+              className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
             >
               <Plus size={15} /> إضافة جهاز
             </button>

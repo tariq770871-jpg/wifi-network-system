@@ -162,7 +162,7 @@ export default function ScheduledReports() {
         <button
           type="submit"
           disabled={createMut.isPending}
-          className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          className="btn btn-primary px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50 transition-colors"
         >
           {createMut.isPending ? 'جارٍ الإنشاء...' : 'إنشاء جدول'}
         </button>

@@ -344,10 +344,10 @@ export default function MapPointsPage() {
             type="button"
             onClick={() => { setAddMode((m) => !m); setNewPoint(null) }}
             aria-label={addMode ? 'إلغاء وضع إضافة نقطة أو جهاز' : 'إضافة نقطة أو جهاز'}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 shadow-sm ${
+            className={`btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
               addMode
-                ? 'bg-amber-500 text-white hover:bg-amber-600 shadow-amber-500/25'
-                : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-emerald-500/25'
+                ? 'btn-danger'
+                : 'btn-success'
             }`}
           >
             {addMode ? <X size={15} /> : <Plus size={15} />}

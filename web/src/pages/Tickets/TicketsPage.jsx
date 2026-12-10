@@ -295,7 +295,7 @@ export default function TicketsPage() {
         <button
           onClick={() => completeMutation.mutate(ticket.id)}
           disabled={completeMutation.isPending}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors disabled:opacity-50 shadow-sm"
+          className="btn btn-success inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
         >
           {completeMutation.isPending ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
           إكمال

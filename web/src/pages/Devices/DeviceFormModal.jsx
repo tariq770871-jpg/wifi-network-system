@@ -606,7 +606,7 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
             type="submit"
             form="device-modal-form"
             disabled={mutation.isPending || (canEdit === false)}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/25 transition-all disabled:opacity-60 cursor-pointer"
+            className="btn btn-success flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all disabled:opacity-60 cursor-pointer"
           >
             {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
             {isEdit ? 'حفظ التعديلات' : 'إضافة الجهاز'}

@@ -9,7 +9,7 @@ export default function DeviceCards({ devices, selectedIds, toggleSelected, open
           {devices.map((d, idx) => (
             <div
               key={d.id}
-              className="card p-4 hover:shadow-lg transition-all duration-200 cursor-pointer animate-fade-in"
+              className="card card-lift p-4 cursor-pointer animate-fade-in"
               style={{ animationDelay: `${Math.min(idx, 12) * 0.03}s` }}
               onClick={() => openDeviceDetails(d)}
               role="button"

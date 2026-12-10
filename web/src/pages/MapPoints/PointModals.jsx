@@ -152,7 +152,7 @@ export default function PointModals({ newPoint, setNewPoint, newPointDialogRef, 
                 type="button"
                 onClick={submitNewPoint}
                 disabled={saving || (saveKind === 'suggestion' ? !suggestDeviceId : !name.trim())}
-                className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-emerald-600 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn btn-success flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
                 {saveKind === 'device' ? 'حفظ الجهاز' : saveKind === 'suggestion' ? 'إرسال الاقتراح' : 'حفظ النقطة'}
@@ -210,7 +210,7 @@ export default function PointModals({ newPoint, setNewPoint, newPointDialogRef, 
                 type="button"
                 onClick={submitCoordEdit}
                 disabled={saveCoordsMutation.isPending}
-                className="flex-1 flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="btn btn-primary flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50"
               >
                 {saveCoordsMutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
                 حفظ الإحداثية
@@ -238,7 +238,7 @@ export default function PointModals({ newPoint, setNewPoint, newPointDialogRef, 
                   },
                 })}
                 disabled={deleteCoordsMutation.isPending}
-                className="flex items-center gap-2 bg-red-500 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-red-600 disabled:opacity-50"
+                className="btn btn-danger flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50"
               >
                 <Trash2 size={15} /> حذف
               </button>
