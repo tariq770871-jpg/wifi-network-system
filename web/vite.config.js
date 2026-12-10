@@ -10,6 +10,16 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            recharts: ['recharts'],
+            leaflet: ['leaflet'],
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       host: true,

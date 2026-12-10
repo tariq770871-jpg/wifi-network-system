@@ -18,6 +18,7 @@ export default function SyncIndicator() {
     queryFn: devicesApi.discoveryStatus,
     staleTime: 30000,
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
     retry: false,
   })
   const disc = data?.data

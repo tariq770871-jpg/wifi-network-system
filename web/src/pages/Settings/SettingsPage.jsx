@@ -30,6 +30,7 @@ export default function SettingsPage() {
     queryFn: systemApi.health,
     enabled: canSeeHealth,
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
     staleTime: 30000,
     retry: false,
   })

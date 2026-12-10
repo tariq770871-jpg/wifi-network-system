@@ -61,6 +61,7 @@ export default function TrackingPage() {
     queryKey: ['live-tracking', siteFilter],
     queryFn: () => trackingApi.getLive(siteFilter),
     refetchInterval: refreshInterval * 1000,
+    refetchIntervalInBackground: false,
     enabled: !isTechnician,
   })
 
