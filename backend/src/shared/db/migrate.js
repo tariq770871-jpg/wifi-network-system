@@ -478,7 +478,20 @@ const migrations = [
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS rejection_reason TEXT`,
     `UPDATE devices SET approval_status = 'approved' WHERE approval_status IS NULL OR approval_status NOT IN ('pending', 'approved')`,
-    `CREATE INDEX IF NOT EXISTS devices_approval_status_idx ON devices (approval_status, created_at DESC)`
+    `CREATE INDEX IF NOT EXISTS devices_approval_status_idx ON devices (approval_status, created_at DESC)`,
+
+    // سجل إشعارات تشغيلية (لمنع التكرار / dedupe)
+    `CREATE TABLE IF NOT EXISTS notification_log (
+        id SERIAL PRIMARY KEY,
+        dedupe_key VARCHAR(255) UNIQUE NOT NULL,
+        event_type VARCHAR(80) NOT NULL,
+        entity_type VARCHAR(40),
+        entity_id INTEGER,
+        payload JSONB,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS notification_log_event_created_idx ON notification_log (event_type, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS notification_log_entity_idx ON notification_log (entity_type, entity_id)`
 ];
 
 async function migrate() {

@@ -8,12 +8,14 @@ import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import DeviceFormModal from './DeviceFormModal'
+import PingPanel from './PingPanel'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import toast from 'react-hot-toast'
 import {
   Router, Plus, Search, Loader2, MapPin, Wifi, WifiOff, Wrench, Radio,
   Pencil, Trash2, ChevronDown, Inbox, Satellite, ClipboardList, Download, RefreshCw, ExternalLink,
   LayoutGrid, List, Home, CheckCircle2, Ban, GitBranch, Bell, Hash, UserRound, CalendarCheck, FileText,
+  Activity,
 } from 'lucide-react'
 import { downloadCSV } from '../../utils/csv'
 import { downloadDevicesPDF, downloadDevicePDF } from '../../utils/pdf'
@@ -156,7 +158,7 @@ function SortableHeader({ field, label, sort, onSort }) {
 }
 
 /** إجراءات الجهاز مشتركة بين البطاقات والقوائم */
-function DeviceActions({ d, isAdmin, canReview, onEdit, onDelete, onConfirm, onIgnore, onSetHome, onResume, onApprove, onReject, approvePending, rejectPending, ignorePending, homePending, resumePending, inTable = false }) {
+function DeviceActions({ d, isAdmin, canReview, onEdit, onDelete, onConfirm, onIgnore, onSetHome, onResume, onApprove, onReject, onPing, approvePending, rejectPending, ignorePending, homePending, resumePending, inTable = false }) {
   const btnCls = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors'
   return (
     <div
@@ -170,6 +172,15 @@ function DeviceActions({ d, isAdmin, canReview, onEdit, onDelete, onConfirm, onI
           title="فتح واجهة الجهاز في المتصفح (للإدارة/الدعم فقط)"
         >
           <ExternalLink size={12} /> فتح في المتصفح
+        </button>
+      )}
+      {canReview && (
+        <button
+          onClick={() => onPing && onPing(d)}
+          className={`${btnCls} text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20`}
+          title="نبض هذا الجهاز من الراوتر (Winbox-like) — Admin/Support"
+        >
+          <Activity size={12} /> نبض / Ping
         </button>
       )}
       {canReview && d.approval_status === 'pending' && (
@@ -299,6 +310,8 @@ export default function DevicesPage() {
   const [sort, setSort] = useState({ by: '', dir: 'asc' })
   const [viewMode, setViewMode] = useState(getInitialViewMode)
   const [formTarget, setFormTarget] = useState(null)   // null | 'new' | device
+  // FEATURE: تبويب الأجهاز / نبض-Ping — التبويب "نبض / Ping" يعرض لوحة النبض
+  const [activeTab, setActiveTab] = useState('devices')
   const [detailsDevice, setDetailsDevice] = useState(null)
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState(null)
@@ -331,6 +344,25 @@ export default function DevicesPage() {
       setDetailsLoading(false);
     }
   };
+  // FEATURE: نبض جهاز موجود من الراوتر (Winbox-like) — Admin/Support
+  // يعتمد الحل التلقائي للراوتر (جهاز من discovery) أو يطلب اختياراً عند التعذر
+  const handlePingDevice = async (d) => {
+    if (!d?.id) return
+    try {
+      const res = await devicesApi.pingDevice(d.id)
+      const r = res && res.data ? res.data : null
+      if (r && (r.reachable || r.ok)) toast.success(`الجهاز ${d.name || d.ip_address} يستجاب للنبض (Ping)`)
+      else toast.error(`الجهاز ${d.name || d.ip_address} لا يستجاب للنبض`)
+    } catch (err) {
+      const data = err && err.response ? err.response.data : null
+      if (data && data.needs_router_selection) {
+        toast.error(data.error || 'تعذر تحديد الراوتر تلقائياً')
+      } else {
+        toast.error((data && data.error) || 'فشل تنفيذ النبض')
+      }
+    }
+  }
+
   // تحديد/إجراءات جماعية
   const [selectMenuOpen, setSelectMenuOpen] = useState(false)
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false)
@@ -881,6 +913,34 @@ export default function DevicesPage() {
 
   return (
     <div className="space-y-5 animate-fade-in">
+      {/* FEATURE: تبويب الأجهاز / نبض-Ping */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('devices')}
+          aria-pressed={activeTab === 'devices'}
+          className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${
+            activeTab === 'devices'
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'bg-white dark:bg-gray-900/60 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700'
+          }`}
+        >
+          الأجهزة
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ping')}
+          aria-pressed={activeTab === 'ping'}
+          className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${
+            activeTab === 'ping'
+              ? 'bg-purple-600 text-white border-purple-600'
+              : 'bg-white dark:bg-gray-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30 hover:bg-purple-50 dark:hover:bg-purple-500/10'
+          }`}
+        >
+          نبض / Ping
+        </button>
+      </div>
+      {activeTab === 'ping' && <PingPanel />}
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
@@ -1472,6 +1532,7 @@ export default function DevicesPage() {
                 isAdmin={isAdmin}
                 canReview={canReview}
                 onEdit={openEditForm}
+                onPing={handlePingDevice}
                 onDelete={requestDelete}
                 onConfirm={handleConfirm}
                 onIgnore={handleIgnore}
@@ -1562,6 +1623,7 @@ export default function DevicesPage() {
                       isAdmin={isAdmin}
                       canReview={canReview}
                       onEdit={openEditForm}
+                      onPing={handlePingDevice}
                       onDelete={requestDelete}
                       onConfirm={handleConfirm}
                       onIgnore={handleIgnore}
@@ -1675,6 +1737,7 @@ export default function DevicesPage() {
               setFormTarget(base);
             }
           }}
+          onPing={handlePingDevice}
           onConfirm={() => handleConfirm(detailsDevice)}
           confirming={confirmMutation.isPending}
           onIgnore={() => handleIgnore(detailsDevice)}
@@ -1786,7 +1849,7 @@ function DeviceRoutePanel({ device }) {
 }
 
 /** لوحة تفاصيل الجهاز — كل بيانات الجهاز + قراءة الموارد الحية */
-function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfirm, confirming, onIgnore, ignorePending, onSetHome, onResume, homePending, resumePending, onSetExternal, externalPending, onApprove, onReject, approvePending, rejectPending, onDelete, onExportPdf }) {
+function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfirm, confirming, onIgnore, ignorePending, onSetHome, onResume, homePending, resumePending, onSetExternal, externalPending, onApprove, onReject, approvePending, rejectPending, onDelete, onExportPdf, onPing }) {
   const navigate = useNavigate()
 
   const rows = [
@@ -1871,6 +1934,15 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
                   title="فتح واجهة الجهاز في المتصفح"
                 >
                   <ExternalLink size={13} /> فتح في المتصفح
+                </button>
+              )}
+              {(isAdmin || canReview) && (
+                <button
+                  onClick={() => onPing && onPing(d)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-purple-600 text-white hover:bg-purple-700 transition-colors"
+                  title="نبض هذا الجهاز من الراوتر (Winbox-like) — Admin/Support"
+                >
+                  <Activity size={13} /> نبض / Ping
                 </button>
               )}
             </div>

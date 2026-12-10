@@ -298,6 +298,60 @@ async function fetchDiscoveryData(device) {
     }
 }
 
+async function pingFromRouter(device, target, { count = 4 } = {}) {
+    if (!device || !device.ip_address) throw new Error('لا يوجد IP للراوتر');
+    if (!device.mikrotik_password_encrypted) throw new Error('لا توجد كلمة مرور MikroTik للراوتر');
+    const host = String(target || '').trim();
+    if (!host) throw new Error('الهدف مطلوب');
+    const safeCount = Math.min(10, Math.max(1, Number(count) || 4));
+
+    if (deviceMode(device) === 'ssh') return sshTransport.pingFromRouterSsh(device, host, { count: safeCount });
+
+    const conn = buildConnection(device);
+    try {
+        await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
+        const rows = await withTimeout(
+            conn.write('/ping', [`=address=${host}`, `=count=${safeCount}`, '=interval=1s']),
+            Math.max(OPERATION_TIMEOUT_MS, (safeCount * 2000) + 3000),
+            'ping'
+        );
+        const arr = Array.isArray(rows) ? rows : [];
+        const replies = arr.filter(r => r && (r.time || r['avg-rtt'] || r.host || r.seq !== undefined));
+        const times = replies.map(r => {
+            const raw = String(r.time || r['avg-rtt'] || '').trim();
+            if (!raw) return null;
+            let ms = 0; let m;
+            m = raw.match(/(\d+)s/); if (m) ms += Number(m[1]) * 1000;
+            m = raw.match(/(\d+)ms/); if (m) ms += Number(m[1]);
+            m = raw.match(/(\d+)us/); if (m) ms += Number(m[1]) / 1000;
+            if (ms === 0) { const n = Number(raw.replace(/[^0-9.]/g,'')); return Number.isFinite(n) ? n : null; }
+            return Math.round(ms * 10) / 10;
+        }).filter(v => v != null);
+        const sent = arr.length || safeCount;
+        const received = replies.filter(r => !r.status || r.status === 'echo reply' || r.time).length;
+        const packet_loss_pct = sent > 0 ? Math.round(((sent - received) / sent) * 100) : 100;
+        const avg_ms = times.length ? Math.round((times.reduce((a,b)=>a+b,0)/times.length) * 10) / 10 : null;
+        return {
+            ok: received > 0,
+            reachable: received > 0,
+            target: host,
+            source: 'router-api',
+            router_id: device.id,
+            router_name: device.name,
+            router_ip: device.ip_address,
+            sent,
+            received,
+            packet_loss_pct,
+            avg_ms,
+            min_ms: times.length ? Math.min(...times) : null,
+            max_ms: times.length ? Math.max(...times) : null,
+            replies: arr.slice(0, 10).map(r => ({ host: r.host, time: r.time, ttl: r.ttl, size: r.size, seq: r.seq, status: r.status })),
+        };
+    } finally {
+        await safeClose(conn);
+    }
+}
+
 module.exports = {
     encryptPassword,
     decryptPassword,
@@ -307,4 +361,5 @@ module.exports = {
     getResources,
     testConnection,
     fetchDiscoveryData,
+    pingFromRouter,
 };

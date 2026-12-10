@@ -1,0 +1,296 @@
+const { query } = require('../db');
+const { emitToRoles } = require('../realtime');
+const discovery = require('../../modules/devices/discovery.service');
+
+const timers = [];
+let started = false;
+
+function envBool(name, def = false) {
+  const v = process.env[name];
+  if (v == null || v === '') return def;
+  return ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase());
+}
+function envInt(name, def) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : def;
+}
+
+function isNightQuiet(now = new Date()) {
+  if (!envBool('NOTIFY_NIGHT_QUIET_ENABLED', true)) return false;
+  const start = envInt('NOTIFY_NIGHT_QUIET_START_HOUR', 23); // 23:00
+  const end = envInt('NOTIFY_NIGHT_QUIET_END_HOUR', 6);      // 06:00
+  const h = now.getHours();
+  if (start === end) return false;
+  if (start < end) return h >= start && h < end;
+  return h >= start || h < end; // crosses midnight
+}
+
+async function hasNotification(dedupeKey) {
+  const r = await query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupeKey]);
+  return r.rowCount > 0;
+}
+async function markNotification(dedupeKey, eventType, entityType, entityId, payload) {
+  await query(
+    `INSERT INTO notification_log (dedupe_key, event_type, entity_type, entity_id, payload)
+     VALUES ($1,$2,$3,$4,$5::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`,
+    [dedupeKey, eventType, entityType || null, entityId || null, JSON.stringify(payload || {})]
+  );
+}
+async function emitOperationalNotification({ event, payload, roles, dedupeKey, eventType, entityType, entityId, respectNightQuiet = true }) {
+  if (respectNightQuiet && isNightQuiet()) return { skipped: 'night_quiet' };
+  if (dedupeKey && await hasNotification(dedupeKey)) return { skipped: 'dedupe' };
+  emitToRoles(event, payload, roles);
+  if (dedupeKey) await markNotification(dedupeKey, eventType || event, entityType || null, entityId || null, payload);
+  return { sent: true };
+}
+
+async function syncDiscoveryJob() {
+  if (!envBool('SCHEDULER_DISCOVERY_SYNC_ENABLED', true)) return;
+  try {
+    await discovery.syncAllRouters('auto');
+  } catch (e) {
+    console.error('[Scheduler] discovery sync failed:', e.message);
+  }
+}
+
+async function disconnectCheckJob() {
+  if (!envBool('SCHEDULER_DISCONNECT_CHECK_ENABLED', true)) return;
+  const staleMinutes = envInt('DISCOVERY_OFFLINE_STALE_MINUTES', 10);
+  try {
+    // Mark stale online auto-discovered/known-discovery devices as offline (minute-level check).
+    // Keep logic conservative: only devices with last_seen and discovery origin.
+    const r = await query(
+      `UPDATE devices SET
+          status='offline',
+          offline_since = CASE
+            WHEN offline_since IS NOT NULL AND offline_since >= CURRENT_DATE THEN offline_since
+            ELSE NOW()
+          END,
+          offline_ignored_at = NULL,
+          updated_at = NOW()
+        WHERE status='online'
+          AND last_seen IS NOT NULL
+          AND last_seen < NOW() - ($1::int * INTERVAL '1 minute')
+          AND (is_auto_discovered = true OR discovery_source IS NOT NULL)
+        RETURNING id, name, site_id, route_id, last_seen`,
+      [staleMinutes]
+    );
+
+    const rows = r.rows || [];
+    for (const d of rows.slice(0, 30)) {
+      const meta = await query(
+        `SELECT s.name AS site_name, r.name AS route_name
+           FROM devices d
+           LEFT JOIN sites s ON s.id=d.site_id
+           LEFT JOIN network_routes r ON r.id=d.route_id
+          WHERE d.id=$1`,
+        [d.id]
+      ).catch(() => ({ rows: [] }));
+      const m = meta.rows[0] || {};
+      const parts = [d.name];
+      if (m.site_name) parts.push(`الشبكة: ${m.site_name}`);
+      if (m.route_name) parts.push(`المسار: ${m.route_name}`);
+      const dayKey = new Date().toISOString().slice(0, 10);
+      await emitOperationalNotification({
+        event: 'device:offline',
+        payload: {
+          id: d.id,
+          name: d.name,
+          site_id: d.site_id,
+          site_name: m.site_name || null,
+          route_name: m.route_name || null,
+          message: `جهاز طفي (انقطع عن الاتصال): ${parts.join(' — ')}`,
+        },
+        roles: ['admin', 'support', 'technician'],
+        dedupeKey: `device-offline:${d.id}:${dayKey}`,
+        eventType: 'device_offline',
+        entityType: 'device',
+        entityId: d.id,
+        respectNightQuiet: true,
+      });
+    }
+  } catch (e) {
+    console.error('[Scheduler] disconnect check failed:', e.message);
+  }
+}
+
+async function missingDevicesJob() {
+  if (!envBool('SCHEDULER_MISSING_DEVICE_ALERTS_ENABLED', true)) return;
+  const days = envInt('MISSING_DEVICE_DAYS', 7);
+  try {
+    const r = await query(
+      `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name, d.last_seen
+         FROM devices d
+         LEFT JOIN sites s ON s.id=d.site_id
+         LEFT JOIN network_routes r ON r.id=d.route_id
+        WHERE d.last_seen IS NOT NULL
+          AND d.last_seen < NOW() - ($1::int * INTERVAL '1 day')
+          AND COALESCE(d.is_home_device,false)=false
+        ORDER BY d.last_seen ASC
+        LIMIT 100`,
+      [days]
+    );
+    for (const d of r.rows || []) {
+      const parts = [d.name];
+      if (d.site_name) parts.push(`الشبكة: ${d.site_name}`);
+      if (d.route_name) parts.push(`المسار: ${d.route_name}`);
+      // once per last_seen bucket (resets if device seen again later and becomes missing again)
+      const bucket = new Date(d.last_seen).toISOString().slice(0, 10);
+      await emitOperationalNotification({
+        event: 'device:missing',
+        payload: {
+          id: d.id,
+          name: d.name,
+          site_id: d.site_id,
+          site_name: d.site_name || null,
+          route_name: d.route_name || null,
+          message: `جهاز مفقود لم يُرَ منذ ${days}+ أيام: ${parts.join(' — ')}`,
+        },
+        roles: ['admin', 'support'],
+        dedupeKey: `missing-${days}d:${d.id}:${bucket}`,
+        eventType: 'device_missing_7d',
+        entityType: 'device',
+        entityId: d.id,
+        respectNightQuiet: true,
+      });
+    }
+  } catch (e) {
+    console.error('[Scheduler] missing devices job failed:', e.message);
+  }
+}
+
+async function staleTicketsJob() {
+  if (!envBool('SCHEDULER_STALE_TICKET_ALERTS_ENABLED', true)) return;
+  const hours = envInt('STALE_TICKET_HOURS', 48);
+  try {
+    const r = await query(
+      `SELECT t.id, t.title, t.status, t.updated_at, t.created_at, t.site_id
+         FROM tickets t
+        WHERE t.status IN ('pending','assigned','in_progress')
+          AND COALESCE(t.updated_at, t.created_at) < NOW() - ($1::int * INTERVAL '1 hour')
+        ORDER BY COALESCE(t.updated_at,t.created_at) ASC
+        LIMIT 100`,
+      [hours]
+    );
+    for (const t of r.rows || []) {
+      const ageRef = new Date(t.updated_at || t.created_at).toISOString().slice(0, 10);
+      await emitOperationalNotification({
+        event: 'ticket:stale',
+        payload: {
+          ticket_id: t.id,
+          id: t.id,
+          title: t.title,
+          status: t.status,
+          message: `بلاغ معلق بدون حركة منذ أكثر من ${hours} ساعة: ${t.title || ('#' + t.id)}`,
+          url: '/tickets',
+        },
+        roles: ['admin', 'support'],
+        dedupeKey: `ticket-stale-${hours}h:${t.id}:${ageRef}`,
+        eventType: 'ticket_stale_48h',
+        entityType: 'ticket',
+        entityId: t.id,
+        respectNightQuiet: true,
+      });
+    }
+  } catch (e) {
+    console.error('[Scheduler] stale tickets job failed:', e.message);
+  }
+}
+
+async function maintenanceReminderJob() {
+  if (!envBool('SCHEDULER_MAINTENANCE_REMINDER_ENABLED', true)) return;
+  const days = envInt('MAINTENANCE_STALE_DAYS', 2);
+  try {
+    const r = await query(
+      `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name, d.maintenance_at
+         FROM devices d
+         LEFT JOIN sites s ON s.id=d.site_id
+         LEFT JOIN network_routes r ON r.id=d.route_id
+        WHERE d.maintenance_at IS NOT NULL
+          AND COALESCE(d.is_home_device,false)=false
+          AND d.maintenance_at < NOW() - ($1::int * INTERVAL '1 day')
+        LIMIT 100`,
+      [days]
+    );
+    for (const d of r.rows || []) {
+      const day = new Date().toISOString().slice(0, 10); // daily reminder
+      const parts = [d.name];
+      if (d.site_name) parts.push(`الشبكة: ${d.site_name}`);
+      if (d.route_name) parts.push(`المسار: ${d.route_name}`);
+      await emitOperationalNotification({
+        event: 'device:maintenance-stale',
+        payload: {
+          id: d.id,
+          name: d.name,
+          site_id: d.site_id,
+          site_name: d.site_name || null,
+          route_name: d.route_name || null,
+          message: `جهاز لا يزال قيد الصيانة منذ أكثر من ${days} يوم: ${parts.join(' — ')}`,
+        },
+        roles: ['admin', 'support'],
+        dedupeKey: `maintenance-stale:${d.id}:${day}`,
+        eventType: 'maintenance_stale',
+        entityType: 'device',
+        entityId: d.id,
+        respectNightQuiet: true,
+      });
+    }
+  } catch (e) {
+    console.error('[Scheduler] maintenance reminder failed:', e.message);
+  }
+}
+
+async function runSafe(name, fn) {
+  try { await fn(); } catch (e) { console.error('[Scheduler] job error', name, e.message); }
+}
+
+function startSchedulers() {
+  if (started) return;
+  started = true;
+  if (!envBool('SCHEDULER_ENABLED', true)) {
+    console.log('[Scheduler] disabled by SCHEDULER_ENABLED=false');
+    return;
+  }
+
+  const checkMs = envInt('DISCONNECT_CHECK_INTERVAL_MS', 60 * 1000);
+  const opsMs = envInt('OPS_ALERTS_INTERVAL_MS', 15 * 60 * 1000);
+  const syncFallbackMs = envInt('DISCOVERY_SYNC_INTERVAL_MS', 5 * 60 * 1000);
+
+  // Start existing discovery scheduler (uses saved interval from app_settings/UI).
+  // Fallback: if scheduler fails to start, run our own 5-min sync loop.
+  if (envBool('SCHEDULER_DISCOVERY_SYNC_ENABLED', true)) {
+    if (typeof discovery.startScheduler === 'function') {
+      discovery.startScheduler().catch((e) => {
+        console.error('[Scheduler] discovery.startScheduler failed, using fallback interval:', e.message);
+        timers.push(setInterval(() => runSafe('discovery-sync-fallback', syncDiscoveryJob), syncFallbackMs));
+      });
+    } else {
+      setTimeout(() => runSafe('discovery-sync-initial', syncDiscoveryJob), 15 * 1000);
+      timers.push(setInterval(() => runSafe('discovery-sync', syncDiscoveryJob), syncFallbackMs));
+    }
+  }
+
+  // delayed startup to avoid boot stampede
+  setTimeout(() => runSafe('disconnect-check-initial', disconnectCheckJob), 30 * 1000);
+  setTimeout(() => runSafe('ops-alerts-initial', async () => {
+    await missingDevicesJob();
+    await staleTicketsJob();
+    await maintenanceReminderJob();
+  }), 45 * 1000);
+
+  timers.push(setInterval(() => runSafe('disconnect-check', disconnectCheckJob), checkMs));
+  timers.push(setInterval(() => runSafe('ops-alerts', async () => {
+    await missingDevicesJob();
+    await staleTicketsJob();
+    await maintenanceReminderJob();
+  }), opsMs));
+
+  console.log('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
+}
+
+function stopSchedulers() {
+  while (timers.length) clearInterval(timers.pop());
+  started = false;
+}
+
+module.exports = { startSchedulers, stopSchedulers };

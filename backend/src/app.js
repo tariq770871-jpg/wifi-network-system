@@ -15,6 +15,7 @@ const logger = require('./shared/utils/logger');
 const { requestId } = require('./shared/middleware/requestId');
 const { i18n } = require('./shared/i18n');
 const { runMigrationsOnBoot, migrationState } = require('./shared/db/migrate');
+const { startSchedulers } = require('./shared/services/scheduler.service');
 const { setIo } = require('./shared/realtime');
 
 const errorHandler = require('./shared/middleware/errorHandler');

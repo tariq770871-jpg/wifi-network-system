@@ -45,7 +45,7 @@ const INTERVAL_OPTIONS = [
     { value: '30m', label: 'كل نصف ساعة', minutes: 30, seconds: 1800, ms: 1800000 },
     { value: '1h', label: 'كل ساعة', minutes: 60, seconds: 3600, ms: 3600000 },
 ];
-const DEFAULT_INTERVAL = '5s';
+const DEFAULT_INTERVAL = '5m';
 
 let syncTimer = null;
 let syncBusy = false;
@@ -501,26 +501,31 @@ async function syncAllRouters(trigger = 'manual') {
                 };
 
                 // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15
-                offlineDevices.slice(0, 15).map(enrich).forEach((d) => {
-                    emitToRoles('device:offline', {
-                        id: d.id,
-                        name: d.name,
-                        site_id: d.site_id,
-                        site_name: d.site_name,
-                        route_name: d.route_name,
-                        message: `جهاز طفي (انقطع عن الاتصال): ${label(d)}`,
-                    });
-                });
-                recoveredDevices.slice(0, 15).map(enrich).forEach((d) => {
-                    emitToRoles('device:online', {
-                        id: d.id,
-                        name: d.name,
-                        site_id: d.site_id,
-                        site_name: d.site_name,
-                        route_name: d.route_name,
-                        message: `جهاز عاد للاتصال: ${label(d)}`,
-                    });
-                });
+                                // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15 (منع التكرار + سكون ليلي)
+                const dayKey = new Date().toISOString().slice(0, 10);
+                const quietEnabled = !['0','false','no','off'].includes(String(process.env.NOTIFY_NIGHT_QUIET_ENABLED ?? 'true').toLowerCase());
+                const quietStart = Number(process.env.NOTIFY_NIGHT_QUIET_START_HOUR ?? 23);
+                const quietEnd = Number(process.env.NOTIFY_NIGHT_QUIET_END_HOUR ?? 6);
+                const hh = new Date().getHours();
+                const nightQuiet = quietEnabled && (quietStart === quietEnd ? false : (quietStart < quietEnd ? (hh >= quietStart && hh < quietEnd) : (hh >= quietStart || hh < quietEnd)));
+                for (const d of offlineDevices.slice(0, 15).map(enrich)) {
+                    try {
+                        const dedupe = `device-offline:${d.id}:${dayKey}`;
+                        const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
+                        if (seen.rowCount || nightQuiet) continue;
+                        emitToRoles('device:offline', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز طفي (انقطع عن الاتصال): ${label(d)}` });
+                        await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_offline','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery' })]);
+                    } catch (_) { /* لا نُفشل المزامنة */ }
+                }
+                for (const d of recoveredDevices.slice(0, 15).map(enrich)) {
+                    try {
+                        const dedupe = `device-online:${d.id}:${dayKey}`;
+                        const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
+                        if (seen.rowCount || nightQuiet) continue;
+                        emitToRoles('device:online', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز عاد للاتصال: ${label(d)}` });
+                        await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_online','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery' })]);
+                    } catch (_) { /* لا نُفشل المزامنة */ }
+                }
             } catch (e) {
                 await client.query('ROLLBACK').catch(() => {});
                 throw e;
@@ -612,6 +617,7 @@ async function getDiscoveryStatus() {
 }
 
 module.exports = {
+    getMikrotikRouters,
     syncAllRouters,
     startScheduler,
     stopScheduler,

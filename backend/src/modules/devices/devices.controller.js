@@ -6,6 +6,7 @@ const devicesService = require('./devices.service');
 const { scheduleCoordinateCache } = require('../map-tiles/map-tiles.service');
 const { emitToRoles } = require('../../shared/realtime');
 const { evaluateAll: evaluateAllRoutes } = require('../network-routes/network-routes.service');
+const { isValidTarget } = require('./ping.service');
 
 const DEVICE_TYPES = ['router', 'switch', 'access_point', 'antenna', 'other'];
 // حالة الاتصال الحقيقية فقط — الصيانة تُدار بعَلم maintenance_at منفصل
@@ -549,6 +550,93 @@ const getDeviceStatus = async (req, res) => {
     }
 };
 
+
+
+
+/** GET /api/devices/ping/routers - قائمة الراوترات المتاحة لتنفيذ Ping (مثل Winbox) */
+const listPingRouters = async (req, res) => {
+    try {
+        const discovery = require('./discovery.service');
+        const routers = await discovery.getMikrotikRouters();
+        const data = (routers || []).map(r => ({
+            id: r.id,
+            name: r.name,
+            ip_address: r.ip_address,
+            site_id: r.site_id || null,
+            mikrotik_mode: r.mikrotik_mode || 'api',
+            router_source: r.router_source || 'device',
+        }));
+        return success(res, data, 'تم جلب الراوترات');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+function normalizePingTarget(raw) {
+    const target = String(raw || '').trim();
+    if (!target) return { error: 'الهدف مطلوب (IP أو اسم مضيف)' };
+    if (!isValidTarget(target)) return { error: 'هدف غير صالح. استخدم IP أو اسم مضيف فقط' };
+    return { target };
+}
+
+async function resolveRouterForPing({ routerId, routerSource, device }) {
+    const discovery = require('./discovery.service');
+    const routers = await discovery.getMikrotikRouters();
+    if (!routers.length) return { error: 'لا يوجد راوتر MikroTik مرتبط بالنظام. اربط راوتر أولاً.', status: 400, routers: [] };
+
+    if (routerId) {
+        const r = routers.find(x => Number(x.id) === Number(routerId) && (!routerSource || String(x.router_source) === String(routerSource))) || routers.find(x => Number(x.id) === Number(routerId));
+        if (!r) return { error: 'الراوتر المحدد غير موجود أو غير مرتبط بـ MikroTik', status: 400, routers };
+        return { router: r, routers };
+    }
+
+    const discoveredFrom = String(device?.discovered_from || '').trim().toLowerCase();
+    if (discoveredFrom) {
+        const byIp = routers.find(r => String(r.ip_address || '').trim().toLowerCase() === discoveredFrom);
+        if (byIp) return { router: byIp, routers };
+    }
+
+    if (routers.length === 1) return { router: routers[0], routers };
+
+    return { error: 'تعذر تحديد الراوتر تلقائياً. اختر الراوتر لتنفيذ النبض/ ping', status: 400, routers, needsRouterSelection: true };
+}
+
+/** POST /api/devices/ping - Ping يدوي من الراوتر (Winbox-like) */
+const pingTarget = async (req, res) => {
+    try {
+        const norm = normalizePingTarget(req.body?.target);
+        if (norm.error) return error(res, norm.error, 400);
+
+        const picked = await resolveRouterForPing({ routerId: req.body?.router_id, routerSource: req.body?.router_source, device: null });
+        if (picked.error) return error(res, picked.error, picked.status || 400, { needs_router_selection: !!picked.needsRouterSelection, routers: (picked.routers || []).map(r => ({ id: r.id, name: r.name, ip_address: r.ip_address, router_source: r.router_source })) });
+
+        const mikrotik = require('./mikrotik.service');
+        const result = await mikrotik.pingFromRouter(picked.router, norm.target, { count: 4 });
+        return success(res, { ...result, source_mode: 'router' }, result.reachable ? 'الهدف يستجيب للنبض (Ping)' : 'لا يوجد رد من الهدف');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/devices/:id/ping - Ping لجهاز موجود من الراوتر (Winbox-like) */
+const pingDevice = async (req, res) => {
+    try {
+        const device = await devicesService.getDevice(req.params.id);
+        if (!device) return error(res, req.t('NOT_FOUND'), 404);
+        const target = String(device.ip_address || '').trim();
+        const norm = normalizePingTarget(target);
+        if (norm.error) return error(res, device.ip_address ? norm.error : 'لا يوجد IP لهذا الجهاز', 400);
+
+        const picked = await resolveRouterForPing({ routerId: req.body?.router_id, routerSource: req.body?.router_source, device });
+        if (picked.error) return error(res, picked.error, picked.status || 400, { needs_router_selection: !!picked.needsRouterSelection, routers: (picked.routers || []).map(r => ({ id: r.id, name: r.name, ip_address: r.ip_address, router_source: r.router_source })) });
+
+        const mikrotik = require('./mikrotik.service');
+        const result = await mikrotik.pingFromRouter(picked.router, norm.target, { count: 4 });
+        return success(res, { ...result, device_id: device.id, device_name: device.name, source_mode: 'router' }, result.reachable ? 'الجهاز يستجيب للنبض (Ping)' : 'لا يوجد رد من الجهاز');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
 module.exports = {
     listDevices,
     getPendingApprovalCount,
@@ -572,4 +660,7 @@ module.exports = {
     deleteDevice,
     testDeviceConnection,
     getDeviceStatus,
+    listPingRouters,
+    pingTarget,
+    pingDevice,
 };

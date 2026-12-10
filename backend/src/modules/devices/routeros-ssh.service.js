@@ -260,7 +260,42 @@ async function getSSIDSsh(device) {
     return (running && running.ssid) || null;
 }
 
+
+/** Ping من الراوتر عبر SSH (مثل Winbox) */
+async function pingFromRouterSsh(device, target, { count = 4 } = {}) {
+    const safeCount = Math.min(10, Math.max(1, Number(count) || 4));
+    const safeTarget = String(target || '').trim().replace(/[^a-zA-Z0-9.:-]/g, '');
+    const cmd = '/ping address=' + safeTarget + ' count=' + safeCount;
+    const outputs = await runCommands(device, [cmd]);
+    const out = String(outputs[0] || '');
+    const sentMatch = out.match(/sent=(\d+)/i);
+    const recvMatch = out.match(/received=(\d+)/i);
+    const lossMatch = out.match(/packet-loss=(\d+)%/i);
+    const avgMatch = out.match(/avg-rtt=([0-9.]+)ms/i);
+    const minMatch = out.match(/min-rtt=([0-9.]+)ms/i);
+    const maxMatch = out.match(/max-rtt=([0-9.]+)ms/i);
+    const rows = parseTerse(out);
+    const replies = rows.filter(r => r.host || r.time || r.seq);
+    const sent = sentMatch ? Number(sentMatch[1]) : (replies.length || safeCount);
+    const received = recvMatch ? Number(recvMatch[1]) : replies.length;
+    const packet_loss_pct = lossMatch ? Number(lossMatch[1]) : (sent > 0 ? Math.round(((sent - received) / sent) * 100) : (received > 0 ? 0 : 100));
+    return {
+      ok: received > 0,
+      reachable: received > 0,
+      target: safeTarget,
+      source: 'router-ssh',
+      router_id: device.id,
+      router_name: device.name,
+      router_ip: device.ip_address,
+      sent, received, packet_loss_pct,
+      avg_ms: avgMatch ? Number(avgMatch[1]) : null,
+      min_ms: minMatch ? Number(minMatch[1]) : null,
+      max_ms: maxMatch ? Number(maxMatch[1]) : null,
+      raw: out.slice(0, 1200),
+    };
+}
 module.exports = {
+    pingFromRouterSsh,
     parseTerse,
     parseColonOutput,
     mapSshError,

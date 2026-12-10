@@ -99,6 +99,9 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
   const [submitted, setSubmitted] = useState(false)
   const [manualFocusToken, setManualFocusToken] = useState(0)
   const [restoredLocation, setRestoredLocation] = useState(false)
+  // إصلاح جذري: لا نرسل الصور إلا عند رفع جديد أو مسح صريح (لتجنب مسح الصور بسبب قائمة خفيفة)
+  const [photoClear, setPhotoClear] = useState({ device_photo_data: false, customer_id_photo_data: false })
+  const [photoDirty, setPhotoDirty] = useState({ device_photo_data: false, customer_id_photo_data: false })
   // التاريخ الأصلي عند التعديل — يُترَك كما هو في التعديلات العادية
   const [originalInstalledAt, setOriginalInstalledAt] = useState('')
   const queryClient = useQueryClient()
@@ -320,9 +323,12 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
       manufacturer: form.manufacturer.trim() || null,
       serial_number: form.serial_number.trim() || null,
       mac_address: form.mac_address.trim() || null,
-      device_photo_data: form.device_photo_data || null,
-      customer_id_photo_data: form.customer_id_photo_data || null,
     }
+    // إصلاح جذري: لا نرسل حقول الصور افتراضياً. نرسلها فقط عند رفع جديد أو مسح صريح.
+    if (photoClear.device_photo_data) payload.device_photo_data = null
+    else if (photoDirty.device_photo_data && form.device_photo_data && form.device_photo_data.startsWith('data:image/')) payload.device_photo_data = form.device_photo_data
+    if (photoClear.customer_id_photo_data) payload.customer_id_photo_data = null
+    else if (photoDirty.customer_id_photo_data && form.customer_id_photo_data && form.customer_id_photo_data.startsWith('data:image/')) payload.customer_id_photo_data = form.customer_id_photo_data
     mutation.mutate(payload)
   }
 

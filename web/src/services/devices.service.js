@@ -45,4 +45,8 @@ export const devicesApi = {
   discoveryStatus: () => api.get('/devices/discovery/status'),
   // ضبط فترة الجلب التلقائي: off | 1m | 3m | 5m | 10m | 30m | 1h
   discoverySettings: (interval) => api.put('/devices/discovery/settings', { interval }),
+  // نبض/Ping من الراوتر (Winbox-like) - Admin/Support
+  pingRouters: () => api.get('/devices/ping/routers'),
+  pingDevice: (id, payload = {}) => api.post(`/devices/${id}/ping`, payload),
+  pingTarget: (payload) => api.post('/devices/ping', payload),
 }

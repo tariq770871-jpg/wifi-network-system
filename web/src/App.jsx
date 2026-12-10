@@ -15,6 +15,7 @@ const TicketsPage = lazy(() => import('./pages/Tickets/TicketsPage'))
 const TrackingPage = lazy(() => import('./pages/Tracking/TrackingPage'))
 const MapPointsPage = lazy(() => import('./pages/MapPoints/MapPointsPage'))
 const DevicesPage = lazy(() => import('./pages/Devices/DevicesPage'))
+const PingPage = lazy(() => import('./pages/Devices/PingPage'))
 const ReportsPage = lazy(() => import('./pages/Reports/ReportsPage'))
 const SettingsPage = lazy(() => import('./pages/Settings/SettingsPage'))
 const UsersPage = lazy(() => import('./pages/Users/UsersPage'))
@@ -96,6 +97,11 @@ function App() {
                 <Route
                   path="/devices"
                   element={<RoleRoute roles={['admin', 'support', 'technician']}><DevicesPage /></RoleRoute>}
+                />
+                {/* تبويب النبض/Ping — تنفيذ نبض من الراوتر (Admin/Support فقط) */}
+                <Route
+                  path="/devices/ping"
+                  element={<RoleRoute roles={['admin', 'support']}><PingPage /></RoleRoute>}
                 />
                 {/* الاشتراكات والشبكات: أُزيل تبويباهما من الواجهة بطلب المستخدم — الخلفية تبقى سليمة */}
                 <Route

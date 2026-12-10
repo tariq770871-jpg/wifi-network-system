@@ -1,6 +1,6 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../hooks/useAuth'
-import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch } from 'lucide-react'
+import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -150,6 +150,8 @@ const allNavItems = [
   { path: '/tracking', labelKey: 'nav.tracking', icon: MapPin, roles: ['admin','support','technician'] },
   { path: '/map-points', labelKey: 'nav.mapPoints', icon: Map, roles: ['admin','support','technician'] },
   { path: '/devices', labelKey: 'nav.devices', icon: Router, roles: ['admin','support','technician'] },
+  // FEATURE: تبويب النبض/Ping — تنفيذ نبض من الراوتر (Admin/Support)
+  { path: '/devices/ping', labelKey: 'nav.ping', icon: Activity, roles: ['admin','support'] },
   // FEATURE: الشبكات/المواقع — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
   { path: '/sites', labelKey: 'nav.sites', icon: Network, roles: ['admin','support','technician'] },
   // FEATURE: مسارات الشبكة — القراءة للجميع، ضبط العتبة والتأكيد للمدير/الدعم

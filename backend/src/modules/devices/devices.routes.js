@@ -26,59 +26,21 @@ router.put('/discovery/settings',
     discovery.updateSettings
 );
 
-// FEATURE: نقل جماعي إلى مسار — admin فقط، قبل مسارات /:id
-// نقل جماعي إلى مسار (admin)
-router.put('/bulk-route',
+// قائمة الراوترات المتاحة للنبض/Ping (Admin/Support)
+router.get('/ping/routers', authorize('admin', 'support'), devices.listPingRouters);
+
+// Ping يدوي من الراوتر (Winbox-like) (Admin/Support)
+router.post('/ping',
     [
-        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للنقل'),
-        body('route_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرّف المسار غير صالح'),
+        body('target').isString().trim().notEmpty().withMessage('الهدف مطلوب').isLength({ max: 253 }).withMessage('الهدف طويل جدًا'),
+        body('router_id').optional({ nullable: true }).isInt({ min: 1 }).withMessage('router_id غير صالح'),
+        body('router_source').optional({ nullable: true }).isIn(['device', 'site']).withMessage('router_source غير صالح'),
     ],
     validateRequest,
-    authorize('admin'),
-    devices.bulkAssignRoute
+    authorize('admin', 'support'),
+    devices.pingTarget
 );
 
-// نقل جماعي إلى شبكة (admin)
-router.put('/bulk-site',
-    [
-        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للنقل'),
-        body('site_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('معرّف الشبكة غير صالح'),
-    ],
-    validateRequest,
-    authorize('admin'),
-    devices.bulkAssignSite
-);
-
-// FEATURE: تعيين تصنيف "منزلي" جماعي — admin فقط
-router.put('/bulk-home',
-    [
-        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للتصنيف'),
-        body('is_home').isBoolean().withMessage('قيمة التعيين يجب أن تكون true أو false'),
-    ],
-    validateRequest,
-    authorize('admin'),
-    devices.bulkSetHome
-);
-// FEATURE: تعيين تصنيف "خارجي" جماعي — admin فقط
-router.put('/bulk-external',
-    [
-        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهزة للتصنيف'),
-        body('is_external').isBoolean().withMessage('قيمة التعيين يجب أن تكون true أو false'),
-    ],
-    validateRequest,
-    authorize('admin'),
-    devices.bulkSetExternal
-);
-// FEATURE: حذف جماعي — admin فقط
-router.post('/bulk-delete',
-    [
-        body('device_ids').isArray({ min: 1, max: 500 }).withMessage('يجب تحديد أجهاز للحذف'),
-    ],
-    validateRequest,
-    authorize('admin'),
-    devices.bulkDelete
-);
-// FEATURE: دمج جهازين (source يدمج بياناته في target) — admin فقط
 router.post('/bulk-merge',
     [
         body('device_ids').isArray({ min: 2, max: 2 }).withMessage('يجب تحديد جهازين للدمج'),
@@ -114,7 +76,18 @@ router.put('/:id/external',
     authorize('admin'),
     devices.setExternal
 );
-// FEATURE: إتمام الصيانة — إعادة الجهاز إلى "نشط" وإزالته من فلتر الصيانة — admin فقط
+// Ping جهاز موجود بالنظام (Admin/Support)
+router.post('/:id/ping',
+    [
+        param('id').isInt({ min: 1 }),
+        body('router_id').optional({ nullable: true }).isInt({ min: 1 }).withMessage('router_id غير صالح'),
+        body('router_source').optional({ nullable: true }).isIn(['device', 'site']).withMessage('router_source غير صالح'),
+    ],
+    validateRequest,
+    authorize('admin', 'support'),
+    devices.pingDevice
+);
+
 router.post('/:id/resume',
     [param('id').isInt({ min: 1 })],
     validateRequest,
@@ -252,3 +225,5 @@ router.put('/:id',
 router.delete('/:id', [param('id').isInt({ min: 1 })], validateRequest, authorize('admin'), devices.deleteDevice);
 
 module.exports = router;
+
+

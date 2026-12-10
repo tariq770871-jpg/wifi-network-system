@@ -14,8 +14,14 @@ const success = (res, data, message = 'تم بنجاح', statusCode) => {
     }
 };
 
-const error = (res, message, statusCode = 400) => {
-    res.status(statusCode).json({ success: false, error: message });
+const error = (res, message, statusCode = 400, extra = null) => {
+    const payload = { success: false, error: message };
+    if (extra && typeof extra === 'object') {
+        for (const [k, v] of Object.entries(extra)) {
+            if (!(k in payload)) payload[k] = v;
+        }
+    }
+    res.status(statusCode).json(payload);
 };
 
 /**
