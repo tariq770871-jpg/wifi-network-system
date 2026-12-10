@@ -109,6 +109,142 @@ function buildConnection(device) {
 }
 
 /**
+ * لقطة راوتر واحدة مجمّعة (PERFORMANCE): كل أوامر القراءة في جلسة اتصال واحدة + كاش 30 ثانية.
+ * كانت testConnection تفتح جلستين (اتصالها + getSSID بجلسته)، وكل دالة قراءة تفتح جلستها.
+ * الآن getSSID/getResources/testConnection/fetchDiscoveryData كلها تستهلك نفس اللقطة المخزّنة.
+ */
+const SNAPSHOT_TTL_MS = (() => {
+    const raw = parseInt(process.env.MIKROTIK_CACHE_TTL_MS, 10);
+    return Number.isFinite(raw) ? Math.max(0, raw) : 30000;
+})();
+const snapshotCache = new Map(); // key -> { at, value?, promise? }
+let snapshotFetcher = null; // seam للاختبارات فقط (_setSnapshotFetcherForTests)
+
+function snapshotKey(device) {
+    return `${device.id || ''}|${device.ip_address || ''}|${device.mikrotik_api_port || ''}|${device.mikrotik_username || ''}|${deviceMode(device)}`;
+}
+
+function pickSSID(interfaces) {
+    const list = Array.isArray(interfaces) ? interfaces : [];
+    const running = list.find(
+        (i) => i.status === 'running' || i.running === 'true' || i.disabled === 'false'
+    );
+    return (running && (running.ssid || running.name)) || null;
+}
+
+function mapResources(res) {
+    if (!res) return null;
+    return {
+        cpu_load: res['cpu-load'],
+        free_memory_mb: res['free-memory'] ? Math.round(Number(res['free-memory']) / 1048576) : null,
+        total_memory_mb: res['total-memory'] ? Math.round(Number(res['total-memory']) / 1048576) : null,
+        uptime: res.uptime,
+        version: res.version,
+        board_name: res['board-name'],
+        architecture: res.architectureName || res['architecture-name'],
+    };
+}
+
+function discoveryEntriesFromRows(interfaces, neighbors) {
+    const ownMacs = new Set(
+        (interfaces || []).map((i) => String(i['mac-address'] || '').trim().toUpperCase().replace(/-/g, ':')).filter(Boolean)
+    );
+    const entries = [];
+    for (const row of neighbors || []) {
+        const mac = String(row['mac-address'] || '').trim().toUpperCase().replace(/-/g, ':');
+        if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) || ownMacs.has(mac)) continue;
+        entries.push({
+            mac,
+            ip: row.address || null,
+            identity: row.identity || null,
+            hostname: row.identity || row['board-name'] || null,
+            interface: row.interface || null,
+            source: 'neighbor',
+        });
+    }
+    return entries;
+}
+
+async function fetchSnapshotApi(device) {
+    const conn = buildConnection(device);
+    const errors = [];
+    try {
+        await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
+        const readTable = async (cmd, label) => {
+            try {
+                const rows = await withTimeout(conn.write(cmd), OPERATION_TIMEOUT_MS, label);
+                return Array.isArray(rows) ? rows : [];
+            } catch (e) {
+                errors.push(`${label}: ${e.message}`);
+                return [];
+            }
+        };
+        const [identity] = await readTable('/system/identity/print', 'الهوية');
+        const resourceRows = await readTable('/system/resource/print', 'الموارد');
+        const wireless = await readTable('/interface/wireless/print', 'اللاسلكي');
+        const interfaces = await readTable('/interface/print', 'الواجهات');
+        const neighbors = await readTable('/ip/neighbor/print', 'Neighbors');
+        return {
+            identityName: identity ? identity.name : undefined,
+            resources: mapResources(resourceRows[0]),
+            ssid: pickSSID(wireless),
+            entries: discoveryEntriesFromRows(interfaces, neighbors),
+            errors,
+        };
+    } finally {
+        await safeClose(conn);
+    }
+}
+
+async function fetchSnapshotSsh(device) {
+    const errors = [];
+    // اختبار الاتصال عبر SSH أولاً — يرمي عند فشل الاتصال نفسه (نفس دلالة testConnection)
+    const test = await sshTransport.testConnectionSsh(device);
+    if (!test.success) throw new Error(test.error || 'فشل الاتصال بالراوتر');
+    let resources = null;
+    try { resources = await sshTransport.getResourcesSsh(device); } catch (e) { errors.push(e.message); }
+    let ssid = test.ssid || null;
+    if (!ssid) {
+        try { ssid = await sshTransport.getSSIDSsh(device); } catch (e) { errors.push(e.message); }
+    }
+    let entries = [];
+    try {
+        const discovered = await sshTransport.fetchDiscoveryDataSsh(device);
+        entries = discovered.entries || [];
+        errors.push(...(discovered.errors || []));
+    } catch (e) { errors.push(e.message); }
+    return { identityName: test.identity, resources, ssid, entries, errors };
+}
+
+async function getRouterSnapshot(device) {
+    const key = snapshotKey(device);
+    const now = Date.now();
+    const hit = snapshotCache.get(key);
+    if (hit && SNAPSHOT_TTL_MS > 0 && now - hit.at < SNAPSHOT_TTL_MS && hit.value) return hit.value;
+    if (hit && hit.promise) return hit.promise;
+    if (snapshotCache.size > 100) {
+        for (const [k, v] of snapshotCache) {
+            if (!v.promise && now - v.at >= SNAPSHOT_TTL_MS) snapshotCache.delete(k);
+        }
+    }
+    const promise = (async () => {
+        const snap = snapshotFetcher
+            ? await snapshotFetcher(device)
+            : (deviceMode(device) === 'ssh' ? await fetchSnapshotSsh(device) : await fetchSnapshotApi(device));
+        snapshotCache.set(key, { at: Date.now(), value: snap });
+        return snap;
+    })();
+    snapshotCache.set(key, { at: now, promise });
+    try {
+        return await promise;
+    } catch (e) {
+        const current = snapshotCache.get(key);
+        if (current && current.promise === promise) snapshotCache.delete(key);
+        throw e;
+    }
+}
+
+/**
  * قراءة SSID من جهاز MikroTik
  * @returns {Promise<string|null>} SSID الحالي أو null عند الفشل
  */
@@ -120,32 +256,13 @@ async function getSSID(device) {
         return null;
     }
 
-    if (deviceMode(device) === 'ssh') {
-        try {
-            return await sshTransport.getSSIDSsh(device);
-        } catch (e) {
-            console.error(`[MikroTik/SSH] خطأ SSID ${device.ip_address}: ${e.message}`);
-            return null;
-        }
-    }
-
-    const conn = buildConnection(device);
     try {
-        await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
-        const interfaces = await withTimeout(
-            conn.write('/interface/wireless/print'),
-            OPERATION_TIMEOUT_MS,
-            'wireless print'
-        );
-        const running = interfaces.find(
-            (i) => i.status === 'running' || i.running === 'true' || i.disabled === 'false'
-        );
-        return (running && (running.ssid || running.name)) || null;
+        const snapshot = await getRouterSnapshot(device);
+        return snapshot.ssid || null;
     } catch (e) {
-        console.error(`[MikroTik] خطأ في الجهاز ${device.ip_address}: ${e.message}`);
+        const tag = deviceMode(device) === 'ssh' ? '[MikroTik/SSH]' : '[MikroTik]';
+        console.error(`${tag} خطأ في الجهاز ${device.ip_address}: ${e.message}`);
         return null;
-    } finally {
-        await safeClose(conn);
     }
 }
 
@@ -157,38 +274,13 @@ async function getResources(device) {
     if (!device.is_mikrotik_linked || !device.ip_address) return null;
     if (!device.mikrotik_password_encrypted) return null;
 
-    if (deviceMode(device) === 'ssh') {
-        try {
-            return await sshTransport.getResourcesSsh(device);
-        } catch (e) {
-            console.error(`[MikroTik/SSH] خطأ قراءة الموارد ${device.ip_address}: ${e.message}`);
-            return null;
-        }
-    }
-
-    const conn = buildConnection(device);
     try {
-        await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
-        const [res] = await withTimeout(
-            conn.write('/system/resource/print'),
-            OPERATION_TIMEOUT_MS,
-            'resource print'
-        );
-        if (!res) return null;
-        return {
-            cpu_load: res['cpu-load'],
-            free_memory_mb: res['free-memory'] ? Math.round(Number(res['free-memory']) / 1048576) : null,
-            total_memory_mb: res['total-memory'] ? Math.round(Number(res['total-memory']) / 1048576) : null,
-            uptime: res.uptime,
-            version: res.version,
-            board_name: res['board-name'],
-            architecture: res.architectureName || res['architecture-name'],
-        };
+        const snapshot = await getRouterSnapshot(device);
+        return snapshot.resources;
     } catch (e) {
-        console.error(`[MikroTik] خطأ قراءة الموارد ${device.ip_address}: ${e.message}`);
+        const tag = deviceMode(device) === 'ssh' ? '[MikroTik/SSH]' : '[MikroTik]';
+        console.error(`${tag} خطأ قراءة الموارد ${device.ip_address}: ${e.message}`);
         return null;
-    } finally {
-        await safeClose(conn);
     }
 }
 
@@ -203,28 +295,10 @@ async function testConnection(device) {
     if (!device.mikrotik_password_encrypted) {
         return { success: false, error: 'لا توجد كلمة مرور MikroTik محفوظة' };
     }
-    if (deviceMode(device) === 'ssh') {
-        // مثل فرع api: الفشل يعيد نتيجة لا ترمي — رسالة عربية واضحة
-        try {
-            return await sshTransport.testConnectionSsh(device);
-        } catch (e) {
-            return { success: false, error: e.message };
-        }
-    }
     try {
-        const conn = buildConnection(device);
-        try {
-            await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
-            const [identity] = await withTimeout(
-                conn.write('/system/identity/print'),
-                OPERATION_TIMEOUT_MS,
-                'identity print'
-            );
-            const ssid = await getSSID(device);
-            return { success: true, identity: identity ? identity.name : undefined, ssid: ssid || undefined };
-        } finally {
-            await safeClose(conn);
-        }
+        // لقطة واحدة مجمّعة بدل الاتصال ثم getSSID بجلسته الخاصة (كانت جلستين لكل اختبار)
+        const snapshot = await getRouterSnapshot(device);
+        return { success: true, identity: snapshot.identityName, ssid: snapshot.ssid || undefined };
     } catch (e) {
         return { success: false, error: e.message };
     }
@@ -251,51 +325,9 @@ async function fetchDiscoveryData(device) {
     if (!device.ip_address) throw new Error('لا يوجد عنوان IP للراوتر');
     if (!device.mikrotik_password_encrypted) throw new Error('لا توجد كلمة مرور MikroTik محفوظة للراوتر');
 
-    // وضع ssh: نفس العقد (entries/errors) لكن عبر اتصال SSH مشفّر
-    if (deviceMode(device) === 'ssh') return sshTransport.fetchDiscoveryDataSsh(device);
-
-    const conn = buildConnection(device);
-    const errors = [];
-    try {
-        await withTimeout(conn.connect(), OPERATION_TIMEOUT_MS, `connect ${device.ip_address}`);
-
-        const readTable = async (cmd, label) => {
-            try {
-                const rows = await withTimeout(conn.write(cmd), OPERATION_TIMEOUT_MS, label);
-                return Array.isArray(rows) ? rows : [];
-            } catch (e) {
-                errors.push(`${label}: ${e.message}`);
-                return [];
-            }
-        };
-
-        // عناوين MAC للراوتر نفسه — لاستبعاد الراوتر من النتائج فقط (لا تضيف أي جهاز)
-        const interfaces = await readTable('/interface/print', 'الواجهات');
-        const ownMacs = new Set(
-            interfaces.map((i) => String(i['mac-address'] || '').trim().toUpperCase().replace(/-/g, ':')).filter(Boolean)
-        );
-
-        // المصدر الوحيد: تبويب Neighbors (MNDP/LLDP) — حرفياً ما يظهر في Winbox
-        const neighbors = await readTable('/ip/neighbor/print', 'Neighbors');
-
-        const entries = [];
-        for (const row of neighbors) {
-            const mac = String(row['mac-address'] || '').trim().toUpperCase().replace(/-/g, ':');
-            if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) || ownMacs.has(mac)) continue;
-            entries.push({
-                mac,
-                ip: row.address || null,
-                identity: row.identity || null,
-                hostname: row.identity || row['board-name'] || null,
-                interface: row.interface || null,
-                source: 'neighbor',
-            });
-        }
-
-        return { entries, errors };
-    } finally {
-        await safeClose(conn);
-    }
+    // نفس عقد entries/errors — لكن عبر اللقطة المجمّعة المخزّنة (جلستا Neighbors+Interfaces المحفوظة)
+    const snapshot = await getRouterSnapshot(device);
+    return { entries: snapshot.entries, errors: snapshot.errors };
 }
 
 async function pingFromRouter(device, target, { count = 60 } = {}) {
@@ -361,5 +393,12 @@ module.exports = {
     getResources,
     testConnection,
     fetchDiscoveryData,
+    getRouterSnapshot,
     pingFromRouter,
+    // للاختبارات فقط: كاش اللقطات وحقن منتجها
+    _snapshotCache: snapshotCache,
+    _clearMikrotikCache: () => snapshotCache.clear(),
+    _setSnapshotFetcherForTests: (fn) => { snapshotFetcher = fn || null; },
+    _pickSSID: pickSSID,
+    _mapResources: mapResources,
 };

@@ -134,4 +134,70 @@ describe('Phase 5 performance fixes', () => {
             expect(siteStatus.rows).toHaveLength(1);
         });
     });
+
+    describe('MikroTik snapshot batching + 30s cache', () => {
+        const mikrotik = require('../src/modules/devices/mikrotik.service');
+        const device = {
+            id: 987654, ip_address: '10.0.0.99', mikrotik_api_port: 8728,
+            mikrotik_username: 'monitor', mikrotik_password_encrypted: 'x',
+            mikrotik_mode: 'api', is_mikrotik_linked: true,
+        };
+
+        afterEach(() => {
+            mikrotik._setSnapshotFetcherForTests(null);
+            mikrotik._clearMikrotikCache();
+        });
+
+        test('pickSSID prefers the running wireless interface; mapResources maps fields', () => {
+            expect(mikrotik._pickSSID([
+                { name: 'wlan2', ssid: 'OffNet', disabled: 'true' },
+                { name: 'wlan1', ssid: 'HomeWiFi', running: 'true' },
+            ])).toBe('HomeWiFi');
+            expect(mikrotik._pickSSID([])).toBeNull();
+            expect(mikrotik._mapResources(null)).toBeNull();
+            expect(mikrotik._mapResources({
+                'cpu-load': 7, 'free-memory': 1048576, 'total-memory': 2097152,
+                uptime: '1d', version: '7.x', 'board-name': 'RB', 'architecture-name': 'arm',
+            })).toMatchObject({ cpu_load: 7, free_memory_mb: 1, total_memory_mb: 2, board_name: 'RB' });
+        });
+
+        test('testConnection + getResources + getSSID share ONE snapshot fetch, cached 30s, refetch after expiry', async () => {
+            let calls = 0;
+            mikrotik._setSnapshotFetcherForTests(async () => {
+                calls += 1;
+                return {
+                    identityName: 'RB-Test',
+                    resources: { cpu_load: 3 },
+                    ssid: 'HomeWiFi',
+                    entries: [{ mac: 'AA:BB:CC:DD:EE:FF', ip: '10.0.0.2', identity: 'client', hostname: 'client', interface: 'ether1', source: 'neighbor' }],
+                    errors: [],
+                };
+            });
+
+            expect(await mikrotik.testConnection(device)).toMatchObject({ success: true, identity: 'RB-Test', ssid: 'HomeWiFi' });
+            expect(await mikrotik.getResources(device)).toEqual({ cpu_load: 3 });
+            expect(await mikrotik.getSSID(device)).toBe('HomeWiFi');
+            const discovered = await mikrotik.fetchDiscoveryData(device);
+            expect(discovered.entries).toHaveLength(1);
+            expect(calls).toBe(1);
+
+            const entry = [...mikrotik._snapshotCache.values()][0];
+            entry.at = Date.now() - 31000; // تجاوز TTL ‏30 ثانية
+            await mikrotik.getRouterSnapshot(device);
+            expect(calls).toBe(2);
+        });
+
+        test('failed snapshot is not cached (next call retries)', async () => {
+            let calls = 0;
+            mikrotik._setSnapshotFetcherForTests(async () => {
+                calls += 1;
+                if (calls === 1) throw new Error('connect timeout');
+                return { identityName: 'RB', resources: null, ssid: null, entries: [], errors: [] };
+            });
+            await expect(mikrotik.getRouterSnapshot(device)).rejects.toThrow('connect timeout');
+            const snap = await mikrotik.getRouterSnapshot(device);
+            expect(snap.identityName).toBe('RB');
+            expect(calls).toBe(2);
+        });
+    });
 });
