@@ -656,7 +656,6 @@ async function bulkMerge(deviceIds) {
         throw err;
     }
     // نقل المراجع ثم حذف المصدر لتجنب التكرار
-    await query('UPDATE subscriptions SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]);
     await query('UPDATE map_points SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]);
     await query('UPDATE tickets SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]).catch(() => {});
     await permanentDeleteDevice(sourceId); // merge: remove source permanently after moving relations
@@ -681,7 +680,6 @@ async function reviewApproval(id, action, reviewerId = null) {
     }
 
     // الرفض يحذف الجهاز المعلّق — نُنظّف أولاً السجلات المرتبطة به حتى لا يمنع المفتاح الخارجي الحذف
-    await query('DELETE FROM subscriptions WHERE device_id = $1', [id]);
     await query('DELETE FROM map_points WHERE device_id = $1', [id]);
     const removed = await deleteDevice(id);
     return { deleted: removed };
@@ -714,7 +712,6 @@ async function permanentDeleteDevice(id) {
     const row = rowRes.rows[0];
     if (!row) return null;
     await query('UPDATE network_routes SET anchor_device_id = NULL WHERE anchor_device_id = $1', [id]);
-    await query('DELETE FROM subscriptions WHERE device_id = $1', [id]);
     await query('DELETE FROM map_points WHERE device_id = $1', [id]);
     const removed = await query('DELETE FROM devices WHERE id = $1 RETURNING id', [id]);
     return removed.rows[0] || null;

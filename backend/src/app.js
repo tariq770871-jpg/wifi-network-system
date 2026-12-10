@@ -34,7 +34,6 @@ const { reportsRoutes } = require('./modules/reports');
 const { signalRoutes } = require('./modules/signal');
 const { networksRoutes } = require('./modules/networks');
 const { devicesRoutes } = require('./modules/devices');
-const { subscriptionsRoutes } = require('./modules/subscriptions');
 const { sitesRoutes } = require('./modules/sites');
 const { networkRoutes } = require('./modules/network-routes');
 // FEATURE: إشعارات Web Push (تصل للهاتف والمتصفح حتى والتاب مغلق)
@@ -227,7 +226,6 @@ app.use('/api/reports', reportsRoutes);
 app.use('/api/signal', signalRoutes);
 app.use('/api/networks', networksRoutes);
 app.use('/api/devices', devicesRoutes);
-app.use('/api/subscriptions', subscriptionsRoutes);
 // FEATURE: الشبكات/المواقع — مبدّل الشبكات في الواجهة يجلب من هنا
 app.use('/api/sites', sitesRoutes);
 // FEATURE: مسارات الشبكة — عتبة السقوط + تأكيد + تنبيهات فورية

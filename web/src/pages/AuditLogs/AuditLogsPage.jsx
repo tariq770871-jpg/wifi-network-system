@@ -23,7 +23,6 @@ const entityLabels = {
   ticket: 'بلاغ',
   network: 'شبكة',
   site: 'موقع',
-  subscription: 'اشتراك',
   network_route: 'مسار شبكة',
   map_point: 'نقطة خريطة',
   tracking: 'تتبع',

@@ -22,7 +22,6 @@ const RESOURCE_SINGULAR = {
     signal: 'signal',
     networks: 'network',
     devices: 'device',
-    subscriptions: 'subscription',
     sites: 'site',
     'network-routes': 'network_route',
     push: 'push',
