@@ -1,6 +1,7 @@
 const { query } = require('../db');
 const { emitToRoles } = require('../realtime');
 const discovery = require('../../modules/devices/discovery.service');
+const scheduledReports = require('../../modules/reports/scheduled-reports.service');
 const logger = require('../utils/logger');
 
 const timers = [];
@@ -256,6 +257,7 @@ function startSchedulers() {
   const checkMs = envInt('DISCONNECT_CHECK_INTERVAL_MS', 60 * 1000);
   const opsMs = envInt('OPS_ALERTS_INTERVAL_MS', 15 * 60 * 1000);
   const syncFallbackMs = envInt('DISCOVERY_SYNC_INTERVAL_MS', 5 * 60 * 1000);
+  const scheduledReportsMs = envInt('SCHEDULED_REPORTS_CHECK_INTERVAL_MS', 60 * 1000);
 
   // Start existing discovery scheduler (uses saved interval from app_settings/UI).
   // Fallback: if scheduler fails to start, run our own 5-min sync loop.
@@ -278,6 +280,7 @@ function startSchedulers() {
     await staleTicketsJob();
     await maintenanceReminderJob();
   }), 45 * 1000);
+  setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
 
   timers.push(setInterval(() => runSafe('disconnect-check', disconnectCheckJob), checkMs));
   timers.push(setInterval(() => runSafe('ops-alerts', async () => {
@@ -285,6 +288,7 @@ function startSchedulers() {
     await staleTicketsJob();
     await maintenanceReminderJob();
   }), opsMs));
+  timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
 
   logger.info('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
 }

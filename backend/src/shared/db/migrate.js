@@ -551,7 +551,26 @@ const migrations = [
     `CREATE INDEX IF NOT EXISTS devices_device_number_trgm_idx ON devices USING gin (device_number gin_trgm_ops)`,
     `CREATE INDEX IF NOT EXISTS devices_customer_name_trgm_idx ON devices USING gin (customer_name gin_trgm_ops)`,
     `CREATE INDEX IF NOT EXISTS devices_serial_number_trgm_idx ON devices USING gin (serial_number gin_trgm_ops)`,
-    `CREATE INDEX IF NOT EXISTS devices_mac_address_trgm_idx ON devices USING gin (mac_address gin_trgm_ops)`
+    `CREATE INDEX IF NOT EXISTS devices_mac_address_trgm_idx ON devices USING gin (mac_address gin_trgm_ops)`,
+
+    // FEATURE: التقارير المجدولة — توليد خادمي دوري مع حفظ آخر نتيجة
+    `CREATE TABLE IF NOT EXISTS scheduled_reports (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        sections JSONB NOT NULL DEFAULT '[]'::jsonb,
+        site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+        interval_hours INTEGER NOT NULL DEFAULT 24 CHECK (interval_hours BETWEEN 1 AND 8760),
+        enabled BOOLEAN NOT NULL DEFAULT true,
+        last_run_at TIMESTAMPTZ,
+        last_status VARCHAR(20),
+        last_error TEXT,
+        last_result JSONB,
+        next_run_at TIMESTAMPTZ,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS scheduled_reports_due_idx ON scheduled_reports (next_run_at) WHERE enabled = true`
 ];
 
 async function migrate() {
