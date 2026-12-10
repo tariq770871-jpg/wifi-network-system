@@ -18,18 +18,19 @@
 - **مستودع GitHub:** `https://github.com/tariq770871-jpg/wifi-network-system.git`
 
 ## آخر تطوير (يُحدَّث بالحرف بعد كل تطوير)
-- **التاريخ/الوقت:** 2026-12-08 09:05:00 +03:00
+- **التاريخ/الوقت:** 2026-12-10 04:10:00 +03:00
 - **المسار الذي تم العمل منه:** `C:\Users\lenovo\wifi-network-system-dev` (نسخة التطوير)
 - **الفرع:** `feat/devices-duplicate-filter` (مرفوع على GitHub، بانتظار PR/CI/الدمج إلى `main`)
-- **commit هذا التطوير:** `c794630` — "feat: add duplicate devices filter (MAC/IP/serial)"
+- **commit هذا التطوير:** `24d67f5` — "feat(devices): router-side Winbox-like Ping (نبض/Ping), scheduler, daily backup scripts, notification_log"
 - **آخر commit على main قبل هذا التطوير:** `100189d` — "docs: record final commit hash in DEV_PROGRESS"
 - **ملخص آخر تطوير (حرفي):**
-  1. تمت إضافة فلتر `duplicates` للأجهزة في الـ backend (`backend/src/modules/devices/devices.service.js`, `devices.controller.js`, `devices.routes.js`) لاكتشاف الأجهزة المكررة التي تتشارك نفس `MAC` (مع تطبيع `:`/`-` والمسافات/الحالة) أو نفس `IP` أو نفس `serial_number` مع جهاز آخر.
-  2. تمت إضافة خيار "مكررة (MAC/IP/تسلسلي)" في فلتر صفحة الأجهزة (`web/src/pages/Devices/DevicesPage.jsx`) ودعم فتحه عبر رابط `?device_filter=duplicates`.
-  3. تمت إضافة عدّاد `devices.duplicates` في `/api/reports/dashboard` (`backend/src/modules/reports/reports.controller.js`) وإظهار رابط "مكررة: N" في الداشبورد يفتح صفحة الأجهزة بالفلتر.
-  4. تمت إضافة اختبار backend في `backend/tests/devices.test.js` لحالة `device_filter=duplicates`.
-  5. التحقق المحلي: `npm run lint` (للملفات المتغيرة) ناجح؛ لم تُشغَّل اختبارات Jest هنا لأن تشغيلها يحتاج DB اختبار محلية/إعداد بيئة (`npm run test:isolated -- tests/devices.test.js` بعد تجهيز `.env`/PostgreSQL). لم يتم لمس الإنتاج المحلي `C:\Users\lenovo\wifi-network-system` ولم يتم لمس قاعدة البيانات/بيانات التشغيل.
-
+  1. تمت إضافة مسار النبض من الراوتر (Winbox-like) في backend: `GET /api/devices/ping/routers` (قائمة الراوترات)، `POST /api/devices/ping` (هدف يدوي IP/Host)، `POST /api/devices/:id/ping` (هدف جهاز موجود)، مع `router_id`/`router_source` و `needs_router_selection` مع قائمة الراوترات عند تعذر التحديد التلقائي؛ صلاحيات admin/support.
+  2. تنفيذ النبض عبر RouterOS API (`backend/src/modules/devices/mikrotik.service.js` `pingFromRouter`) مع fallback SSH (`backend/src/modules/devices/routeros-ssh.service.js` `pingFromRouterSsh`).
+  3. واجهة الـ web: تبويب "نبض / Ping" داخل صفحة الأجهزة + تبويب/مسار منفرد (`/devices/ping`) بملء IP/Host يدوي + اختيار الراوتر + اختيار جهاز موجود + عرض النتيجة (sent/received/loss/avg/min/max RTT)؛ زر "نبض / Ping" في أفعال الصفوف وفي تفاصيل الجهاز (Admin/Support فقط). خدمة الـ web: `pingRouters`/`pingDevice`/`pingTarget` مع payloads صحيحة.
+  4. جدولة تشغيل داخلي (`backend/src/shared/services/scheduler.service.js`, مفعّلة في `backend/src/app.js`): sync كل 5 دقائق + فحص disconnect كل دقيقة + تذكير صيانة طويلة؛ scripts `scripts/backup-db-daily.ps1` و`scripts/register-backup-task.ps1` (pg_dump يومي + تنظيف 30 يوم عبر Task Scheduler).
+  5. جدول dedupe للإشعارات عبر `notification_log` (migration في `backend/src/shared/db/migrate.js`) واستخدامه في إشعارات الاكتشاف/الانقطاع (داخل الـ night-quiet)؛ مع تحديد فترة discovery الافتراضية 5m.
+  6. زيادة حد القائمة غير المحدودة إلى 5000 في `backend/src/modules/devices/devices.service.js`.
+  7. التحقق: `node --check` على جميع الملفات backend المتغيرة ناجح؛ `npm run build` في `web` ناجح. لم يُمس الإنتاج (`C:\\Users\\lenovo\\wifi-network-system`) ولم تُستخدم/تُعدل DB الإنتاج.
 ## حالة النظام/المزامنة وقت هذا السجل
 - **GitHub `origin/main`:** عند `100189d` (آخر سجل سابق). هذا التطوير على فرع `feat/devices-duplicate-filter`.
 - **المحلي الرئيسي (إنتاج):** `C:\Users\lenovo\wifi-network-system` على `main` عند `e6f99bb`، **لم يُسحب عليه التحديث** (آمن، بدون لمس التشغيل/DB).
@@ -69,6 +70,7 @@ Invoke-WebRequest -Uri "http://localhost:3000/health" -UseBasicParsing | Select-
 ```
 
 ## سجل التاريخ
+- 2026-12-10 04:10:00 +03:00 — (feat/devices-duplicate-filter / 24d67f5) إضافة نبض/Ping من الراوتر (Winbox-like): endpoints router-based + تبويب/صفحة Ping + زر نبض في الصفوف/التفاصيل + اختيار راوتر/هدف يدوي + scheduler + scripts نسخ احتياطي يومي + notification_log + رفع حد الأجهزة إلى 5000. تحقق: node --check + web build. لم يُمس الإنتاج.
 - 2026-12-08 08:29:29 +03:00 — إنشاء نسخة التطوير `C:\Users\lenovo\wifi-network-system-dev` + إنشاء ملف `DEV_PROGRESS.md` لتتبع آخر تطوير ونقل التحديثات بأمان. (لا تغيير على الإنتاج/DB)
 
 

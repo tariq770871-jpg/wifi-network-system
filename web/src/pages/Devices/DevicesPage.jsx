@@ -927,20 +927,23 @@ export default function DevicesPage() {
         >
           الأجهزة
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('ping')}
-          aria-pressed={activeTab === 'ping'}
-          className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${
-            activeTab === 'ping'
-              ? 'bg-purple-600 text-white border-purple-600'
-              : 'bg-white dark:bg-gray-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30 hover:bg-purple-50 dark:hover:bg-purple-500/10'
-          }`}
-        >
-          نبض / Ping
-        </button>
+        {(isAdmin || canReview) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('ping')}
+            aria-pressed={activeTab === 'ping'}
+            className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${
+              activeTab === 'ping'
+                ? 'bg-purple-600 text-white border-purple-600'
+                : 'bg-white dark:bg-gray-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30 hover:bg-purple-50 dark:hover:bg-purple-500/10'
+            }`}
+          >
+            نبض / Ping
+          </button>
+        )}
       </div>
       {activeTab === 'ping' && <PingPanel />}
+      {activeTab === 'devices' && (<>
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
@@ -1770,6 +1773,7 @@ export default function DevicesPage() {
         />,
         document.body
       )}
+      </>)}
 
       {/* FEATURE: نافذة تأكيد موحّدة لكل عمليات الحذف والتحويل */}
       <ConfirmDialog
