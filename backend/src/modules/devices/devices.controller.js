@@ -611,8 +611,9 @@ const pingTarget = async (req, res) => {
         if (picked.error) return error(res, picked.error, picked.status || 400, { needs_router_selection: !!picked.needsRouterSelection, routers: (picked.routers || []).map(r => ({ id: r.id, name: r.name, ip_address: r.ip_address, router_source: r.router_source })) });
 
         const mikrotik = require('./mikrotik.service');
-        const result = await mikrotik.pingFromRouter(picked.router, norm.target, { count: 60 });
-        return success(res, { ...result, source_mode: 'router' }, result.reachable ? 'الهدف يستجيب للنبض (Ping)' : 'لا يوجد رد من الهدف');
+        const count = Math.min(300, Math.max(10, Number(req.body?.count) || 60));
+        const result = await mikrotik.pingFromRouter(picked.router, norm.target, { count });
+        return success(res, { ...result, source_mode: 'router', count_used: count }, result.reachable ? 'الهدف يستجيب للنبض (Ping)' : 'لا يوجد رد من الهدف');
     } catch (err) {
         respondError(req, res, err);
     }
@@ -631,8 +632,9 @@ const pingDevice = async (req, res) => {
         if (picked.error) return error(res, picked.error, picked.status || 400, { needs_router_selection: !!picked.needsRouterSelection, routers: (picked.routers || []).map(r => ({ id: r.id, name: r.name, ip_address: r.ip_address, router_source: r.router_source })) });
 
         const mikrotik = require('./mikrotik.service');
-        const result = await mikrotik.pingFromRouter(picked.router, norm.target, { count: 60 });
-        return success(res, { ...result, device_id: device.id, device_name: device.name, source_mode: 'router' }, result.reachable ? 'الجهاز يستجيب للنبض (Ping)' : 'لا يوجد رد من الجهاز');
+        const count = Math.min(300, Math.max(10, Number(req.body?.count) || 60));
+        const result = await mikrotik.pingFromRouter(picked.router, norm.target, { count });
+        return success(res, { ...result, device_id: device.id, device_name: device.name, source_mode: 'router', count_used: count }, result.reachable ? 'الجهاز يستجيب للنبض (Ping)' : 'لا يوجد رد من الجهاز');
     } catch (err) {
         respondError(req, res, err);
     }

@@ -10,6 +10,7 @@ export default function PingPanel() {
   const [target, setTarget] = useState('')
   const [deviceId, setDeviceId] = useState('')
   const [routerId, setRouterId] = useState('')
+  const [count, setCount] = useState('60')
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [selectionNeeded, setSelectionNeeded] = useState(false)
@@ -34,6 +35,7 @@ export default function PingPanel() {
 
   const applyRouterToPayload = (payload) => {
     if (routerId) payload.router_id = Number(routerId)
+    payload.count = Number(count) || 60
     return payload
   }
 
@@ -72,9 +74,10 @@ export default function PingPanel() {
     setError(null)
     setResult(null)
     try {
-      // pingDevice يستخدم IP الجهاز كهدف تلقائياً؛ يمكن إضافة router_id فقط
+      // pingDevice يستخدم IP الجهاز كهدف تلقائياً؛ يمكن إضافة router_id/count فقط
       const withRouter = {}
       if (routerId) withRouter.router_id = Number(routerId)
+      withRouter.count = Number(count) || 60
       const res = await devicesApi.pingDevice(deviceId, withRouter)
       setResult(res && res.data ? res.data : null)
     } catch (err) {
@@ -105,7 +108,8 @@ export default function PingPanel() {
         </div>
         <div className="text-gray-600 dark:text-gray-300">الهدف: {r.target || '—'}</div>
         {r.router_name ? <div className="text-gray-600 dark:text-gray-300">الراوتر: {r.router_name}{r.router_ip ? ` (${r.router_ip})` : ''}</div> : null}
-        <div className="text-gray-600 dark:text-gray-300">الإرسال: {r.sent ?? '—'} · الاستجابة: {r.received ?? '—'} · فقدان: {r.packet_loss_pct ?? '—'}%</div>
+        <div className="text-gray-600 dark:text-gray-300">الإرسال: {r.sent ?? '—'} · الاستجابة: {r.received ?? '—'} · فقدان: <span className={(Number(r.packet_loss_pct) || 0) > 0 ? 'text-red-600 font-bold' : 'text-emerald-600 font-bold'}>{r.packet_loss_pct ?? '—'}%</span></div>
+        {r.count_used != null ? <div className="text-gray-600 dark:text-gray-300">عدد الحزم: {r.count_used}</div> : null}
         {r.avg_ms != null ? <div className="text-gray-600 dark:text-gray-300">متوسط RTT: {r.avg_ms} ms</div> : null}
         {r.min_ms != null ? <div className="text-gray-600 dark:text-gray-300">أدنى RTT: {r.min_ms} ms</div> : null}
         {r.max_ms != null ? <div className="text-gray-600 dark:text-gray-300">أعلى RTT: {r.max_ms} ms</div> : null}
@@ -128,7 +132,7 @@ export default function PingPanel() {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm text-gray-700 dark:text-gray-300">
           <span>جهاز (اختياري)</span>
           <select
@@ -166,6 +170,20 @@ export default function PingPanel() {
             {routers.map((r) => (
               <option key={r.id} value={r.id}>{r.name}{r.ip_address ? ` (${r.ip_address})` : ''}</option>
             ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm text-gray-700 dark:text-gray-300">
+          <span>مدة/دقة النبض</span>
+          <select
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+            className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 px-2 py-1.5"
+          >
+            <option value="30">30 حزمة (~30 ثانية)</option>
+            <option value="60">60 حزمة (~دقيقة) - موصى به</option>
+            <option value="120">120 حزمة (~دقيقتين)</option>
+            <option value="300">300 حزمة (~5 دقائق) - أدق</option>
           </select>
         </label>
       </div>
