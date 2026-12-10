@@ -267,3 +267,22 @@ pm run build للويب (نجح).
 - `start-system.ps1` كان يعيد تشغيل nodemon+Vite ويحوّل Funnel إلى 5173 عند كل إقلاع → أصبح وضع إنتاج: node مباشر + Funnel إلى 3000 + Cloudflare احتياطي (لا Vite/nodemon).
 - `start-backend-service.ps1`: يزيل تلقائياً أي nodemon/npm dev يحتجز المنفذ 3000 ثم يشغّل خدمة الإنتاج.
 - استُبدل nodemon القديم (UAC مرة واحدة) → الخادم الآن تحت مهمة `WiFiNetworkBackend` (نتيجة 0) والسجلات في `logs/backend-service.log`، و5173 مغلق.
+
+---
+
+## تحديث (2026-12-10) — المرحلة 2 (جزئية): جلسة 72 ساعة + سجل تدقيق كامل
+
+### 1) تقليص مدة الجلسة من 7 أيام إلى 72 ساعة (commit a40d68e)
+- `SESSION_TTL_HOURS` في `config/index.js` (افتراضي 72، محدود 1–168): JWT `expiresIn` وكوكي "تذكرني" (`Max-Age`) بنفس المدة؛ بلا "تذكرني" يبقى كوكي جلسة متصفح.
+- `.env.example` موثّق؛ `dev/.env` و`prod/.env` مضبوطان صراحة على 72 (نسخة prod: `backups/env/backend.env.20261210_234505.bak`).
+- ملاحظة: الجلسات الصادرة قبل النشر تبقى صالحة حتى انتهاء توكنها القديم (JWT بلا حالة) — تسجيلات الدخول الجديدة 72 ساعة.
+
+### 2) سجل تدقيق كامل Audit Log — DB + واجهة (commit 6393ee9)
+- جدول `audit_logs` (migration idempotent في `migrate.js`): لقطة فاعل (user_id/username/role)، action، entity/type+id، method/path، status، IP، user-agent، details اختيارية مُقنّعة — **لا جسم طلب أبداً** (لا كلمات مرور/صور). فشل الكتابة لا يكسر الطلب.
+- التقاط عام (`audit-log.js`): كل POST/PUT/PATCH/DELETE موثَّق بعد المصادقة (نجاحاً وفشلاً 403) باشتقاق action من المسار (`device.restore`, `user.update_map_layer`, `device.bulk_route`...). عند `finish` يُلتقط المسار الكامل قبل قصّ الـmount.
+- صريح: `auth.login` نجاحاً/فشلاً، `auth.logout` (بتوثيق التوكن)، `auth.login_rate_limited` عند حظر 429 — مع منع الازدواج عبر `req._auditLogged`.
+- API: `GET /api/audit-logs` و`/:id` للمدير فقط، ترقيم وفلاتر (بحث/user/action/entity/status class/تاريخ).
+- واجهة: صفحة `/audit-logs` للمدير فقط (رابط في القائمة الجانبية) بفلاتر وتفاصيل قابلة للتوسيع وترقيم؛ SW ‏v14.
+
+- **التحقق:** lint نظيف + **340/340 اختباراً (28 حزمة)** + بناء web ناجح. فحص حي عبر Funnel: دخول 200 مع JWT ‏259200 ثانية وكوكي `Max-Age=259200`، صفحة `/audit-logs` ‏200، audit بلا مصادقة 401، سجلات `auth.login/login_failed/update_profile/logout` ظهرت بالـIP الحقيقي وبدون كلمات مرور، LAN ‏200، ولا `Audit log write failed` في السجلات.
+- **الإنتاج:** نسخة DB ‏`backups/db/wifi_network_20261210_234454.dump` → مزامنة `6393ee9` → بناء web → `npm run migrate` (الجدول أُنشئ) → ضبط `SESSION_TTL_HOURS=72` → إعادة تشغيل الخادم (PID جديد + مجدول يعمل). متبقي لاحقاً من المرحلة 2: JWT refresh، ‏2FA، خصوصية الريبو.
