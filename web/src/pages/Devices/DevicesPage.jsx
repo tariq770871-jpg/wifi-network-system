@@ -303,6 +303,7 @@ export default function DevicesPage() {
   const [deviceFilter, setDeviceFilter] = useState('')
   // FEATURE: فلتر المسار + تحديد متعدد للنقل الجماعي
   const [routeFilter, setRouteFilter] = useState('')
+  const [branchFilter, setBranchFilter] = useState('')
   const [selectedIds, setSelectedIds] = useState([])
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkRouteId, setBulkRouteId] = useState('')
@@ -405,11 +406,12 @@ export default function DevicesPage() {
     ...(selectedSiteId !== 'all' && !(routeFilter && routeFilter !== 'none') ? { site_id: Number(selectedSiteId) } : {}),
     // FEATURE: فلتر المسار — 'none' للأجهزة غير المُصنّفة
     ...(routeFilter ? { route_id: routeFilter } : {}),
+    ...(branchFilter ? { branch_id: branchFilter } : {}),
     // FEATURE: الترتيب يُطبَّق على الخادم قبل LIMIT/OFFSET — لا يقتصر على الصفحة الحالية
     ...(sort.by ? { sort_by: sort.by, sort_dir: sort.dir } : {}),
     // FEATURE: عرض كل الأجهزة المطابقة للفلتر بلا تقطيع صفحات
     all: true,
-  }), [search, statusFilter, typeFilter, sourceFilter, deviceFilter, routeFilter, sort.by, sort.dir, selectedSiteId])
+  }), [search, statusFilter, typeFilter, sourceFilter, deviceFilter, routeFilter, branchFilter, sort.by, sort.dir, selectedSiteId])
 
   const handleSort = (field) => {
     setSort((prev) => prev.by === field
@@ -481,6 +483,7 @@ export default function DevicesPage() {
       return
     }
     setRouteFilter('')
+    setBranchFilter('')
     setSelectedIds([])
     setBulkRouteId('')
   }, [selectedSiteId])
@@ -490,6 +493,7 @@ export default function DevicesPage() {
     if (routesData && routeFilter && routeFilter !== 'none'
         && !visibleRoutes.some((r) => String(r.id) === routeFilter) && !pickedRouteId) {
       setRouteFilter('')
+      setBranchFilter('')
     }
   }, [routesData, visibleRoutes, routeFilter, pickedRouteId])
 
@@ -600,6 +604,17 @@ export default function DevicesPage() {
   })
 
   // FEATURE: حذف جماعي للأجهزة المحددة (admin فقط)
+  const bulkAssignBranchMutation = useMutation({
+    mutationFn: (branchId) => devicesApi.bulkBranch(selectedIds, branchId),
+    onSuccess: (resp) => {
+      qc.invalidateQueries({ queryKey: ['devices'] })
+      toast.success(resp?.data?.message || 'تم تحديث الفرع للأجهزة المحددة')
+      setSelectedIds([])
+      setBulkMenuOpen(false)
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل تعيين الفرع')
+  })
+
   const bulkSetReviewMutation = useMutation({
     mutationFn: (inReview) => Promise.all(selectedIds.map((id) => devicesApi.setReview(id, inReview))),
     onSuccess: (_r, inReview) => {
@@ -850,7 +865,7 @@ export default function DevicesPage() {
     onError: (err) => toast.error(err.response?.data?.error || 'تعذر تحديث فترة الجلب التلقائي'),
   })
 
-  const activeFilters = [statusFilter, typeFilter, sourceFilter, deviceFilter, routeFilter].filter(Boolean).length
+  const activeFilters = [statusFilter, typeFilter, sourceFilter, deviceFilter, routeFilter, branchFilter].filter(Boolean).length
 
   const buildPdfMeta = (scopeLabel) => {
     const siteLabel = selectedSiteId === 'all'
@@ -1234,11 +1249,17 @@ export default function DevicesPage() {
             مكررة
           </button>
           {/* FEATURE: فلتر المسار — كل المسارات / مسار محدد / بدون مسار */}
-          <select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)} aria-label="تصفية بالمسار"
+          <select value={routeFilter} onChange={(e) => { setRouteFilter(e.target.value); setBranchFilter('') }} aria-label="تصفية بالمسار"
             className="px-3 py-2.5 rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 outline-none focus:ring-2 focus:ring-indigo-400/40">
             <option value="">كل المسارات</option>
             <option value="none">بدون مسار / غير مصنّف</option>
             {visibleRoutes.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
+          </select>
+          <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} aria-label="فلترة حسب الفرع"
+            className="px-3 py-2.5 rounded-xl text-xs font-bold border border-violet-200 dark:border-violet-500/30 bg-violet-50/50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 outline-none focus:ring-2 focus:ring-violet-400/40">
+            <option value="">كل الفروع</option>
+            <option value="none">بدون فرع</option>
+            {branches.map((b) => <option key={b.id} value={String(b.id)}>{b.route_name ? b.route_name + ' / ' : ''}{b.name}</option>)}
           </select>
           <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value) }} aria-label="تصفية بالحالة"
             className="px-3 py-2.5 rounded-xl text-xs font-medium border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/60 text-gray-700 dark:text-gray-200 outline-none focus:ring-2 focus:ring-primary/40">
@@ -1307,7 +1328,7 @@ export default function DevicesPage() {
           </div>
           {activeFilters > 0 && (
             <button
-              onClick={() => { setStatusFilter(''); setTypeFilter(''); setSourceFilter(''); setDeviceFilter(''); setRouteFilter('') }}
+              onClick={() => { setStatusFilter(''); setTypeFilter(''); setSourceFilter(''); setDeviceFilter(''); setRouteFilter(''); setBranchFilter('') }}
               className="px-3 py-2.5 rounded-xl text-xs font-medium text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
             >
               مسح التصفية ({activeFilters})
@@ -1445,6 +1466,15 @@ export default function DevicesPage() {
                   دمج جهازين...
                 </button>
                                 <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { if(!branchFilter || branchFilter==='none'){ toast.error('اختر فرعاً من فلتر الفروع أولاً'); return; } bulkAssignBranchMutation.mutate(branchFilter); }}>
+                  نقل للفرع المحدد (حسب الفلتر)
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { bulkAssignBranchMutation.mutate(null); }}>
+                  إزالة الفرع من المحدد
+                </button>
+                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
                   onClick={() => { bulkSetReviewMutation.mutate(true); }}>
                   نقل للمراجعة
                 </button>
