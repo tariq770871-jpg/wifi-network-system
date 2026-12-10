@@ -517,7 +517,29 @@ const migrations = [
     )`,
     `CREATE INDEX IF NOT EXISTS network_branches_route_idx ON network_branches (route_id)`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS branch_id INTEGER REFERENCES network_branches(id) ON DELETE SET NULL`,
-    `CREATE INDEX IF NOT EXISTS devices_branch_id_idx ON devices (branch_id)`
+    `CREATE INDEX IF NOT EXISTS devices_branch_id_idx ON devices (branch_id)`,
+
+    // FEATURE: سجل التدقيق الكامل — من فعل ماذا ومتى ومن أي IP (للإدارة فقط)
+    // user_id/username لقطة وقت الحدث لتبقى بعد حذف المستخدم، ولا يُخزَّن جسم الطلب أبداً (أسرار/صور)
+    `CREATE TABLE IF NOT EXISTS audit_logs (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        username VARCHAR(80),
+        role VARCHAR(20),
+        action VARCHAR(80) NOT NULL,
+        entity_type VARCHAR(50),
+        entity_id VARCHAR(80),
+        method VARCHAR(10) NOT NULL,
+        path VARCHAR(300) NOT NULL,
+        status_code INTEGER NOT NULL,
+        ip VARCHAR(64),
+        user_agent VARCHAR(300),
+        details JSONB,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs (created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS audit_logs_user_id_idx ON audit_logs (user_id)`,
+    `CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs (action)`
 ];
 
 async function migrate() {

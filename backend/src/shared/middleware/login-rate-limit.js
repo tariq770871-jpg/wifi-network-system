@@ -8,6 +8,7 @@
  * - في الاختبارات يُرفع الحد تلقائياً كي لا تتأثر الحزم.
  */
 const rateLimit = require('express-rate-limit');
+const AuditService = require('../../modules/audit/audit.service');
 
 const { ipKeyGenerator } = rateLimit;
 const DEFAULT_MAX = 10;
@@ -30,6 +31,25 @@ function createLoginLimiter({ max } = {}) {
         legacyHeaders: false,
         keyGenerator: loginKey,
         message: { success: false, error: 'محاولات دخول كثيرة جداً، حاول بعد 15 دقيقة' },
+        // كل محاولة محظورة تُدقَّق في سجل التدقيق قبل الرد (هجوم محتمل)
+        handler: async (req, res, next, options) => {
+            req._auditLogged = true;
+            await AuditService.logAudit({
+                user_id: null,
+                username: String(req.body?.username || '').slice(0, 50) || null,
+                role: null,
+                action: 'auth.login_rate_limited',
+                entity_type: 'auth',
+                entity_id: null,
+                method: req.method,
+                path: String(req.originalUrl || req.path || '').split('?')[0],
+                status_code: options.statusCode,
+                ip: req.ip,
+                user_agent: req.headers?.['user-agent'],
+                details: null,
+            });
+            res.status(options.statusCode).json(options.message);
+        },
     });
 }
 

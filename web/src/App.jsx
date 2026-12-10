@@ -19,6 +19,7 @@ const PingPage = lazy(() => import('./pages/Devices/PingPage'))
 const ReportsPage = lazy(() => import('./pages/Reports/ReportsPage'))
 const SettingsPage = lazy(() => import('./pages/Settings/SettingsPage'))
 const UsersPage = lazy(() => import('./pages/Users/UsersPage'))
+const AuditLogsPage = lazy(() => import('./pages/AuditLogs/AuditLogsPage'))
 // FEATURE: الشبكات/المواقع — صفحة إدارة الشبكات (مبدّل التنقل بين الشبكات في الهيدر)
 const SitesPage = lazy(() => import('./pages/Sites/SitesPage'))
 // FEATURE: مسارات الشبكة — عتبة السقوط والتأكيد والتنبيهات الفورية
@@ -111,6 +112,11 @@ function App() {
                 <Route
                   path="/users"
                   element={<RoleRoute roles={['admin']}><UsersPage /></RoleRoute>}
+                />
+                {/* FEATURE: سجل التدقيق — للمدير فقط */}
+                <Route
+                  path="/audit-logs"
+                  element={<RoleRoute roles={['admin']}><AuditLogsPage /></RoleRoute>}
                 />
                 {/* FEATURE: الشبكات/المواقع — القراءة للجميع، الإضافة/التعديل/الحذف للمدير (مفروضة في الخلفية) */}
                 <Route path="/sites" element={<SitesPage />} />

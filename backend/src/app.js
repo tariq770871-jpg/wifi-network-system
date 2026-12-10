@@ -21,6 +21,7 @@ const { setIo } = require('./shared/realtime');
 const errorHandler = require('./shared/middleware/errorHandler');
 const docsAuth = require('./shared/middleware/docs-auth');
 const { loginLimiter } = require('./shared/middleware/login-rate-limit');
+const { auditLog } = require('./shared/middleware/audit-log');
 const { isAllowedOrigin } = require('./shared/utils/origin');
 
 const { authRoutes } = require('./modules/auth');
@@ -40,6 +41,7 @@ const { networkRoutes } = require('./modules/network-routes');
 const { pushRoutes } = require('./modules/push');
 // FEATURE: فحص حالة النظام (سجل الأخطاء + المزامنة) — للإعدادات فقط
 const { systemRoutes } = require('./modules/system');
+const { auditRoutes } = require('./modules/audit');
 
 const specs = require('./shared/swagger');
 
@@ -173,6 +175,9 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
+// AUDIT: سجل تدقيق كل العمليات المعدِّلة (يُسجَّل عند finish بعد تعيين req.user في المسارات)
+app.use(auditLog);
+
 // SECURITY: حد محاولات الدخول (10 فاشلة/15د لكل مستخدم+IP) — الناجحة لا تُحتسب
 app.use('/api/auth/login', loginLimiter);
 
@@ -230,6 +235,7 @@ app.use('/api/network-routes', networkRoutes);
 // FEATURE: إشعارات Web Push — الاشتراك/المفتاح العام/الحالة
 app.use('/api/push', pushRoutes);
 app.use('/api/system', systemRoutes);
+app.use('/api/audit-logs', auditRoutes);
 
 // TEST-LINK: خدمة واجهة React المبنية (web/dist) من نفس الخادم — للنسخة التجريبية فقط
 const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');

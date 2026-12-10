@@ -1,6 +1,6 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../hooks/useAuth'
-import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity } from 'lucide-react'
+import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -158,6 +158,7 @@ const allNavItems = [
   { path: '/routes', labelKey: 'nav.routes', icon: GitBranch, roles: ['admin','support','technician'] },
   { path: '/reports', labelKey: 'nav.reports', icon: BarChart3, roles: ['admin','support'] },
   { path: '/users', labelKey: 'nav.users', icon: UsersIcon, roles: ['admin'] },
+{ path: '/audit-logs', labelKey: 'nav.auditLogs', icon: ScrollText, roles: ['admin'] },
   { path: '/settings', labelKey: 'nav.settings', icon: Settings, roles: ['admin','support','technician'] },
 ]
 

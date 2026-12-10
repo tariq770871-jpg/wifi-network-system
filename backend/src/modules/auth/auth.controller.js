@@ -1,4 +1,6 @@
 const AuthService = require('./auth.service');
+const jwt = require('jsonwebtoken');
+const AuditService = require('../audit/audit.service');
 const { success, respondError } = require('../../shared/utils/response');
 const config = require('../../shared/config');
 const logger = require('../../shared/utils/logger');
@@ -16,6 +18,18 @@ const cookieBase = {
     path: '/',
 };
 const sessionTtlMs = config.jwt.ttlMs || (72 * 60 * 60 * 1000);
+
+// تدقيق أحداث المصادقة في DB (يمنع الـ middleware العام من تسجيلها مكرراً)
+async function auditAuthEvent(req, entry) {
+    req._auditLogged = true;
+    await AuditService.logAudit({
+        method: req.method,
+        path: String(req.originalUrl || req.path || '').split('?')[0],
+        ip: req.ip,
+        user_agent: req.headers?.['user-agent'],
+        ...entry,
+    });
+}
 
 /**
  * @swagger
@@ -80,6 +94,16 @@ const login = async (req, res) => {
             ...cookieBase,
             ...(remember ? { maxAge: sessionTtlMs } : {}), // بلا maxAge = كوكي جلسة ينتهي بإغلاق المتصفح
         });
+        await auditAuthEvent(req, {
+            user_id: result.user?.id,
+            username: result.user?.username,
+            role: result.user?.role,
+            action: 'auth.login',
+            entity_type: 'auth',
+            entity_id: null,
+            status_code: 200,
+            details: { remember },
+        });
         logger.info('Login success', {
             ip: req.ip,
             user_id: result.user?.id,
@@ -88,6 +112,17 @@ const login = async (req, res) => {
         });
         success(res, result, req.t('LOGGED_IN'));
     } catch (err) {
+        const statusCode = err.statusCode || 401;
+        await auditAuthEvent(req, {
+            user_id: null,
+            username: String(req.body?.username || '').slice(0, 50) || null,
+            role: null,
+            action: 'auth.login_failed',
+            entity_type: 'auth',
+            entity_id: null,
+            status_code: statusCode,
+            details: null,
+        });
         // تدقيق خفيف لمحاولات الدخول الفاشلة — بدون كلمات المرور
         logger.warn('Login failed', {
             ip: req.ip,
@@ -108,7 +143,25 @@ const login = async (req, res) => {
  *       200: { description: تم تسجيل الخروج }
  */
 const logout = async (req, res) => {
+    // هوية الفاعل من التوكن الموثّق (كوكي أو Bearer) — بلا توثيق تبقى مجهولة
+    let actor = { user_id: null, username: null, role: null };
+    try {
+        const token = req.headers.authorization?.split(' ')[1] || req.cookies?.token;
+        const decoded = token ? jwt.verify(token, config.jwt.secret) : null;
+        if (decoded?.userId) {
+            actor = { user_id: decoded.userId, username: decoded.username || null, role: decoded.role || null };
+        }
+    } catch { /* توكن منتهٍ/غير صالح — يُسجَّل بلا هوية */ }
+
     res.clearCookie(AUTH_COOKIE, { ...cookieBase });
+    await auditAuthEvent(req, {
+        ...actor,
+        action: 'auth.logout',
+        entity_type: 'auth',
+        entity_id: null,
+        status_code: 200,
+        details: null,
+    });
     success(res, null, req.t('OK'));
 };
 
