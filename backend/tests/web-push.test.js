@@ -12,6 +12,7 @@ const { app } = require('../src/app');
 const config = require('../src/shared/config');
 const { query } = require('../src/shared/db');
 const pushService = require('../src/modules/push/push.service');
+const { createAuthenticatedUser } = require('./helpers/auth');
 
 describe('إشعارات Web Push', () => {
     let adminToken;
@@ -26,7 +27,13 @@ describe('إشعارات Web Push', () => {
 
     beforeAll(async () => {
         const admins = await query("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
-        adminToken = jwt.sign({ userId: admins.rows[0].id }, config.jwt.secret, { expiresIn: '1h' });
+        if (admins.rows.length) {
+            adminToken = jwt.sign({ userId: admins.rows[0].id }, config.jwt.secret, { expiresIn: '1h' });
+        } else {
+            // مستقل عن ترتيب الحزم: أنشئ مدير اختبار عند غياب أي مدير (كان يعتمد على حزم سابقة)
+            const created = await createAuthenticatedUser({ role: 'admin', prefix: 'pushadm' });
+            adminToken = created.token;
+        }
         await query('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
     });
 
