@@ -8,7 +8,7 @@ const { success, respondError } = require('../../shared/utils/response');
 const { getDiscoveryStatus } = require('../devices/discovery.service');
 
 // المسار النسبي من backend/src/modules/system إلى مجلد logs في جذر المشروع
-const LOG_PATH = path.resolve(__dirname, '../../../../logs/backend.err.log');
+const LOG_PATH = path.resolve(__dirname, '../../../../logs/backend-service.err.log');
 const MAX_READ_BYTES = 2000;
 const MAX_EXCERPT = 800;
 
