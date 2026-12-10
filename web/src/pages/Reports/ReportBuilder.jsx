@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import api from '../../services/api'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
-import { useSiteStore } from '../../store/site.store'
+import { sitesApi } from '../../services/sites.service'
 import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw } from 'lucide-react'
 import { toast } from '../../components/ui/Toast'
 
@@ -32,7 +32,8 @@ function toCsvValue(v) {
 }
 
 export default function ReportBuilder({ currentSiteId }) {
-  const { sites } = useSiteStore()
+  const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:200 }).then(r=>r.data) })
+  const sites = Array.isArray(sitesData?.items) ? sitesData.items : (Array.isArray(sitesData) ? sitesData : (sitesData?.data?.items || sitesData?.data || []))
   const [sections, setSections] = useState(['devices', 'tickets', 'routes', 'branches'])
   const [siteId, setSiteId] = useState(currentSiteId || '')
   const [routeId, setRouteId] = useState('')
