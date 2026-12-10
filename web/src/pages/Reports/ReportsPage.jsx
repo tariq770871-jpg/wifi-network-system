@@ -6,6 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Inbox } from 'lucide-react'
 import StatCard from '../../components/StatCard'
 import ReportBuilder from './ReportBuilder'
+import ScheduledReports from './ScheduledReports'
 import { Skeleton, TableSkeleton } from '../../components/Skeleton'
 
 const COLORS = ['#4CAF50', '#FF9800', '#2196F3', '#9C27B0', '#F44336']
@@ -66,6 +67,8 @@ export default function ReportsPage() {
       </div>
 
       <ReportBuilder currentSiteId={selectedSiteId !== 'all' ? selectedSiteId : ''} />
+
+      <ScheduledReports />
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
