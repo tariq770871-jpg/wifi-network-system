@@ -539,7 +539,18 @@ const migrations = [
     )`,
     `CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs (created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS audit_logs_user_id_idx ON audit_logs (user_id)`,
-    `CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs (action)`
+    `CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs (action)`,
+
+    // PERFORMANCE: فهارس trigram حقيقية (GIN) لبحث ILIKE — الفهرس القديم devices_name_trgm_idx
+    // كان btree عادياً باسم مضلل لا يفيد أي ILIKE. نُسقطه ونعيد إنشاءه GIN بنفس الاسم،
+    // ونضيف أعمدة البحث الرئيسية في قائمة الأجهزة. إضافة pg_trgm تتطلب امتياز إنشاء الإضافات.
+    `CREATE EXTENSION IF NOT EXISTS pg_trgm`,
+    `DROP INDEX IF EXISTS devices_name_trgm_idx`,
+    `CREATE INDEX IF NOT EXISTS devices_name_trgm_idx ON devices USING gin (name gin_trgm_ops)`,
+    `CREATE INDEX IF NOT EXISTS devices_device_number_trgm_idx ON devices USING gin (device_number gin_trgm_ops)`,
+    `CREATE INDEX IF NOT EXISTS devices_customer_name_trgm_idx ON devices USING gin (customer_name gin_trgm_ops)`,
+    `CREATE INDEX IF NOT EXISTS devices_serial_number_trgm_idx ON devices USING gin (serial_number gin_trgm_ops)`,
+    `CREATE INDEX IF NOT EXISTS devices_mac_address_trgm_idx ON devices USING gin (mac_address gin_trgm_ops)`
 ];
 
 async function migrate() {

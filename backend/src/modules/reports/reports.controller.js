@@ -67,7 +67,27 @@ const getDashboardStats = async (req, res) => {
         `, ticketsParams);
 
         // مزامنة التبويبات: الداشبورد يعكس الأجهزة ونقاط الخريطة لحظياً
+        // PERFORMANCE: كشف التكرارات بتجميع GROUP BY على مفاتيح مطبّعة (كان 3 EXISTS مترابطة لكل صف = O(N²)، ~3.4s على الإنتاج).
+        // الدلالة محفوظة حرفياً: التكرار يُكتشف عالمياً بلا فلتر موقع، والعدّ النهائي يُحصى على نطاق الموقع المطلوب فقط.
         const devicesStats = await query(`
+            WITH norm AS (
+                SELECT d.id, d.site_id,
+                    CASE WHEN d.mac_address IS NOT NULL AND BTRIM(d.mac_address) <> '' THEN LOWER(REPLACE(REPLACE(BTRIM(d.mac_address), ':', ''), '-', '')) END AS mac_key,
+                    CASE WHEN d.ip_address IS NOT NULL AND BTRIM(d.ip_address) <> '' THEN BTRIM(d.ip_address) END AS ip_key,
+                    CASE WHEN d.serial_number IS NOT NULL AND BTRIM(d.serial_number) <> '' THEN LOWER(BTRIM(d.serial_number)) END AS serial_key
+                FROM devices d
+            ),
+            dup_ids AS (
+                SELECT id FROM norm WHERE mac_key IS NOT NULL AND mac_key IN (SELECT mac_key FROM norm WHERE mac_key IS NOT NULL GROUP BY mac_key HAVING COUNT(*) > 1)
+                UNION
+                SELECT id FROM norm WHERE ip_key IS NOT NULL AND ip_key IN (SELECT ip_key FROM norm WHERE ip_key IS NOT NULL GROUP BY ip_key HAVING COUNT(*) > 1)
+                UNION
+                SELECT id FROM norm WHERE serial_key IS NOT NULL AND serial_key IN (SELECT serial_key FROM norm WHERE serial_key IS NOT NULL GROUP BY serial_key HAVING COUNT(*) > 1)
+            ),
+            dup_count AS (
+                SELECT COUNT(*)::int AS c FROM dup_ids
+                ${siteId ? 'WHERE id IN (SELECT id FROM devices WHERE site_id = $1)' : ''}
+            )
             SELECT
                 COUNT(*)::int AS total,
                 COUNT(CASE WHEN status = 'online' THEN 1 END)::int AS online,
@@ -78,18 +98,7 @@ const getDashboardStats = async (req, res) => {
                 COUNT(CASE WHEN d.installed_at >= date_trunc('month', CURRENT_TIMESTAMP)
                              AND d.installed_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'
                           THEN 1 END)::int AS installed_this_month,
-                COUNT(CASE WHEN (
-                    (d.mac_address IS NOT NULL AND BTRIM(d.mac_address) <> '' AND EXISTS (
-                        SELECT 1 FROM devices d2 WHERE d2.id <> d.id
-                          AND LOWER(REPLACE(REPLACE(BTRIM(d2.mac_address), ':', ''), '-', '')) = LOWER(REPLACE(REPLACE(BTRIM(d.mac_address), ':', ''), '-', ''))
-                    ))
-                    OR (d.ip_address IS NOT NULL AND BTRIM(d.ip_address) <> '' AND EXISTS (
-                        SELECT 1 FROM devices d2 WHERE d2.id <> d.id AND BTRIM(d2.ip_address) = BTRIM(d.ip_address)
-                    ))
-                    OR (d.serial_number IS NOT NULL AND BTRIM(d.serial_number) <> '' AND EXISTS (
-                        SELECT 1 FROM devices d2 WHERE d2.id <> d.id AND LOWER(BTRIM(d2.serial_number)) = LOWER(BTRIM(d.serial_number))
-                    ))
-                ) THEN 1 END)::int AS duplicates
+                (SELECT c FROM dup_count) AS duplicates
             FROM devices d
             ${siteId ? 'WHERE d.site_id = $1' : ''}
         `, ticketsParams);
