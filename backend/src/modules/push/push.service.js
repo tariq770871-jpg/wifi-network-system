@@ -133,6 +133,30 @@ function buildNotification(event, payload = {}) {
     } else if (event === 'device:approval-reviewed') {
         title = payload.action === 'rejected' ? 'تم رفض جهاز' : 'تمت الموافقة على جهاز';
         url = '/devices';
+    } else if (event === 'device:missing') {
+        title = 'جهاز مفقود لم يُرَ منذ أيام';
+        url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
+    } else if (event === 'device:maintenance-stale') {
+        title = 'جهاز قيد الصيانة منذ فترة';
+        url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
+    } else if (event === 'ticket:stale') {
+        title = 'تذكرة عالقة بدون حركة';
+        url = payload.ticket_id != null ? `/tickets?ticket=${payload.ticket_id}` : '/tickets';
+    } else if (event === 'router:down') {
+        title = 'راوتر لا يستجيب';
+        url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
+    } else if (event === 'router:overheat') {
+        title = 'حرارة راوتر مرتفعة';
+        url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
+    } else if (event === 'router:overloaded') {
+        title = 'حمل راوتر مرتفع (CPU/ذاكرة)';
+        url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
+    } else if (event === 'signal:degraded') {
+        title = 'تدهور إشارة WiFi';
+        url = '/map-points';
+    } else if (event === 'report:morning') {
+        title = 'تقرير الصباح';
+        url = '/reports';
     } else if (event === 'route:alert') {
         const status = payload.status;
         title = status === 'full_outage' ? 'سقوط مسار كامل'
