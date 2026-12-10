@@ -155,4 +155,4 @@ function DeviceActions({ d, isAdmin, canReview, onEdit, onDelete, onConfirm, onI
   )
 }
 
-export { canOpenInBrowser, openDeviceInBrowser, SortableHeader, DeviceActions }
+export { canOpenInBrowser, openDeviceInBrowser, SortableHeader, DeviceActions, VIEW_MODE_KEY, getInitialViewMode }
