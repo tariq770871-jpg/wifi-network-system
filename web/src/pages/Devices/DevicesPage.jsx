@@ -307,6 +307,14 @@ export default function DevicesPage() {
   // FEATURE: ترتيب تفاعلي — first click = asc، second click = desc، مع إبقاء الترتيب مزامناً مع البحث/الفلاتر
   const [sort, setSort] = useState({ by: '', dir: 'asc' })
   const [viewMode, setViewMode] = useState(getInitialViewMode)
+  // تحت md: بطاقات دائماً بدل الجدول (قراءة مريحة بالهاتف) مهما كان وضع سطح المكتب المحفوظ
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (e) => setIsMobile(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
   const [formTarget, setFormTarget] = useState(null)   // null | 'new' | device
   // FEATURE: تبويب الأجهاز / نبض-Ping — التبويب "نبض / Ping" يعرض لوحة النبض
   const [activeTab, setActiveTab] = useState('devices')
@@ -1318,7 +1326,7 @@ export default function DevicesPage() {
             </div>
           )}
           {/* FEATURE: تبديل نمط العرض — بطاقات / قوائم (يُحفظ في localStorage) */}
-          <div className="flex items-center gap-1 p-1 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60" role="group" aria-label="نمط عرض الأجهزة">
+          <div className="hidden md:flex items-center gap-1 p-1 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60" role="group" aria-label="نمط عرض الأجهزة">
             <button
               onClick={() => changeViewMode('cards')}
               aria-pressed={viewMode === 'cards'}
@@ -1530,7 +1538,7 @@ export default function DevicesPage() {
       )}
 
       {/* Devices — بطاقات أو قوائم (كل المطابقين بلا تقطيع صفحات) */}
-      {devices.length > 0 && (viewMode === 'cards' ? (
+      {devices.length > 0 && ((viewMode === 'cards' || isMobile) ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {devices.map((d, idx) => (
             <div

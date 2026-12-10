@@ -221,7 +221,67 @@ export default function UsersPage() {
             <p className="text-sm text-gray-400 dark:text-gray-500">أضف مستخدم جديد للبدء</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* بطاقات الموبايل (<md) — نفس البيانات والإجراءات */}
+          <div className="md:hidden divide-y divide-gray-50 dark:divide-gray-700/30">
+            {users.map((u) => {
+              const RoleIcon = roleIcons[u.role] || Wrench
+              const self = isSelf(u)
+              return (
+                <div key={u.id} className="p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl gradient-primary text-white flex items-center justify-center text-sm font-bold shadow-sm shrink-0">
+                        {u.full_name?.[0] || 'U'}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm text-gray-900 dark:text-white truncate">
+                          {u.full_name}
+                          {self && <span className="text-xs text-gray-400 font-normal"> (أنت)</span>}
+                        </div>
+                        <div className="text-xs text-gray-400 dark:text-gray-500 truncate text-right" dir="ltr">@{u.username}</div>
+                      </div>
+                    </div>
+                    <StatusBadge tone={u.is_active !== false ? 'success' : 'neutral'}>
+                      {u.is_active !== false ? 'نشط' : 'معطل'}
+                    </StatusBadge>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium ${roleColors[u.role] || ''}`}>
+                      <RoleIcon size={12} />
+                      {roleLabels[u.role] || u.role}
+                    </span>
+                    {u.phone && <span className="text-xs text-gray-500 dark:text-gray-400 tnum" dir="ltr">{u.phone}</span>}
+                  </div>
+                  <div className="mt-2 flex items-center gap-1">
+                    <button
+                      onClick={() => startEdit(u)}
+                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-500/10 rounded-xl transition-colors group"
+                      title="تعديل"
+                    >
+                      <Edit size={16} className="text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
+                    </button>
+                    <button
+                      onClick={() => { setResetTarget(u.id); setResetPassword('') }}
+                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-500/10 rounded-xl transition-colors group"
+                      title="إعادة تعيين كلمة المرور"
+                    >
+                      <KeyRound size={16} className="text-gray-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors" />
+                    </button>
+                    <button
+                      onClick={() => setDeletingUser(u)}
+                      disabled={self}
+                      className="p-2 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-colors group disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                      title={self ? 'لا يمكنك حذف حسابك الخاص' : 'حذف المستخدم نهائياً'}
+                    >
+                      <Trash2 size={16} className="text-gray-400 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors" />
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="overflow-x-auto hidden md:block">
             <table className="w-full min-w-[860px]">
               <thead>
                 <tr className="border-b border-gray-100 dark:border-gray-700/50">
@@ -313,6 +373,7 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
