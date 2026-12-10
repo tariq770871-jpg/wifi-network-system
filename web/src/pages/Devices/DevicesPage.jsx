@@ -1261,6 +1261,13 @@ export default function DevicesPage() {
             <option value="none">بدون فرع</option>
             {branches.map((b) => <option key={b.id} value={String(b.id)}>{b.route_name ? b.route_name + ' / ' : ''}{b.name}</option>)}
           </select>
+          {selectedIds.length > 0 && branchFilter && branchFilter !== 'none' && (
+            <button type="button" onClick={() => bulkAssignBranchMutation.mutate(branchFilter)}
+              disabled={bulkAssignBranchMutation.isPending}
+              className="px-3 py-2.5 rounded-xl text-xs font-bold border border-violet-300 bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50">
+              تعيين المحدد للفرع
+            </button>
+          )}
           <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value) }} aria-label="تصفية بالحالة"
             className="px-3 py-2.5 rounded-xl text-xs font-medium border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/60 text-gray-700 dark:text-gray-200 outline-none focus:ring-2 focus:ring-primary/40">
             <option value="">كل الحالات</option>
@@ -1550,6 +1557,9 @@ export default function DevicesPage() {
                     )}
                     {d.route_name && (
                       <p className="text-[10px] font-semibold text-violet-600 dark:text-violet-400 mt-0.5 flex items-center gap-1"><GitBranch size={10} /> {d.route_name}</p>
+                    )}
+                    {d.branch_name && (
+                      <p className="text-[10px] font-semibold text-fuchsia-600 dark:text-fuchsia-400 mt-0.5">فرع: {d.branch_name}</p>
                     )}
                   </div>
                 </div>

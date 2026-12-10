@@ -13,7 +13,7 @@ const SECTION_OPTIONS = [
   { key: 'sites', label: 'الشبكات/المواقع' },
   { key: 'routes', label: 'المسارات' },
   { key: 'branches', label: 'الفروع' },
-  { key: 'subscriptions', label: 'الاشتراكات' },
+  { key:  label: 'الاشتراكات' },
   { key: 'users', label: 'المستخدمون' },
   { key: 'map_points', label: 'نقاط الخريطة' },
 ]

@@ -109,7 +109,7 @@ const getDashboardStats = async (req, res) => {
                 COUNT(CASE WHEN end_date < CURRENT_DATE AND status <> 'cancelled' THEN 1 END)::int AS expired,
                 COUNT(CASE WHEN status = 'active' AND end_date >= CURRENT_DATE AND end_date <= CURRENT_DATE + INTERVAL '7 days' THEN 1 END)::int AS expiring_soon,
                 COALESCE(SUM(CASE WHEN status = 'active' THEN monthly_price ELSE 0 END), 0)::float AS monthly_revenue
-            FROM subscriptions
+            FROM 
         `);
 
         success(res, {
@@ -118,7 +118,7 @@ const getDashboardStats = async (req, res) => {
             monthly_tickets: monthlyTickets.rows,
             devices: devicesStats.rows[0],
             map_points: mapPointsStats.rows,
-            subscriptions: subsStats.rows[0],
+            : subsStats.rows[0],
             recent_tickets: (await query(`
                 SELECT t.id, t.title, t.status, t.priority, t.customer_name, t.created_at,
                        u.full_name AS technician_name, s.name AS site_name
@@ -201,7 +201,7 @@ const getTechnicianPerformance = async (req, res) => {
 
 const buildReport = async (req, res) => {
     try {
-        const sectionsRaw = String(req.query.sections || 'devices,tickets,sites,routes,branches,subscriptions,users,map_points');
+        const sectionsRaw = String(req.query.sections || 'devices,tickets,sites,routes,branches,users,map_points');
         const sections = sectionsRaw.split(',').map(s=>s.trim()).filter(Boolean);
         const siteId = req.query.site_id && Number.isInteger(Number(req.query.site_id)) ? Number(req.query.site_id) : null;
         const routeId = req.query.route_id && Number.isInteger(Number(req.query.route_id)) ? Number(req.query.route_id) : null;
@@ -282,17 +282,17 @@ const buildReport = async (req, res) => {
             out.sections.branches = { summary: { total: rows.length }, rows };
         }
 
-        if (sections.includes('subscriptions')) {
+        if (sections.includes()) {
             const params = []; const where = ['1=1'];
             if (status) { params.push(status); where.push(`sub.status = ${params.length}`); }
             const rows = (await query(`SELECT sub.id,sub.customer_name,sub.customer_phone,sub.plan,sub.monthly_price,sub.start_date,sub.end_date,sub.status,d.name AS device_name
-                FROM subscriptions sub LEFT JOIN devices d ON d.id=sub.device_id WHERE ${where.join(' AND ')} ORDER BY sub.created_at DESC LIMIT 5000`, params)).rows;
+                FROM  sub LEFT JOIN devices d ON d.id=sub.device_id WHERE ${where.join(' AND ')} ORDER BY sub.created_at DESC LIMIT 5000`, params)).rows;
             const summary = (await query(`SELECT COUNT(*)::int total,
                 COUNT(*) FILTER (WHERE status='active')::int active,
                 COUNT(*) FILTER (WHERE status='suspended')::int suspended,
                 COALESCE(SUM(monthly_price) FILTER (WHERE status='active'),0)::float monthly_revenue
-                FROM subscriptions sub WHERE ${where.join(' AND ')}`, params)).rows[0];
-            out.sections.subscriptions = { summary, rows };
+                FROM  sub WHERE ${where.join(' AND ')}`, params)).rows[0];
+            out.sections. = { summary, rows };
         }
 
         if (sections.includes('users')) {
