@@ -129,8 +129,11 @@ async function mergeDeviceWithNeighbor(deviceId, technician = {}, entry = {}) {
     const n = normalizeEntry(entry);
     const sets = [];
     const params = [];
+    const assignedCols = new Set();
     const assign = (column, value) => {
+        if (assignedCols.has(column)) return;
         if (value === undefined || value === null || str(value) === '') return;
+        assignedCols.add(column);
         params.push(typeof value === 'string' ? str(value) : value);
         sets.push(`${column} = $${params.length}`);
     };
@@ -172,7 +175,7 @@ async function mergeDeviceWithNeighbor(deviceId, technician = {}, entry = {}) {
     sets.push(`discovery_source = $${params.length}`);
     params.push(n.discovered_from);
     sets.push(`discovered_from = $${params.length}`);
-    if (n.site_id != null) {
+    if (n.site_id != null && !assignedCols.has('site_id')) {
         params.push(Number(n.site_id));
         sets.push(`site_id = COALESCE(site_id, $${params.length})`);
     }
