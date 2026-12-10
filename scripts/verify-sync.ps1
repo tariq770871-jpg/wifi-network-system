@@ -1,6 +1,6 @@
-# verify-sync.ps1 — فحص (قراءة فقط) أن نسخة هذا الجهاز متزامنة مع GitHub
-# الاستخدام: powershell -ExecutionPolicy Bypass -File scripts\verify-sync.ps1 [-Role dev|prod]
-# ملاحظة: يقارن HEAD الحالي بمرجع origin/main المحلي — شغّل git fetch أولاً لبيانات محدثة.
+# verify-sync.ps1 - read-only check that this copy matches GitHub origin/main
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\verify-sync.ps1 [-Role dev|prod]
+# Note: compares local HEAD with the local origin/main ref. Run "git fetch" first for fresh data.
 
 param(
     [string]$Role = "copy"
@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# جذر الريبو = مجلد scripts الأب لهذا الملف
+# Repo root = parent folder of this script (scripts/)
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
@@ -17,7 +17,7 @@ try {
     $branch = (git rev-parse --abbrev-ref HEAD).Trim()
     $originRef = git rev-parse origin/main 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $originRef) {
-        Write-Host "[$Role] UNKNOWN: لا يوجد origin/main محلياً — نفّذ git fetch أولاً"
+        Write-Host "[$Role] UNKNOWN: no local origin/main ref - run git fetch first"
         exit 2
     }
     $origin = ($originRef | Select-Object -First 1).Trim()
@@ -33,7 +33,7 @@ try {
         $trackedDirty | ForEach-Object { Write-Host "  $_" }
     }
     if ($untracked.Count -gt 0) {
-        Write-Host "[$Role] untracked (يجب أن تكون محلية متوقعة فقط، وغير مشمولة في .gitignore):"
+        Write-Host "[$Role] untracked visible (expected local-only files only):"
         $untracked | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
     }
 
