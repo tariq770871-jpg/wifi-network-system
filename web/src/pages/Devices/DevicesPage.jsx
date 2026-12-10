@@ -346,20 +346,29 @@ export default function DevicesPage() {
   };
   // FEATURE: نبض جهاز موجود من الراوتر (Winbox-like) — Admin/Support
   // يعتمد الحل التلقائي للراوتر (جهاز من discovery) أو يطلب اختياراً عند التعذر
+    const [pingingId, setPingingId] = useState(null)
   const handlePingDevice = async (d) => {
     if (!d?.id) return
+    if (pingingId) return
+    setPingingId(d.id)
+    const t = toast.loading(`جارٍ نبض ${d.name || d.ip_address || d.id} (~60 ثانية)...`)
     try {
-      const res = await devicesApi.pingDevice(d.id)
+      const res = await devicesApi.pingDevice(d.id, { count: 60 })
       const r = res && res.data ? res.data : null
-      if (r && (r.reachable || r.ok)) toast.success(`الجهاز ${d.name || d.ip_address} يستجاب للنبض (Ping)`)
-      else toast.error(`الجهاز ${d.name || d.ip_address} لا يستجاب للنبض`)
+      if (r && (r.reachable || r.ok)) {
+        toast.success(`${d.name || d.ip_address}: يستجيب ✅ فقدان ${r.packet_loss_pct ?? 0}% | avg ${r.avg_ms ?? '-'}ms`, { id: t, duration: 7000 })
+      } else {
+        toast.error(`${d.name || d.ip_address}: لا يستجيب ❌ فقدان ${r?.packet_loss_pct ?? 100}%`, { id: t, duration: 7000 })
+      }
     } catch (err) {
       const data = err && err.response ? err.response.data : null
       if (data && data.needs_router_selection) {
-        toast.error(data.error || 'تعذر تحديد الراوتر تلقائياً')
+        toast.error(data.error || 'تعذر تحديد الراوتر تلقائياً — استخدم تبويب نبض/ Ping لاختيار الراوتر', { id: t, duration: 7000 })
       } else {
-        toast.error((data && data.error) || 'فشل تنفيذ النبض')
+        toast.error((data && data.error) || 'فشل تنفيذ النبض', { id: t })
       }
+    } finally {
+      setPingingId(null)
     }
   }
 
