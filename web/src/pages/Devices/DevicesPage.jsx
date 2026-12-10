@@ -1326,7 +1326,7 @@ export default function DevicesPage() {
       )}
 
       {/* شريط تحديد/إجراءات جماعية */}
-      <div className="card p-3 flex flex-wrap items-center gap-2">
+      <div className="card p-3 flex flex-wrap items-center gap-2 sticky top-2 z-20 shadow-sm">
         <div className="relative" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
