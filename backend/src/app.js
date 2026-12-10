@@ -56,8 +56,27 @@ runMigrationsOnBoot();
 app.set('trust proxy', 1);
 
 // SECURITY: حماية HTTP headers (XSS، clickjacking، sniffing...)
+// CSP في production مضبوطة لطبيعة التطبيق (بلاطات خرائط https، صور أجهزة data:،
+// سوكيت wss) وبدون upgrade-insecure-requests حتى لا تنكسر الواجهة عبر LAN ‏HTTP.
 app.use(helmet({
-    contentSecurityPolicy: config.env === 'production' ? undefined : false,
+    contentSecurityPolicy: config.env === 'production' ? {
+        directives: {
+            defaultSrc: ["'self'"],
+            baseUri: ["'self'"],
+            fontSrc: ["'self'", 'https:', 'data:'],
+            formAction: ["'self'"],
+            frameAncestors: ["'self'"],
+            imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+            mediaSrc: ["'self'", 'data:', 'blob:'],
+            objectSrc: ["'none'"],
+            scriptSrc: ["'self'"],
+            scriptSrcAttr: ["'none'"],
+            styleSrc: ["'self'", 'https:', "'unsafe-inline'"],
+            connectSrc: ["'self'", 'https:', 'wss:'],
+            workerSrc: ["'self'", 'blob:'],
+            upgradeInsecureRequests: null,
+        },
+    } : false,
     crossOriginEmbedderPolicy: false,
 }));
 
@@ -191,8 +210,17 @@ app.use(morgan(':id :method :url :status :res[content-length] - :response-time m
 const { query } = require('./shared/db');
 app.get('/health', async (req, res) => {
     let db = 'ok';
+    let schema = 'unknown';
     try {
         await query('SELECT 1');
+        // حالة المخطط الفعلية (بغض النظر عن تشغيل migrations عند الإقلاع):
+        // جدول التدقيق + عمود سلة المهملات يمثلان آخر ترقيتين معروفتين.
+        const schemaRes = await query(
+            `SELECT to_regclass('public.audit_logs') AS audit_tbl,
+                    EXISTS (SELECT 1 FROM information_schema.columns
+                            WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'deleted_at') AS deleted_col`
+        );
+        schema = (schemaRes.rows[0]?.audit_tbl && schemaRes.rows[0]?.deleted_col) ? 'current' : 'behind';
     } catch {
         db = 'degraded';
     }
@@ -201,6 +229,7 @@ app.get('/health', async (req, res) => {
         db,
         // حالة ترقيات المخطط الذاتية (disabled/running/done/failed)
         migration: migrationState.status,
+        schema,
         timestamp: new Date().toISOString(),
         env: config.env,
         uptime_s: Math.floor(process.uptime()),

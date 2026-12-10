@@ -13,7 +13,7 @@ router.get('/',
         query('include_inactive').optional().isIn(['true', 'false']),
         query('search').optional().isString().trim().isLength({ max: 100 }),
         query('page').optional().isInt({ min: 1 }),
-        query('limit').optional().isInt({ min: 1, max: 100 }),
+        query('limit').optional().isInt({ min: 1, max: 500 }),
     ],
     validateRequest,
     sites.listSites

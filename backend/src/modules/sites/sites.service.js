@@ -21,7 +21,7 @@ function sanitizeSite(row) {
 
 /** قائمة الشبكات مع عدد البلاغات والأجهزة المرتبطة بكل شبكة */
 async function listSites(queryParams = {}) {
-    const { page, limit, offset } = parsePagination(queryParams);
+    const { page, limit, offset } = parsePagination(queryParams, 500);
     const conditions = [];
     const params = [];
 

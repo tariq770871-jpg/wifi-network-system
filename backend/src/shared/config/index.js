@@ -7,12 +7,19 @@ const sessionTtlHours = Number.isFinite(sessionTtlHoursRaw)
     ? Math.min(168, Math.max(1, sessionTtlHoursRaw))
     : 72;
 
+// SSL قاعدة البيانات منفصل عن NODE_ENV: خادم PostgreSQL المحلي لا يدعم SSL
+// (فرضه عبر production كان يكسر الاتصال كلياً)، بينما السحابي يفرضه عبر
+// sslmode=require في DATABASE_URL أو DB_SSL=true صراحة.
+function dbSslEnabled(databaseUrl, dbSslFlag) {
+    return dbSslFlag === 'true' || /sslmode\s*=\s*require/i.test(databaseUrl || '');
+}
+
 const config = {
     env: process.env.NODE_ENV || 'development',
     port: process.env.PORT || 3000,
     database: {
         url: process.env.DATABASE_URL,
-        ssl: process.env.NODE_ENV === 'production',
+        ssl: dbSslEnabled(process.env.DATABASE_URL, process.env.DB_SSL),
         pool: {
             max: 20,
             idleTimeoutMillis: 30000,
@@ -55,3 +62,4 @@ if (missing.length > 0) {
 }
 
 module.exports = config;
+module.exports.dbSslEnabled = dbSslEnabled;

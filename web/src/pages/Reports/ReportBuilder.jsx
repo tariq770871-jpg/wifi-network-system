@@ -31,8 +31,8 @@ function toCsvValue(v) {
 }
 
 export default function ReportBuilder({ currentSiteId }) {
-  // NOTE: الحد الأقصى للـ API هو 100 — طلب 200 كان يرجع 400 ويمنع جلب كل المواقع
-  const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:100 }).then(r=>r.data) })
+  // NOTE: سقف المواقع في API هو 500 — طلب واحد يجلب كل المواقع لمنشئ التقارير (كان السقف 100)
+  const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:500 }).then(r=>r.data) })
   const sites = Array.isArray(sitesData?.items) ? sitesData.items : (Array.isArray(sitesData) ? sitesData : (sitesData?.data?.items || sitesData?.data || []))
   const [sections, setSections] = useState(['devices', 'tickets', 'routes', 'branches'])
   const [siteId, setSiteId] = useState(currentSiteId || '')

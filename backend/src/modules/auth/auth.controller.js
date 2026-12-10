@@ -11,12 +11,17 @@ const logger = require('../../shared/utils/logger');
 // الأصل) يستخدم Lax. يمكن تجاوزه بـ AUTH_COOKIE_SAMESITE.
 const AUTH_COOKIE = 'token';
 const sameSite = (process.env.AUTH_COOKIE_SAMESITE || (config.env === 'production' ? 'none' : 'lax')).toLowerCase();
-const cookieBase = {
-    httpOnly: true,
-    secure: config.env === 'production' || sameSite === 'none',
-    sameSite: sameSite === 'none' ? 'none' : sameSite,
-    path: '/',
-};
+const normalizedSameSite = sameSite === 'none' ? 'none' : sameSite;
+// Secure حسب بروتوكول الطلب الفعلي: عبر HTTPS (Funnel/Vercel) آمن، وعبر LAN ‏HTTP
+// العادي يعمل بلا كسر جلسة. لا يُفرض من NODE_ENV وحده. sameSite=none يجبر Secure دائماً.
+function cookieBaseFor(req) {
+    return {
+        httpOnly: true,
+        secure: normalizedSameSite === 'none' || !!req?.secure,
+        sameSite: normalizedSameSite,
+        path: '/',
+    };
+}
 const sessionTtlMs = config.jwt.ttlMs || (72 * 60 * 60 * 1000);
 
 // تدقيق أحداث المصادقة في DB (يمنع الـ middleware العام من تسجيلها مكرراً)
@@ -91,7 +96,7 @@ const login = async (req, res) => {
         // لتوافق تطبيق الجوال والاختبارات
         const remember = req.body.remember !== false;
         res.cookie(AUTH_COOKIE, result.token, {
-            ...cookieBase,
+            ...cookieBaseFor(req),
             ...(remember ? { maxAge: sessionTtlMs } : {}), // بلا maxAge = كوكي جلسة ينتهي بإغلاق المتصفح
         });
         await auditAuthEvent(req, {
@@ -153,7 +158,7 @@ const logout = async (req, res) => {
         }
     } catch { /* توكن منتهٍ/غير صالح — يُسجَّل بلا هوية */ }
 
-    res.clearCookie(AUTH_COOKIE, { ...cookieBase });
+    res.clearCookie(AUTH_COOKIE, { ...cookieBaseFor(req) });
     await auditAuthEvent(req, {
         ...actor,
         action: 'auth.logout',
