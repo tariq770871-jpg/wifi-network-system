@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
 import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut } from 'lucide-react'
 import { TableSkeleton } from '../../components/ui/Skeleton'
-import { toast } from '../../components/ui/Toast'
+import toast from 'react-hot-toast'
 
 const statusLabel = (s) => {
   if (s === 'online') return 'متصل'

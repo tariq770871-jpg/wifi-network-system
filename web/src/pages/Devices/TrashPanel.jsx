@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
 import { RotateCcw, Trash2, RefreshCw, AlertTriangle } from 'lucide-react'
 import { TableSkeleton } from '../../components/ui/Skeleton'
-import { toast } from '../../components/ui/Toast'
+import toast from 'react-hot-toast'
 
 export default function TrashPanel() {
   const qc = useQueryClient()

@@ -5,6 +5,7 @@ import { useSiteStore } from '../../hooks/useSiteStore'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Loader2, Inbox } from 'lucide-react'
 import StatCard from '../../components/StatCard'
+import ReportBuilder from './ReportBuilder'
 
 const COLORS = ['#4CAF50', '#FF9800', '#2196F3', '#9C27B0', '#F44336']
 

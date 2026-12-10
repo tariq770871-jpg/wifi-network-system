@@ -3,9 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import api from '../../services/api'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
-import { sitesApi } from '../../services/sites.service'
 import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw } from 'lucide-react'
-import { toast } from '../../components/ui/Toast'
+import toast from 'react-hot-toast'
 
 const SECTION_OPTIONS = [
   { key: 'devices', label: 'الأجهزة' },
@@ -13,7 +12,7 @@ const SECTION_OPTIONS = [
   { key: 'sites', label: 'الشبكات/المواقع' },
   { key: 'routes', label: 'المسارات' },
   { key: 'branches', label: 'الفروع' },
-  { key:  label: 'الاشتراكات' },
+  
   { key: 'users', label: 'المستخدمون' },
   { key: 'map_points', label: 'نقاط الخريطة' },
 ]
