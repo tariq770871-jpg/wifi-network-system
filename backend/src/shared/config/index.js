@@ -1,5 +1,12 @@
 require('dotenv').config();
 
+// مدة الجلسة: JWT + كوكي "تذكرني" بنفس المدة. الافتراضي 72 ساعة (قُلّصت من 7 أيام)،
+// قابلة للضبط عبر SESSION_TTL_HOURS ومحدودة بسقف 7 أيام كحد أقصى.
+const sessionTtlHoursRaw = parseInt(process.env.SESSION_TTL_HOURS, 10);
+const sessionTtlHours = Number.isFinite(sessionTtlHoursRaw)
+    ? Math.min(168, Math.max(1, sessionTtlHoursRaw))
+    : 72;
+
 const config = {
     env: process.env.NODE_ENV || 'development',
     port: process.env.PORT || 3000,
@@ -15,7 +22,9 @@ const config = {
     },
     jwt: {
         secret: process.env.JWT_SECRET,
-        expiresIn: '7d',
+        expiresIn: `${sessionTtlHours}h`,
+        ttlHours: sessionTtlHours,
+        ttlMs: sessionTtlHours * 60 * 60 * 1000,
     },
     cors: {
         get origins() {

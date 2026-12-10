@@ -15,7 +15,7 @@ const cookieBase = {
     sameSite: sameSite === 'none' ? 'none' : sameSite,
     path: '/',
 };
-const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+const sessionTtlMs = config.jwt.ttlMs || (72 * 60 * 60 * 1000);
 
 /**
  * @swagger
@@ -78,7 +78,7 @@ const login = async (req, res) => {
         const remember = req.body.remember !== false;
         res.cookie(AUTH_COOKIE, result.token, {
             ...cookieBase,
-            ...(remember ? { maxAge: sevenDaysMs } : {}), // بلا maxAge = كوكي جلسة ينتهي بإغلاق المتصفح
+            ...(remember ? { maxAge: sessionTtlMs } : {}), // بلا maxAge = كوكي جلسة ينتهي بإغلاق المتصفح
         });
         logger.info('Login success', {
             ip: req.ip,
