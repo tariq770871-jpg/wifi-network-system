@@ -243,3 +243,27 @@ pm run build للويب (نجح).
 - **إضافات اكتُشفت أثناء التنفيذ:** `ReportBuilder` كان يطلب `limit=200` والحد الأقصى 100 (كانت 400) → `limit=100`.
 - **التحقق:** lint نظيف (0 خطأ) + **315/315 اختباراً ناجحاً (25 حزمة)** + `npm run build` ناجح + فحص حيّ في الإنتاج: builder sections ‏200 (كان 500) + `GET /branches` ‏200 + `/health` ok + السجل بلا 500.
 - **الإنتاج:** نسخة احتياطية `wifi_network_20261210_223444.dump` (مُتحقق منها) → مزامنة `37d4ad1` → بناء web → إعادة تشغيل الخادم (فجوة ثوانٍ) → التحقق أعلاه. الخادم يعمل الآن بكود جديد + مجدول مفعّل.
+
+---
+
+## تحديث (2026-12-10) — المرحلة 0+1: وصول عام آمن عبر Tailscale Funnel
+
+### المرحلة 0 — تثبيت الرابط العام
+- Funnel أُعيد توجيهه من Vite 5173 إلى خادم الإنتاج 3000 (`tailscale funnel --bg 3000`)، وإيقاف Vite (المنفذ 5173 مغلق).
+- التحقق: الجذر العام 200 ويخدم `assets/index-*.js` المبني (لا `@vite/client`)، و`/health` 200 محلياً وعبر LAN ‏(192.168.166.254:3000).
+
+### المرحلة 1 — تحصين الوصول العام (commit e87ff77)
+1. `/api-docs` محمي (`docs-auth` = `authenticate` + مدير فقط): متصفح بلا جلسة → 302 إلى `/`، طلب API → 401، غير مدير → 403، مدير → 200.
+2. حد محاولات الدخول (`login-rate-limit.js`): 10 فاشلة/15 دقيقة، المفتاح = username+IP (يمنع مستخدماً واحداً من قفل الجميع خلف Funnel)، والمحاولات الناجحة لا تُحتسب.
+3. CORS (`origin.js`): إزالة allow-all؛ قائمة صريحة من `ALLOWED_ORIGINS` + localhost + شبكات LAN الخاصة فقط (Express + Socket.IO).
+4. `errorHandler`: لا stack traces إلا بتفعيل `EXPOSE_ERROR_STACK=true` صراحةً (الإنتاج المحلي يعمل بـ NODE_ENV=development).
+5. تدقيق خفيف: Login success/failed باسم المستخدم+IP فقط (بدون كلمات مرور) — الفشل يُكتب في `logs/backend-service.err.log` (stderr).
+6. `docker-compose.yml`: إزالة الأسرار الافتراضية (`wifipass` وJWT placeholder) — أصبحت إلزامية من `.env` (فشل سريع بدل قيمة ضعيفة).
+
+- **التحقق:** lint نظيف + **327/327 اختباراً (26 حزمة)** + فحص حيّ عبر الرابط العام: الجذر 200 مبني، docs ‏302/401/403/200، CORS: `evil.example` مرفوض، رابط Funnel وLAN مسموحان، فشل دخول 401 ومسجّل بعنوان IP الحقيقي `100.77.9.91` (أي `X-Forwarded-For` يعمل خلف Funnel).
+- **الإنتاج:** نسخة `.env` → `backups/env/backend.env.20261210_231455.bak` ← تحديث (ALLOWED_ORIGINS=Funnel، RATE_LIMIT_MAX=2000، EXPOSE_ERROR_STACK=false، LOGIN_RATE_LIMIT_MAX=10) → مزامنة `e87ff77` → إعادة تشغيل.
+
+### إصلاح تشغيلي (commit 34229b2)
+- `start-system.ps1` كان يعيد تشغيل nodemon+Vite ويحوّل Funnel إلى 5173 عند كل إقلاع → أصبح وضع إنتاج: node مباشر + Funnel إلى 3000 + Cloudflare احتياطي (لا Vite/nodemon).
+- `start-backend-service.ps1`: يزيل تلقائياً أي nodemon/npm dev يحتجز المنفذ 3000 ثم يشغّل خدمة الإنتاج.
+- استُبدل nodemon القديم (UAC مرة واحدة) → الخادم الآن تحت مهمة `WiFiNetworkBackend` (نتيجة 0) والسجلات في `logs/backend-service.log`، و5173 مغلق.

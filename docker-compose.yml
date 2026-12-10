@@ -1,5 +1,6 @@
 # WiFi Network Management System - Full Stack
 # التشغيل: docker compose up -d --build
+# يتطلب ملف .env بأسرار قوية: POSTGRES_PASSWORD, JWT_SECRET, MIKROTIK_ENCRYPTION_KEY (بدون قيم افتراضية)
 # الواجهة: http://localhost:8080 | الـ API: http://localhost:3000 | Swagger: http://localhost:3000/api-docs
 
 services:
@@ -9,7 +10,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-wifi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wifipass}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - add it to .env}
       POSTGRES_DB: ${POSTGRES_DB:-wifi_network}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -31,9 +32,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-wifi}:${POSTGRES_PASSWORD:-wifipass}@db:5432/${POSTGRES_DB:-wifi_network}
-      JWT_SECRET: ${JWT_SECRET:-change-this-to-a-strong-random-secret-at-least-32-chars}
-      MIKROTIK_ENCRYPTION_KEY: ${MIKROTIK_ENCRYPTION_KEY:-change-this-mikrotik-key}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wifi}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - add it to .env}@db:5432/${POSTGRES_DB:-wifi_network}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (min 32 chars) - add it to .env}
+      MIKROTIK_ENCRYPTION_KEY: ${MIKROTIK_ENCRYPTION_KEY:?MIKROTIK_ENCRYPTION_KEY is required - add it to .env}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
     ports:
       - "3000:3000"
