@@ -30,6 +30,7 @@ export const devicesApi = {
   // مراجعة / قيد المراجعة
   listReview: (params = {}) => api.get('/devices/review', { params }),
   setReview: (id, inReview = true) => api.post(`/devices/${id}/review`, { in_review: inReview }),
+  assignReview: (id, data) => api.put(`/devices/${id}/review-assign`, data),
   // سلة المهملات (أجهزة)
   listTrash: (params = {}) => api.get('/devices/trash', { params }),
   restore: (id) => api.post(`/devices/${id}/restore`),

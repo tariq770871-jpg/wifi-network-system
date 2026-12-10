@@ -870,6 +870,23 @@ async function setDeviceReview(id, inReview = true) {
     return result.rows[0] || null;
 }
 
+/** إسناد جهاز قيد المراجعة (شبكة/مسار/فرع) وإخراجه من المراجعة في خطوة واحدة */
+async function assignDeviceFromReview(id, assignment = {}) {
+    const existing = await getDevice(id, { includeDeleted: false });
+    if (!existing) return null;
+    const ctx = await resolveBranchContext(assignment.branch_id ?? null, assignment.route_id ?? null, assignment.site_id ?? null);
+    const siteId = await resolveRouteSite(ctx.route_id, ctx.site_id);
+    const result = await query(
+        `UPDATE devices
+         SET site_id = $2, route_id = $3, branch_id = $4,
+             in_review = false, review_moved_at = NULL, updated_at = NOW()
+         WHERE id = $1 AND deleted_at IS NULL
+         RETURNING id, site_id, route_id, branch_id, in_review`,
+        [id, siteId ?? null, ctx.route_id ?? null, ctx.branch_id ?? null]
+    );
+    return result.rows[0] || null;
+}
+
 async function testDeviceConnection(id) {
     const device = await getDeviceRaw(id);
     if (!device) return { notFound: true };
@@ -913,6 +930,7 @@ module.exports = {
     restoreDevice,
     permanentDeleteDevice,
     setDeviceReview,
+    assignDeviceFromReview,
     reviewApproval,
     markSeen,
     confirmMaintenance,

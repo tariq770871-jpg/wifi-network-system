@@ -114,6 +114,18 @@ router.post('/:id/resume',
 // مراجعة / قيد المراجعة (نقل يدوي)
 router.get('/review', authorize('admin', 'support'), devices.listReview);
 router.post('/:id/review', [param('id').isInt({ min: 1 }), body('in_review').optional().isBoolean()], validateRequest, authorize('admin', 'support'), devices.setReview);
+// إسناد + خروج من المراجعة في خطوة واحدة (تبويب المراجعة)
+router.put('/:id/review-assign',
+    [
+        param('id').isInt({ min: 1 }),
+        body('site_id').optional({ values: 'falsy' }).isInt({ min: 1 }),
+        body('route_id').optional({ values: 'falsy' }).isInt({ min: 1 }),
+        body('branch_id').optional({ values: 'falsy' }).isInt({ min: 1 }),
+    ],
+    validateRequest,
+    authorize('admin', 'support'),
+    devices.assignReview
+);
 
 // سلة المهملات (Admin)
 router.get('/trash', authorize('admin'), devices.listTrash);

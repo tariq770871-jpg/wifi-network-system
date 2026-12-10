@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
-import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut } from 'lucide-react'
+import { sitesApi } from '../../services/sites.service'
+import { networkRoutesApi } from '../../services/network-routes.service'
+import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut, Link2, X } from 'lucide-react'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 import toast from 'react-hot-toast'
 
@@ -14,6 +16,9 @@ const statusLabel = (s) => {
 export default function ReviewPanel() {
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
+  const [assigningId, setAssigningId] = useState(null)
+  const [assignSiteId, setAssignSiteId] = useState('')
+  const [assignRouteId, setAssignRouteId] = useState('')
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['devices-review', search],
@@ -35,6 +40,48 @@ export default function ReviewPanel() {
   const onMoveOut = (d) => {
     if (!window.confirm(`إخراج الجهاز "${d.name || d.ip_address || d.id}" من المراجعة؟`)) return
     moveOutMut.mutate(d.id)
+  }
+
+  // FEATURE: إسناد سريع (شبكة/مسار) + خروج من المراجعة في خطوة واحدة
+  const { data: sitesData } = useQuery({
+    queryKey: ['sites', 'review-assign'],
+    queryFn: () => sitesApi.getAll({ limit: 500 }),
+    enabled: !!assigningId,
+  })
+  const siteOptions = sitesData?.data?.items || sitesData?.data || []
+  const { data: routesData } = useQuery({
+    queryKey: ['network-routes', 'review-assign', assignSiteId],
+    queryFn: () => networkRoutesApi.getAll(assignSiteId ? { site_id: assignSiteId } : {}).then((r) => r.data),
+    enabled: !!assigningId,
+  })
+  const routeOptions = Array.isArray(routesData) ? routesData : (routesData?.data || [])
+
+  const assignMut = useMutation({
+    mutationFn: ({ id, payload }) => devicesApi.assignReview(id, payload),
+    onSuccess: () => {
+      toast.success('تم إسناد الجهاز وإخراجه من المراجعة')
+      setAssigningId(null)
+      qc.invalidateQueries({ queryKey: ['devices-review'] })
+      qc.invalidateQueries({ queryKey: ['devices'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (err) => toast.error(err?.response?.data?.error || 'فشل الإسناد'),
+  })
+
+  const openAssign = (d) => {
+    setAssigningId(d.id)
+    setAssignSiteId(d.site_id ? String(d.site_id) : '')
+    setAssignRouteId(d.route_id ? String(d.route_id) : '')
+  }
+
+  const submitAssign = (d) => {
+    assignMut.mutate({
+      id: d.id,
+      payload: {
+        site_id: assignSiteId ? Number(assignSiteId) : null,
+        route_id: assignRouteId ? Number(assignRouteId) : null,
+      },
+    })
   }
 
   return (
@@ -110,17 +157,73 @@ export default function ReviewPanel() {
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'}</td>
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.site_name || d.route_name || '—'}</td>
                     <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => onMoveOut(d)}
-                        disabled={moveOutMut.isPending}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20 disabled:opacity-50"
-                      >
-                        <LogOut size={13} />
-                        إخراج من المراجعة
-                      </button>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => onMoveOut(d)}
+                          disabled={moveOutMut.isPending}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20 disabled:opacity-50"
+                        >
+                          <LogOut size={13} />
+                          إخراج من المراجعة
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openAssign(d)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/20"
+                        >
+                          <Link2 size={13} />
+                          إسناد وإخراج
+                        </button>
+                      </div>
                     </td>
                   </tr>
+                  {assigningId === d.id && (
+                    <tr className="border-t border-gray-100 dark:border-gray-800/80 bg-blue-50/40 dark:bg-blue-500/5">
+                      <td colSpan={8} className="px-3 py-3">
+                        <div className="flex items-end gap-2 flex-wrap">
+                          <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                            الشبكة
+                            <select
+                              value={assignSiteId}
+                              onChange={(e) => { setAssignSiteId(e.target.value); setAssignRouteId('') }}
+                              className="mt-1 block w-48 px-2.5 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs"
+                            >
+                              <option value="">بدون شبكة</option>
+                              {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
+                            </select>
+                          </label>
+                          <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                            المسار
+                            <select
+                              value={assignRouteId}
+                              onChange={(e) => setAssignRouteId(e.target.value)}
+                              className="mt-1 block w-52 px-2.5 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs"
+                            >
+                              <option value="">بدون مسار</option>
+                              {routeOptions.map((r) => <option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>)}
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => submitAssign(d)}
+                            disabled={assignMut.isPending}
+                            className="px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            {assignMut.isPending ? 'جارٍ الإسناد...' : 'تأكيد الإسناد والإخراج'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAssigningId(null)}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 text-xs hover:bg-gray-50 dark:hover:bg-gray-700"
+                          >
+                            <X size={13} />
+                            إلغاء
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 ))}
               </tbody>
             </table>

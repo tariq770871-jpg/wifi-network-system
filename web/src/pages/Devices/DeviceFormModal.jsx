@@ -79,6 +79,7 @@ const EMPTY = {
   status: 'offline',
   site_id: '',
   route_id: '',
+  branch_id: '',
   // home | external (إلزامي عند الإضافة)
   device_class: '',
   is_external_device: '',
@@ -141,6 +142,14 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
         }]
       : fetchedRoutes)
 
+  // FEATURE: فروع المسار المختار (حقل الفرع في النموذج)
+  const { data: branchesData } = useQuery({
+    queryKey: ['device-form-branches', form.route_id],
+    queryFn: () => networkRoutesApi.listBranches({ route_id: form.route_id }).then((r) => r.data),
+    enabled: !!form.route_id,
+  })
+  const branchOptions = Array.isArray(branchesData?.data) ? branchesData.data : (Array.isArray(branchesData) ? branchesData : [])
+
   useEffect(() => {
     if (device) {
       const installedAt = device.installed_at ? String(device.installed_at).slice(0, 10) : ''
@@ -161,6 +170,7 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
         status: device.status || 'offline',
         site_id: device.site_id ? String(device.site_id) : '',
         route_id: device.route_id ? String(device.route_id) : '',
+        branch_id: device.branch_id ? String(device.branch_id) : '',
         device_class: device.is_home_device ? 'home' : (device.is_external_device === true ? 'external' : ''),
         is_external_device: device.is_external_device === true ? 'true' : '',
         installed_at: installedAt,
@@ -246,16 +256,19 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
     setForm((f) => ({
       ...f,
       route_id: routeId,
+      branch_id: '',
       site_id: route?.site_id ? String(route.site_id) : f.site_id,
     }))
   }
   // تغيير الشبكة يدوياً يلغي المسار إن كان تابعاً لشبكة أخرى (الخادم يمنع التعارض بينهما)
   const changeSite = (siteId) => {
     const route = routeOptions.find((r) => String(r.id) === String(form.route_id))
+    const routeCleared = !!(route && siteId && String(route.site_id ?? '') !== String(siteId))
     setForm((f) => ({
       ...f,
       site_id: siteId,
-      route_id: route && siteId && String(route.site_id ?? '') !== String(siteId) ? '' : f.route_id,
+      route_id: routeCleared ? '' : f.route_id,
+      branch_id: routeCleared ? '' : f.branch_id,
     }))
   }
   const weakGps = form.location?.source === 'gps' && form.location.accuracy != null && form.location.accuracy > 50
@@ -317,6 +330,7 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
       status: form.status,
       site_id: form.site_id ? Number(form.site_id) : null,
       route_id: form.route_id ? Number(form.route_id) : null,
+      branch_id: form.branch_id ? Number(form.branch_id) : null,
       // تصنيف الجهاز (إلزامي)
       is_external_device: form.device_class === 'external' ? true : null,
       is_home_device: form.device_class === 'home' ? true : false,
@@ -426,6 +440,14 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
                     <option value="">بدون مسار</option>
                     {routeOptions.map((r) => (<option key={r.id} value={String(r.id)}>{r.name}{r.site_name ? ` — ${r.site_name}` : ''}</option>))}
                   </select>
+                </div>
+                <div>
+                  <label htmlFor="device-branch" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الفرع (اختياري)</label>
+                  <select id="device-branch" className={inputCls} value={form.branch_id} onChange={(e) => set('branch_id', e.target.value)} disabled={!form.route_id}>
+                    <option value="">بدون فرع</option>
+                    {branchOptions.map((b) => (<option key={b.id} value={String(b.id)}>{b.name}</option>))}
+                  </select>
+                  {!form.route_id && <p className="text-[10px] text-gray-400 mt-1">اختر المسار أولاً لعرض فروعه</p>}
                 </div>
                 <div className="sm:col-span-2 flex items-end gap-2 flex-wrap">
                   <div className="flex-1 min-w-[160px]">

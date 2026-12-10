@@ -565,6 +565,20 @@ const setReview = async (req, res) => {
     }
 };
 
+const assignReview = async (req, res) => {
+    try {
+        const result = await devicesService.assignDeviceFromReview(req.params.id, {
+            site_id: req.body?.site_id ?? null,
+            route_id: req.body?.route_id ?? null,
+            branch_id: req.body?.branch_id ?? null,
+        });
+        if (!result) return error(res, req.t('NOT_FOUND'), 404);
+        success(res, result, 'تم إسناد الجهاز وإخراجه من المراجعة');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const listTrash = async (req, res) => {
     try {
         const data = await devicesService.listDevices({ ...req.query, trash: true });
@@ -723,6 +737,7 @@ module.exports = {
     permanentDeleteDevice,
     listReview,
     setReview,
+    assignReview,
     listTrash,
     testDeviceConnection,
     getDeviceStatus,
