@@ -6,7 +6,8 @@ const logger = require('../../shared/utils/logger');
  * -----------------------
  * - كل عملية معدِّلة موثقة (Middleware عام) + الدخول/الخروج/حد المحاولات (صريح).
  * - لقطة هوية وقت الحدث (user_id + username + role) تبقى بعد حذف المستخدم.
- * - لا يُخزَّن جسم الطلب أبداً (كلمات مرور/صور) — التفاصيل اختيارية ومُقنّعة ومحدودة الحجم.
+ * - لا يُخزَّن جسم الطلب كاملاً — فروق حقول آمنة مقصوصة قبل/بعد فقط، بلا أسرار/صور.
+ * - التفاصيل اختيارية ومُقنّعة ومحدودة الحجم.
  * - فشل الكتابة لا يكسر الطلب أبداً (best-effort) ويُسجَّل في سجل الأخطاء.
  */
 
@@ -40,7 +41,7 @@ function cleanDetails(details) {
     } catch {
         return null;
     }
-    if (JSON.stringify(cleaned).length > 2000) return { truncated: true };
+    if (JSON.stringify(cleaned).length > 8000) return { truncated: true };
     return cleaned;
 }
 
