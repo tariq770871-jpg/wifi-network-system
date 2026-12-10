@@ -98,6 +98,10 @@ router.post('/:id/resume',
 );
 
 // القراءة: admin / support / technician
+// مراجعة / قيد المراجعة (نقل يدوي)
+router.get('/review', authorize('admin', 'support'), devices.listReview);
+router.post('/:id/review', [param('id').isInt({ min: 1 }), body('in_review').optional().isBoolean()], validateRequest, authorize('admin', 'support'), devices.setReview);
+
 // سلة المهملات (Admin)
 router.get('/trash', authorize('admin'), devices.listTrash);
 router.post('/:id/restore', [param('id').isInt({ min: 1 })], validateRequest, authorize('admin'), devices.restoreDevice);

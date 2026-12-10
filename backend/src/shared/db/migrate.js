@@ -496,7 +496,12 @@ const migrations = [
     // FEATURE: سلة مهملات الأجهزة (Soft Delete) — استرجاع/حذف نهائي لاحق
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL`,
-    `CREATE INDEX IF NOT EXISTS devices_deleted_at_idx ON devices (deleted_at)`
+    `CREATE INDEX IF NOT EXISTS devices_deleted_at_idx ON devices (deleted_at)`,
+
+    // FEATURE: تبويب المراجعة / قيد المراجعة (نقل يدوي)
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS in_review BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS review_moved_at TIMESTAMPTZ`,
+    `CREATE INDEX IF NOT EXISTS devices_in_review_idx ON devices (in_review) WHERE in_review = true`
 ];
 
 async function migrate() {

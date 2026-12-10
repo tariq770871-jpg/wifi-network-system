@@ -536,6 +536,26 @@ const permanentDeleteDevice = async (req, res) => {
     }
 };
 
+const listReview = async (req, res) => {
+    try {
+        const data = await devicesService.listDevices({ ...req.query, review: true });
+        success(res, data);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+const setReview = async (req, res) => {
+    try {
+        const inReview = req.body?.in_review !== false;
+        const result = await devicesService.setDeviceReview(req.params.id, inReview);
+        if (!result) return error(res, req.t('NOT_FOUND'), 404);
+        success(res, result, inReview ? 'تم نقل الجهاز إلى المراجعة' : 'تم إخراج الجهاز من المراجعة');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const listTrash = async (req, res) => {
     try {
         const data = await devicesService.listDevices({ ...req.query, trash: true });
@@ -691,6 +711,8 @@ module.exports = {
     deleteDevice,
     restoreDevice,
     permanentDeleteDevice,
+    listReview,
+    setReview,
     listTrash,
     testDeviceConnection,
     getDeviceStatus,

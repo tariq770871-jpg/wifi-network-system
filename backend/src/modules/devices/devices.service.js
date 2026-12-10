@@ -47,6 +47,7 @@ const DEVICE_LIST_COLUMNS = `
                 d.is_external_device, d.external_assigned_at, d.external_assigned_by,
                 d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at, d.first_seen_at,
                 d.deleted_at, d.deleted_by,
+                d.in_review, d.review_moved_at,
                 -- FEATURE: شارة "جديد" لمدة 7 أيام من أول ظهور فعلي (المطابقة مع Neighbors أو الإنشاء)
                 (COALESCE(d.neighbor_matched_at, d.created_at) >= NOW() - INTERVAL '7 days') AS is_new,
                 COALESCE(d.neighbor_matched_at, d.created_at) + INTERVAL '7 days' AS new_until,
@@ -83,6 +84,15 @@ async function listDevices(queryParams = {}) {
         conditions.push('d.deleted_at IS NOT NULL');
     } else {
         conditions.push('d.deleted_at IS NULL');
+    }
+
+    // FEATURE: مراجعة/قيد المراجعة — أجهزة منقولة يدوياً للمراجعة تختفي من القوائم العادية
+    const wantsReview = queryParams.review === 'true' || queryParams.review === true || device_filter === 'review';
+    if (wantsReview) {
+        conditions.push('d.in_review = true');
+    } else {
+        // إخفاء أجهزة المراجعة من القوائم/الشبكات العادية إلا عند طلبها
+        conditions.push('d.in_review = false');
     }
 
     if (status) {
@@ -791,6 +801,17 @@ function sanitize(row) {
 }
 
 /** اختبار اتصال MikroTik لجهاز مخزن */
+
+async function setDeviceReview(id, inReview = true) {
+    const existing = await getDevice(id, { includeDeleted: false });
+    if (!existing) return null;
+    const result = await query(
+        'UPDATE devices SET in_review = $2, review_moved_at = CASE WHEN $2 THEN NOW() ELSE NULL END, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id, in_review, review_moved_at',
+        [id, !!inReview]
+    );
+    return result.rows[0] || null;
+}
+
 async function testDeviceConnection(id) {
     const device = await getDeviceRaw(id);
     if (!device) return { notFound: true };
@@ -832,6 +853,7 @@ module.exports = {
     deleteDevice,
     restoreDevice,
     permanentDeleteDevice,
+    setDeviceReview,
     reviewApproval,
     markSeen,
     confirmMaintenance,

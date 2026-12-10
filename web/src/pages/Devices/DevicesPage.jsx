@@ -600,6 +600,18 @@ export default function DevicesPage() {
   })
 
   // FEATURE: حذف جماعي للأجهزة المحددة (admin فقط)
+  const bulkSetReviewMutation = useMutation({
+    mutationFn: (inReview) => Promise.all(selectedIds.map((id) => devicesApi.setReview(id, inReview))),
+    onSuccess: (_r, inReview) => {
+      qc.invalidateQueries({ queryKey: ['devices'] })
+      qc.invalidateQueries({ queryKey: ['devices-review'] })
+      toast.success(inReview ? `تم نقل ${selectedIds.length} جهاز/أجهزة إلى المراجعة` : `تم إخراج ${selectedIds.length} جهاز/أجهزة من المراجعة`)
+      setSelectedIds([])
+      setBulkMenuOpen(false)
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل تحديث المراجعة'),
+  })
+
   const bulkDeleteMutation = useMutation({
     mutationFn: () => devicesApi.bulkDelete(selectedIds),
     onSuccess: () => {
@@ -951,6 +963,20 @@ export default function DevicesPage() {
           </button>
         )}
 
+        {(isAdmin || canReview) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('review')}
+            aria-pressed={activeTab === 'review'}
+            className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors ${
+              activeTab === 'review'
+                ? 'bg-amber-600 text-white border-amber-600'
+                : 'bg-white dark:bg-gray-900/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 hover:bg-amber-50 dark:hover:bg-amber-500/10'
+            }`}
+          >
+            قيد المراجعة
+          </button>
+        )}
         {isAdmin && (
           <button
             type="button"
@@ -967,6 +993,7 @@ export default function DevicesPage() {
         )}
       </div>
       {activeTab === 'ping' && <PingPanel />}
+      {activeTab === 'review' && <ReviewPanel />}
       {activeTab === 'trash' && <TrashPanel />}
       {activeTab === 'devices' && (<>
       {/* Header */}
@@ -1417,7 +1444,16 @@ export default function DevicesPage() {
                   }}>
                   دمج جهازين...
                 </button>
-                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400"
+                                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { bulkSetReviewMutation.mutate(true); }}>
+                  نقل للمراجعة
+                </button>
+                <button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200"
+                  onClick={() => { bulkSetReviewMutation.mutate(false); }}>
+                  إخراج من المراجعة
+                </button>
+                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+<button type="button" role="menuitem" className="w-full text-right px-3 py-2 rounded-lg text-sm hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400"
                   onClick={() => { setBulkMenuOpen(false); setConfirmDialog({ title: 'حذف الأجهزة المحددة؟', message: `سيتم حذف ${selectedIds.length} جهازاً نهائياً من القائمة والخريطة والداشبورد.`, details: ['لا يمكن التراجع عن الحذف بعد تنفيذه.', 'تبقى سجلات الاكتشاف السابقة محفوظة في قاعدة البيانات.'], confirmLabel: 'نعم، احذف', tone: 'danger', run: () => bulkDeleteMutation.mutate() }); }}>
                   حذف جماعي...
                 </button>

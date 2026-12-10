@@ -26,6 +26,9 @@ export const devicesApi = {
   bulkMerge: (deviceIds) => api.post('/devices/bulk-merge', { device_ids: deviceIds }),
 
   delete: (id) => api.delete(`/devices/${id}`),
+  // مراجعة / قيد المراجعة
+  listReview: (params = {}) => api.get('/devices/review', { params }),
+  setReview: (id, inReview = true) => api.post(`/devices/${id}/review`, { in_review: inReview }),
   // سلة المهملات (أجهزة)
   listTrash: (params = {}) => api.get('/devices/trash', { params }),
   restore: (id) => api.post(`/devices/${id}/restore`),
