@@ -7,6 +7,7 @@ import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
 import { devicesApi } from '../../services/devices.service'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { ListSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
 import {
   GitBranch, Plus, Loader2, Pencil, Trash2, Activity, Bell, RefreshCw,
@@ -190,7 +191,7 @@ function AlertsModal({ route, onClose }) {
           </button>
         </div>
         {isLoading ? (
-          <div className="flex justify-center py-10"><Loader2 size={24} className="animate-spin text-primary" /></div>
+          <ListSkeleton rows={3} />
         ) : alerts.length === 0 ? (
           <p className="text-sm text-gray-500 text-center py-10">لا توجد تنبيهات مسجلة لهذا المسار</p>
         ) : (
@@ -410,7 +411,7 @@ export default function NetworkRoutesPage() {
       </div>
 
       {isLoading ? (
-        <div className="flex justify-center py-16"><Loader2 size={28} className="animate-spin text-primary" /></div>
+        <ListSkeleton rows={5} />
       ) : routes.length === 0 ? (
         <div className="card p-12 text-center">
           <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center mx-auto mb-3">

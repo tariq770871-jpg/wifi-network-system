@@ -5,6 +5,7 @@ import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { ListSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
 import { Network, Plus, Pencil, Trash2, X, Loader2, Inbox, Ticket, Router, MapPin, Eye, Radio } from 'lucide-react'
 
@@ -306,9 +307,7 @@ export default function SitesPage() {
 
       {/* Loading */}
       {isLoading ? (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 size={28} className="animate-spin text-primary" />
-        </div>
+        <ListSkeleton rows={5} />
       ) : sites.length === 0 ? (
         <div className="card p-12 text-center">
           <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center mx-auto mb-3">

@@ -15,6 +15,7 @@ import L from '../../lib/leaflet-setup'
 import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
+import { ListSkeleton } from '../../components/Skeleton'
 
 const statusLabels = { pending: 'بانتظار الموافقة', approved: 'معتمد', rejected: 'مرفوض' }
 
@@ -538,10 +539,7 @@ export default function MapPointsPage() {
           </div>
           <div className="divide-y divide-gray-50 dark:divide-gray-700/30 max-h-[500px] overflow-y-auto">
             {isLoading ? (
-              <div className="flex flex-col items-center justify-center py-16 gap-3">
-                <Loader2 size={24} className="animate-spin text-primary" />
-                <p className="text-sm text-gray-400 dark:text-gray-500">جاري التحميل...</p>
-              </div>
+              <ListSkeleton rows={5} />
             ) : visiblePoints.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 gap-3">
                 <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">

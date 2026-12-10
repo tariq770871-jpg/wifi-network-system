@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import { usersApi } from '../../services/users.service'
 import StatusBadge from '../../components/StatusBadge'
+import { TableSkeleton } from '../../components/Skeleton'
 import { useAuthStore } from '../../hooks/useAuth'
 import {
   Search, Edit, ToggleLeft, ToggleRight, X, UserPlus,
@@ -210,10 +211,7 @@ export default function UsersPage() {
       {/* Users Table */}
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <Loader2 size={28} className="animate-spin text-primary" />
-            <p className="text-sm text-gray-500 dark:text-gray-400">جاري التحميل...</p>
-          </div>
+          <TableSkeleton rows={6} />
         ) : users.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">

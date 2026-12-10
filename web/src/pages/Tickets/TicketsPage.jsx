@@ -6,6 +6,7 @@ import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
+import { TableSkeleton } from '../../components/Skeleton'
 import { Search, Filter, Ticket, Inbox, Loader2, UserPlus, UserCheck, Plus, X, Play, CheckCircle2, AlertCircle, Network } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -380,10 +381,7 @@ export default function TicketsPage() {
       {/* Table */}
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <Loader2 size={28} className="animate-spin text-primary" />
-            <p className="text-sm text-gray-500 dark:text-gray-400">جاري تحميل البلاغات...</p>
-          </div>
+          <TableSkeleton rows={6} />
         ) : filteredTickets.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">

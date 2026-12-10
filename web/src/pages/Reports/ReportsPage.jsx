@@ -3,9 +3,10 @@ import { reportsApi } from '../../services/reports.service'
 import { sitesApi } from '../../services/sites.service'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
-import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Loader2, Inbox } from 'lucide-react'
+import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Inbox } from 'lucide-react'
 import StatCard from '../../components/StatCard'
 import ReportBuilder from './ReportBuilder'
+import { Skeleton, TableSkeleton } from '../../components/Skeleton'
 
 const COLORS = ['#4CAF50', '#FF9800', '#2196F3', '#9C27B0', '#F44336']
 
@@ -86,9 +87,7 @@ export default function ReportsPage() {
             <span className="text-xs text-gray-400 dark:text-gray-500 mr-auto">آخر 30 يوم</span>
           </div>
           {dashLoading ? (
-            <div className="h-[300px] flex items-center justify-center">
-              <Loader2 size={24} className="animate-spin text-primary" />
-            </div>
+            <Skeleton className="h-[300px] w-full" />
           ) : monthlyTickets.length === 0 ? (
             <div className="h-[300px] flex flex-col items-center justify-center gap-2">
               <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
@@ -126,9 +125,7 @@ export default function ReportsPage() {
             <h2 className="text-base font-bold text-gray-900 dark:text-white">توزيع الحالات</h2>
           </div>
           {dashLoading ? (
-            <div className="h-[300px] flex items-center justify-center">
-              <Loader2 size={24} className="animate-spin text-primary" />
-            </div>
+            <Skeleton className="h-[300px] w-full" />
           ) : pieData.length === 0 ? (
             <div className="h-[300px] flex flex-col items-center justify-center gap-2">
               <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
@@ -180,10 +177,7 @@ export default function ReportsPage() {
           <h2 className="text-base font-bold text-gray-900 dark:text-white">أداء الفنيين</h2>
         </div>
         {techLoading ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <Loader2 size={28} className="animate-spin text-primary" />
-            <p className="text-sm text-gray-500 dark:text-gray-400">جاري التحميل...</p>
-          </div>
+          <TableSkeleton rows={5} />
         ) : techPerformance.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
@@ -250,7 +244,7 @@ export default function ReportsPage() {
             <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400">{(dashStats.recent_tickets || []).length}</span>
           </div>
           {dashLoading ? (
-            <div className="flex items-center justify-center py-12"><Loader2 size={22} className="animate-spin text-primary" /></div>
+            <div className="px-5 py-4 space-y-2"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
           ) : (dashStats.recent_tickets || []).length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">لا توجد بلاغات</p></div>
           ) : (
@@ -277,7 +271,7 @@ export default function ReportsPage() {
             <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">{(dashStats.device_alerts || []).length}</span>
           </div>
           {dashLoading ? (
-            <div className="flex items-center justify-center py-12"><Loader2 size={22} className="animate-spin text-primary" /></div>
+            <div className="px-5 py-4 space-y-2"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
           ) : (dashStats.device_alerts || []).length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2"><Inbox size={28} className="text-gray-300 dark:text-gray-600" /><p className="text-sm text-gray-400 dark:text-gray-500">لا توجد أجهزة تحتاج متابعة</p></div>
           ) : (

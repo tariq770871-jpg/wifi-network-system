@@ -11,6 +11,7 @@ import DeviceFormModal from './DeviceFormModal'
 import PingPanel from './PingPanel'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
+import { TableSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
 import {
   Router, Plus, Search, Loader2, MapPin, Wifi, WifiOff, Wrench, Radio,
@@ -1514,9 +1515,7 @@ export default function DevicesPage() {
 
       {/* Loading */}
       {isLoading && devices.length === 0 && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 size={28} className="animate-spin text-primary" />
-        </div>
+        <TableSkeleton rows={8} />
       )}
 
       {/* Empty */}

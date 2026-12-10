@@ -9,6 +9,7 @@ import { Battery, Navigation, AlertTriangle, RefreshCw, Loader2, MapPin, WifiOff
 import L from '../../lib/leaflet-setup'
 import toast from 'react-hot-toast'
 import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
+import { Skeleton } from '../../components/Skeleton'
 
 // رسائل أخطاء الموقع الجغرافي من المتصفح (codes من GeolocationPositionError)
 const GEO_ERROR_MESSAGES = {
@@ -167,11 +168,8 @@ export default function TrackingPage() {
 
   if (isLoading) {
     return (
-      <div className="h-[calc(100vh-8rem)] flex items-center justify-center animate-fade-in">
-        <div className="text-center">
-          <Loader2 size={32} className="animate-spin text-primary mx-auto mb-3" />
-          <p className="text-gray-500 dark:text-gray-400 text-sm">جاري تحميل مواقع الفنيين...</p>
-        </div>
+      <div className="h-[calc(100vh-8rem)] p-4 animate-fade-in" role="status" aria-label="جارٍ التحميل">
+        <Skeleton className="h-full w-full rounded-2xl" />
       </div>
     )
   }

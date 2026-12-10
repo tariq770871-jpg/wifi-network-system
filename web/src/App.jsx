@@ -3,6 +3,7 @@ import { Routes, Route, useNavigate } from 'react-router-dom'
 import { ShieldAlert } from 'lucide-react'
 import { Toaster } from 'react-hot-toast'
 import ErrorBoundary from './components/ErrorBoundary'
+import { Skeleton, CardsSkeleton, TableSkeleton } from './components/Skeleton'
 import LangProvider from './components/LangProvider'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -28,9 +29,10 @@ const NetworkRoutesPage = lazy(() => import('./pages/NetworkRoutes/NetworkRoutes
 // UX: حالة تحميل موحدة للـ lazy chunks
 function PageLoader() {
   return (
-    <div className="flex flex-col items-center justify-center h-full min-h-[400px]" role="status" aria-live="polite">
-      <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent" aria-hidden="true" />
-      <p className="mt-4 text-gray-500 text-sm">جارٍ التحميل...</p>
+    <div className="p-6 space-y-6 w-full" role="status" aria-live="polite">
+      <Skeleton className="h-8 w-56" />
+      <CardsSkeleton count={4} />
+      <TableSkeleton rows={3} />
       <span className="sr-only">جارٍ تحميل الصفحة</span>
     </div>
   )
