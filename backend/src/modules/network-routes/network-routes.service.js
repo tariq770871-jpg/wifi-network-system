@@ -334,6 +334,85 @@ async function evaluateAll() {
     return results;
 }
 
+
+
+async function listBranches(filters = {}) {
+    const params = [];
+    const where = [];
+    if (filters.route_id) { params.push(Number(filters.route_id)); where.push(`b.route_id = ${params.length}`); }
+    if (filters.site_id) { params.push(Number(filters.site_id)); where.push(`r.site_id = ${params.length}`); }
+    const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+    const res = await query(
+        `SELECT b.*, r.name AS route_name, r.site_id, s.name AS site_name,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.branch_id = b.id AND d.deleted_at IS NULL) AS devices_count
+         FROM network_branches b
+         JOIN network_routes r ON r.id = b.route_id
+         LEFT JOIN sites s ON s.id = r.site_id
+         ${whereSql}
+         ORDER BY r.name ASC, b.name ASC`, params
+    );
+    return res.rows;
+}
+
+async function getBranch(id) {
+    const res = await query(
+        `SELECT b.*, r.name AS route_name, r.site_id, s.name AS site_name
+         FROM network_branches b
+         JOIN network_routes r ON r.id = b.route_id
+         LEFT JOIN sites s ON s.id = r.site_id
+         WHERE b.id = $1`, [id]
+    );
+    return res.rows[0] || null;
+}
+
+async function createBranch(data, userId) {
+    const routeId = Number(data.route_id);
+    if (!routeId) { const e = new Error('المسار مطلوب'); e.statusCode = 400; throw e; }
+    const route = await getRoute(routeId);
+    if (!route) { const e = new Error('المسار غير موجود'); e.statusCode = 404; throw e; }
+    const name = String(data.name || '').trim();
+    if (!name) { const e = new Error('اسم الفرع مطلوب'); e.statusCode = 400; throw e; }
+    const dup = await query('SELECT id FROM network_branches WHERE route_id = $1 AND LOWER(name) = LOWER($2)', [routeId, name]);
+    if (dup.rowCount) { const e = new Error('اسم الفرع موجود بالفعل ضمن هذا المسار'); e.statusCode = 409; throw e; }
+    const res = await query(
+        `INSERT INTO network_branches (route_id, name, notes, is_active, created_by)
+         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [routeId, name, data.notes || null, data.is_active === false ? false : true, userId || null]
+    );
+    return getBranch(res.rows[0].id);
+}
+
+async function updateBranch(id, data) {
+    const existing = await getBranch(id);
+    if (!existing) return null;
+    const name = data.name !== undefined ? String(data.name || '').trim() : existing.name;
+    if (!name) { const e = new Error('اسم الفرع مطلوب'); e.statusCode = 400; throw e; }
+    let routeId = existing.route_id;
+    if (data.route_id !== undefined) {
+        routeId = Number(data.route_id);
+        const route = await getRoute(routeId);
+        if (!route) { const e = new Error('المسار غير موجود'); e.statusCode = 404; throw e; }
+    }
+    const dup = await query('SELECT id FROM network_branches WHERE route_id = $1 AND LOWER(name) = LOWER($2) AND id <> $3', [routeId, name, id]);
+    if (dup.rowCount) { const e = new Error('اسم الفرع موجود بالفعل ضمن هذا المسار'); e.statusCode = 409; throw e; }
+    await query(
+        `UPDATE network_branches SET route_id=$2, name=$3, notes=$4, is_active=$5, updated_at=NOW() WHERE id=$1`,
+        [id, routeId, name, data.notes !== undefined ? (data.notes || null) : existing.notes, data.is_active !== undefined ? !!data.is_active : existing.is_active]
+    );
+    // keep devices consistent if route changed
+    if (Number(routeId) !== Number(existing.route_id)) {
+        await query('UPDATE devices SET route_id = $2 WHERE branch_id = $1', [id, routeId]);
+    }
+    return getBranch(id);
+}
+
+async function deleteBranch(id) {
+    const existing = await getBranch(id);
+    if (!existing) return null;
+    await query('UPDATE devices SET branch_id = NULL WHERE branch_id = $1', [id]);
+    await query('DELETE FROM network_branches WHERE id = $1', [id]);
+    return existing;
+}
 module.exports = {
     STATUSES,
     listRoutes,

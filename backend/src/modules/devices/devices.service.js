@@ -40,6 +40,7 @@ const DEVICE_LIST_COLUMNS = `
                 d.approval_status, d.approval_requested_at, d.approved_by, d.approved_at, d.rejection_reason,
                 d.site_id, s.name AS site_name,
                 d.route_id, r.name AS route_name,
+                d.branch_id, b.name AS branch_name,
                 d.hostname, d.discovery_source, d.discovered_from, d.interface_name,
                 d.signal_strength, d.is_auto_discovered, d.discovery_updated_at,
                 d.offline_since, d.maintenance_at, d.offline_ignored_at,
@@ -48,6 +49,7 @@ const DEVICE_LIST_COLUMNS = `
                 d.is_pre_provisioned, d.pre_provisioned_at, d.neighbor_matched_at, d.first_seen_at,
                 d.deleted_at, d.deleted_by,
                 d.in_review, d.review_moved_at,
+                d.branch_id, b.name AS branch_name,
                 -- FEATURE: شارة "جديد" لمدة 7 أيام من أول ظهور فعلي (المطابقة مع Neighbors أو الإنشاء)
                 (COALESCE(d.neighbor_matched_at, d.created_at) >= NOW() - INTERVAL '7 days') AS is_new,
                 COALESCE(d.neighbor_matched_at, d.created_at) + INTERVAL '7 days' AS new_until,
@@ -122,6 +124,16 @@ async function listDevices(queryParams = {}) {
         conditions.push("d.approval_status <> 'pending'");
     }
     // FEATURE: فلترة حسب المسار (?route_id=N أو route_id=none للأجهزة غير المُصنّفة)
+    // FEATURE: فلتر الفرع
+    if (queryParams.branch_id !== undefined && queryParams.branch_id !== '') {
+        if (queryParams.branch_id === 'none' || queryParams.branch_id === 'null') {
+            conditions.push('d.branch_id IS NULL');
+        } else {
+            params.push(Number(queryParams.branch_id));
+            conditions.push(`d.branch_id = $${params.length}`);
+        }
+    }
+
     if (queryParams.route_id) {
         if (queryParams.route_id === 'none') {
             conditions.push('d.route_id IS NULL');
@@ -208,6 +220,7 @@ async function listDevices(queryParams = {}) {
           LEFT JOIN users creator ON creator.id = d.created_by
          LEFT JOIN sites s ON s.id = d.site_id
          LEFT JOIN network_routes r ON r.id = d.route_id
+         LEFT JOIN network_branches b ON b.id = d.branch_id
          ${where}
          ORDER BY ${orderBy} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, limit, offset]
@@ -250,6 +263,7 @@ async function getDevice(id) {
           LEFT JOIN users creator ON creator.id = d.created_by
          LEFT JOIN sites s ON s.id = d.site_id
          LEFT JOIN network_routes r ON r.id = d.route_id
+         LEFT JOIN network_branches b ON b.id = d.branch_id
          WHERE d.id = $1`,
         [id]
     );
@@ -263,6 +277,21 @@ async function getDeviceRaw(id) {
 }
 
 /** FEATURE: المسار المُسند يجب أن يكون موجوداً ومنتمياً إلى شبكة الجهاز إن وُجدت شبكة */
+async function resolveBranchContext(branchId, routeId, siteId) {
+    if (branchId == null || branchId === '') return { branch_id: null, route_id: routeId ?? null, site_id: siteId ?? null };
+    const res = await query(
+        `SELECT b.id, b.route_id, r.site_id
+         FROM network_branches b
+         JOIN network_routes r ON r.id = b.route_id
+         WHERE b.id = $1`, [Number(branchId)]
+    );
+    if (!res.rowCount) { const e = new Error('الفرع غير موجود'); e.statusCode = 400; throw e; }
+    const row = res.rows[0];
+    if (routeId != null && Number(routeId) !== Number(row.route_id)) { const e = new Error('الفرع لا يتبع هذا المسار'); e.statusCode = 400; throw e; }
+    if (siteId != null && row.site_id != null && Number(siteId) !== Number(row.site_id)) { const e = new Error('الفرع لا يتبع هذه الشبكة'); e.statusCode = 400; throw e; }
+    return { branch_id: row.id, route_id: row.route_id, site_id: row.site_id ?? siteId ?? null };
+}
+
 async function resolveRouteSite(routeId, siteId) {
     if (routeId == null || routeId === '') return siteId || null;
     const res = await query('SELECT id, site_id FROM network_routes WHERE id = $1', [routeId]);
@@ -370,19 +399,30 @@ async function updateDevice(id, fields) {
                      'ip_address', 'location_lat', 'location_lng', 'location_address',
                      'coordinate_source', 'gps_accuracy',
                      'installed_at', 'installed_by', 'status',
-                     'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'mikrotik_mode', 'notes', 'site_id', 'route_id', 'is_external_device', 'is_home_device',
+                     'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'mikrotik_mode', 'notes', 'site_id', 'route_id', 'branch_id', 'is_external_device', 'is_home_device',
                      'device_photo_data', 'customer_id_photo_data'];
     // FEATURE: تغيير الشبكة/المسار معاً — نتحقق من التوافق ونحدّث الشبكة تلقائياً إن أُسند مسار جديد
-    if (fields.route_id !== undefined || fields.site_id !== undefined) {
-        const current = await query('SELECT site_id, route_id FROM devices WHERE id = $1', [id]);
+    if (fields.route_id !== undefined || fields.site_id !== undefined || fields.branch_id !== undefined) {
+        const current = await query('SELECT site_id, route_id, branch_id FROM devices WHERE id = $1', [id]);
         if (!current.rowCount) return null;
         const cur = current.rows[0];
         // إسناد جهاز إلى مسار آخر ينقله تلقائياً إلى شبكة ذلك المسار ما لم تُحدَّد شبكة صراحةً
         const nextSite = fields.site_id !== undefined
             ? (fields.site_id || null)
             : (fields.route_id !== undefined && fields.route_id != null ? null : cur.site_id);
-        const nextRoute = fields.route_id !== undefined ? (fields.route_id || null) : cur.route_id;
-        fields = { ...fields, site_id: await resolveRouteSite(nextRoute, nextSite) };
+        let nextRoute = fields.route_id !== undefined ? (fields.route_id || null) : cur.route_id;
+        let nextBranch = fields.branch_id !== undefined ? (fields.branch_id || null) : cur.branch_id;
+        // إذا غيّر المسار ولم يحدد فرعاً، امسح الفرع القديم لأنه قد لا يتبع المسار الجديد
+        if (fields.route_id !== undefined && fields.branch_id === undefined) {
+            nextBranch = null;
+        }
+        if (nextBranch) {
+            const ctx = await resolveBranchContext(nextBranch, nextRoute, nextSite);
+            nextBranch = ctx.branch_id; nextRoute = ctx.route_id; nextSite = ctx.site_id;
+        } else {
+            nextSite = await resolveRouteSite(nextRoute, nextSite);
+        }
+        fields = { ...fields, site_id: nextSite, route_id: nextRoute, branch_id: nextBranch };
     }
     // وضع الاتصال يُطبّع: فقط 'api' أو 'ssh' — أي قيمة أخرى تعود api
     if (fields.mikrotik_mode !== undefined) {
@@ -467,6 +507,24 @@ async function bulkAssignRoute(deviceIds, routeId) {
 }
 
 /** FEATURE: نقل جماعي للأجهزة إلى شبكة (وفك ربط المسار إذا كان تابعاً لشبكة مختلفة) */
+async function bulkAssignBranch(deviceIds, branchId) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { updated: 0 };
+    let routeId = null; let siteId = null; let bId = null;
+    if (branchId != null && branchId !== '') {
+        const ctx = await resolveBranchContext(branchId, null, null);
+        bId = ctx.branch_id; routeId = ctx.route_id; siteId = ctx.site_id;
+    }
+    const res = await query(
+        `UPDATE devices
+            SET branch_id = $1, route_id = COALESCE($2, route_id), site_id = COALESCE($3, site_id), updated_at = NOW()
+          WHERE id = ANY($4::int[]) AND deleted_at IS NULL
+          RETURNING id`,
+        [bId, routeId, siteId, ids]
+    );
+    return { updated: res.rowCount };
+}
+
 async function bulkAssignSite(deviceIds, siteId) {
     const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     if (!ids.length) return { updated: 0 };
@@ -845,6 +903,7 @@ module.exports = {
     createDevice,
     updateDevice,
     bulkAssignRoute,
+    bulkAssignBranch,
     bulkAssignSite,
     bulkSetHome,
     bulkSetExternal,

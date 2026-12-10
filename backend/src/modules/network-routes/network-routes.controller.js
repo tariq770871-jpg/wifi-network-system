@@ -79,6 +79,36 @@ const evaluate = async (req, res) => {
     }
 };
 
+
+
+const listBranches = async (req, res) => {
+    try { success(res, await service.listBranches(req.query), 'تم جلب الفروع'); }
+    catch (err) { respondError(req, res, err); }
+};
+const getBranch = async (req, res) => {
+    try {
+        const row = await service.getBranch(req.params.id);
+        if (!row) return error(res, 'الفرع غير موجود', 404);
+        success(res, row, 'تم جلب الفرع');
+    } catch (err) { respondError(req, res, err); }
+};
+const createBranch = async (req, res) => {
+    try { success(res, await service.createBranch(req.body, req.user?.id), 'تم إنشاء الفرع', 201); }
+    catch (err) { respondError(req, res, err); }
+};
+const updateBranch = async (req, res) => {
+    try {
+        const row = await service.updateBranch(req.params.id, req.body);
+        if (!row) return error(res, 'الفرع غير موجود', 404);
+        success(res, row, 'تم تحديث الفرع');
+    } catch (err) { respondError(req, res, err); }
+};
+const deleteBranch = async (req, res) => {
+    try {
+        if (!await service.deleteBranch(req.params.id)) return error(res, 'الفرع غير موجود', 404);
+        success(res, null, 'تم حذف الفرع');
+    } catch (err) { respondError(req, res, err); }
+};
 module.exports = {
     listRoutes, getRoute, createRoute, updateRoute, deleteRoute, getAlerts, evaluate,
 };

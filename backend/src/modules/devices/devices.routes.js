@@ -42,6 +42,12 @@ router.post('/ping',
     devices.pingTarget
 );
 
+router.put('/bulk-branch', authorize('admin'), [
+    body('device_ids').isArray({ min: 1 }),
+    body('device_ids.*').isInt({ min: 1 }),
+    body('branch_id').optional({ values: 'null' }).isInt({ min: 1 }),
+], validateRequest, devices.bulkAssignBranch);
+
 router.post('/bulk-merge',
     [
         body('device_ids').isArray({ min: 2, max: 2 }).withMessage('يجب تحديد جهازين للدمج'),

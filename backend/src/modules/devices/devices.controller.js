@@ -296,6 +296,15 @@ const updateDevice = async (req, res) => {
 
 /** PUT /api/devices/bulk-route — نقل جماعي إلى مسار (أو إزالة الإسناد) — admin فقط */
 /** PUT /api/devices/bulk-route ? نقل مجموعة أجهزة إلى مسار (admin) */
+const bulkAssignBranch = async (req, res) => {
+    try {
+        const data = await devicesService.bulkAssignBranch(req.body.device_ids, req.body.branch_id);
+        success(res, data, data.updated ? `تم نقل ${data.updated} جهاز للفرع` : 'لم يتم تحديث أي جهاز');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const bulkAssignRoute = async (req, res) => {
     try {
         const ids = Array.isArray(req.body.device_ids) ? req.body.device_ids : [];
@@ -695,6 +704,7 @@ module.exports = {
     getDevice,
     createDevice,
     updateDevice,
+    bulkAssignBranch,
     bulkAssignRoute,
     bulkAssignSite,
     bulkSetHome,

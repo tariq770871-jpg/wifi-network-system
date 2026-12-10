@@ -501,7 +501,22 @@ const migrations = [
     // FEATURE: تبويب المراجعة / قيد المراجعة (نقل يدوي)
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS in_review BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS review_moved_at TIMESTAMPTZ`,
-    `CREATE INDEX IF NOT EXISTS devices_in_review_idx ON devices (in_review) WHERE in_review = true`
+    `CREATE INDEX IF NOT EXISTS devices_in_review_idx ON devices (in_review) WHERE in_review = true`,
+    // FEATURE: التسلسل شبكة -> مسار -> فرع
+    `CREATE TABLE IF NOT EXISTS network_branches (
+        id SERIAL PRIMARY KEY,
+        route_id INTEGER NOT NULL REFERENCES network_routes(id) ON DELETE CASCADE,
+        name VARCHAR(120) NOT NULL,
+        notes TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(route_id, name)
+    )`,
+    `CREATE INDEX IF NOT EXISTS network_branches_route_idx ON network_branches (route_id)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS branch_id INTEGER REFERENCES network_branches(id) ON DELETE SET NULL`,
+    `CREATE INDEX IF NOT EXISTS devices_branch_id_idx ON devices (branch_id)`
 ];
 
 async function migrate() {

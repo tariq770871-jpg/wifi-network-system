@@ -14,6 +14,7 @@ export const devicesApi = {
   // FEATURE: نقل جماعي إلى مسار (route_id = null لإزالة الإسناد)
   // نقل جماعي إلى مسار (route_id = null لفك الربط)
   bulkRoute: (deviceIds, routeId) => api.put('/devices/bulk-route', { device_ids: deviceIds, route_id: routeId }),
+  bulkBranch: (deviceIds, branchId) => api.put('/devices/bulk-branch', { device_ids: deviceIds, branch_id: branchId }),
   // نقل جماعي إلى شبكة (site_id = null لفك الربط)
   bulkSite: (deviceIds, siteId) => api.put('/devices/bulk-site', { device_ids: deviceIds, site_id: siteId }),
   // FEATURE: تعيين تصنيف "منزلي" جماعي (is_home = true مستثنّ من الصيانة الميدانية)

@@ -19,6 +19,28 @@ router.get('/',
     controller.listRoutes
 );
 
+
+// Branches (فروع) — شبكة > مسار > فرع
+router.get('/branches',
+    [query('route_id').optional().isInt({ min: 1 }), query('site_id').optional().isInt({ min: 1 })],
+    validateRequest,
+    controller.listBranches
+);
+router.post('/branches', authorize('admin', 'support'), [
+    body('route_id').isInt({ min: 1 }),
+    body('name').isString().trim().isLength({ min: 1, max: 120 }),
+    body('notes').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+    body('is_active').optional().isBoolean(),
+], validateRequest, controller.createBranch);
+router.get('/branches/:id', [param('id').isInt({ min: 1 })], validateRequest, controller.getBranch);
+router.put('/branches/:id', authorize('admin', 'support'), [
+    param('id').isInt({ min: 1 }),
+    body('route_id').optional().isInt({ min: 1 }),
+    body('name').optional().isString().trim().isLength({ min: 1, max: 120 }),
+    body('notes').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+    body('is_active').optional().isBoolean(),
+], validateRequest, controller.updateBranch);
+router.delete('/branches/:id', authorize('admin'), [param('id').isInt({ min: 1 })], validateRequest, controller.deleteBranch);
 router.get('/:id', idCheck, validateRequest, controller.getRoute);
 
 router.get('/:id/alerts',

@@ -219,6 +219,94 @@ function AlertsModal({ route, onClose }) {
   )
 }
 
+
+function BranchManager({ routes, canEdit }) {
+  const qc = useQueryClient()
+  const [routeId, setRouteId] = useState('')
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState(null)
+  const { data, isLoading } = useQuery({
+    queryKey: ['network-branches', routeId],
+    queryFn: () => networkRoutesApi.listBranches(routeId ? { route_id: routeId } : {}).then((r) => r.data),
+  })
+  const branches = Array.isArray(data) ? data : (data?.data || [])
+  const saveMut = useMutation({
+    mutationFn: () => editing
+      ? networkRoutesApi.updateBranch(editing.id, { name, route_id: routeId || editing.route_id })
+      : networkRoutesApi.createBranch({ name, route_id: Number(routeId) }),
+    onSuccess: () => {
+      toast.success(editing ? 'تم تحديث الفرع' : 'تم إضافة الفرع')
+      setName(''); setEditing(null)
+      qc.invalidateQueries({ queryKey: ['network-branches'] })
+      qc.invalidateQueries({ queryKey: ['devices'] })
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل حفظ الفرع')
+  })
+  const delMut = useMutation({
+    mutationFn: (id) => networkRoutesApi.deleteBranch(id),
+    onSuccess: () => { toast.success('تم حذف الفرع'); qc.invalidateQueries({ queryKey: ['network-branches'] }); qc.invalidateQueries({ queryKey: ['devices'] }) },
+    onError: (err) => toast.error(err.response?.data?.error || 'فشل حذف الفرع')
+  })
+
+  return (
+    <div className="card p-4 space-y-3">
+      <div>
+        <h2 className="text-base font-bold text-gray-900 dark:text-white">الفروع (مسار → فرع)</h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">إدارة الفروع تحت المسارات. التسلسل: شبكة → مسار → فرع.</p>
+      </div>
+      <div className="flex flex-wrap gap-2 items-end">
+        <label className="text-xs">
+          <span className="block mb-1 text-gray-600 dark:text-gray-300">المسار</span>
+          <select value={routeId} onChange={(e)=>setRouteId(e.target.value)} className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm min-w-[220px]">
+            <option value="">كل المسارات</option>
+            {routes.map(r => <option key={r.id} value={r.id}>{r.site_name ? r.site_name + ' / ' : ''}{r.name}</option>)}
+          </select>
+        </label>
+        {canEdit && (
+          <>
+            <label className="text-xs flex-1 min-w-[200px]">
+              <span className="block mb-1 text-gray-600 dark:text-gray-300">{editing ? 'تعديل اسم الفرع' : 'اسم فرع جديد'}</span>
+              <input value={name} onChange={(e)=>setName(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" placeholder="مثال: فرع الوادي" />
+            </label>
+            <button type="button" disabled={saveMut.isPending || !name.trim() || (!editing && !routeId)} onClick={()=>saveMut.mutate()} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold disabled:opacity-50">
+              {editing ? 'حفظ' : 'إضافة فرع'}
+            </button>
+            {editing && <button type="button" onClick={()=>{setEditing(null); setName('')}} className="px-3 py-2 rounded-lg border text-sm">إلغاء</button>}
+          </>
+        )}
+      </div>
+      {!canEdit && <p className="text-xs text-amber-600">اختر مساراً لعرض فروعه. (الإضافة/التعديل للأدمن/الدعم)</p>}
+      {isLoading ? <div className="text-sm text-gray-500">تحميل...</div> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-xs text-right">
+            <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300">
+              <tr><th className="px-3 py-2">الشبكة</th><th className="px-3 py-2">المسار</th><th className="px-3 py-2">الفرع</th><th className="px-3 py-2">الأجهزة</th>{canEdit && <th className="px-3 py-2">إجراء</th>}</tr>
+            </thead>
+            <tbody>
+              {branches.map(b => (
+                <tr key={b.id} className="border-t border-gray-100 dark:border-gray-800/80">
+                  <td className="px-3 py-2">{b.site_name || '—'}</td>
+                  <td className="px-3 py-2">{b.route_name || '—'}</td>
+                  <td className="px-3 py-2 font-medium text-gray-900 dark:text-white">{b.name}</td>
+                  <td className="px-3 py-2">{b.devices_count ?? 0}</td>
+                  {canEdit && (
+                    <td className="px-3 py-2">
+                      <div className="flex gap-2">
+                        <button type="button" className="text-indigo-600 hover:underline" onClick={()=>{setEditing(b); setName(b.name); setRouteId(String(b.route_id));}}>تعديل</button>
+                        <button type="button" className="text-red-600 hover:underline" onClick={()=>{ if(window.confirm('حذف الفرع؟ سيتم فك ارتباط الأجهزة منه.')) delMut.mutate(b.id); }}>حذف</button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {branches.length === 0 && <tr><td className="px-3 py-6 text-center text-gray-500" colSpan={canEdit?5:4}>لا توجد فروع</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
 export default function NetworkRoutesPage() {
   const navigate = useNavigate()
   const { user } = useAuthStore()
@@ -442,6 +530,8 @@ export default function NetworkRoutesPage() {
           })}
         </div>
       )}
+
+      <BranchManager routes={routes} canEdit={canEdit} />
 
       {formTarget && (
         <RouteFormModal
