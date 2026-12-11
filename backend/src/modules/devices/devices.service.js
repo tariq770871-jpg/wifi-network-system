@@ -110,9 +110,10 @@ async function listDevices(queryParams = {}) {
         conditions.push(`d.coordinate_source = $${params.length}`);
     }
     // FEATURE: فلترة حسب الشبكة/الموقع (?site_id=N) — مبدّل الشبكات في الواجهة
+    // الأجهزة بلا شبكة تظهر دائماً تحت أي فلتر (لا تختفي بصمت بعد إنشائها)
     if (queryParams.site_id) {
         params.push(Number(queryParams.site_id));
-        conditions.push(`d.site_id = $${params.length}`);
+        conditions.push(`(d.site_id = $${params.length} OR d.site_id IS NULL)`);
     }
     // FEATURE: فلتر حالة الموافقة ('pending' | 'approved') — يستخدمه تبويب «بانتظار الموافقة»
     // إخفاء أجهزة "قيد المراجعة" من القوائم/الشبكات العادية — تظهر فقط عند طلب المراجعة صراحة
