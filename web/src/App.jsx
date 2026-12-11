@@ -13,6 +13,7 @@ import { useAuthStore } from './hooks/useAuth'
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const DashboardPage = lazy(() => import('./pages/Dashboard/DashboardPage'))
 const TicketsPage = lazy(() => import('./pages/Tickets/TicketsPage'))
+const TechnicianTasksPage = lazy(() => import('./pages/TechnicianTasks/TechnicianTasksPage'))
 const TrackingPage = lazy(() => import('./pages/Tracking/TrackingPage'))
 const MapPointsPage = lazy(() => import('./pages/MapPoints/MapPointsPage'))
 const DevicesPage = lazy(() => import('./pages/Devices/DevicesPage'))
@@ -90,6 +91,7 @@ function App() {
               <Route element={<Layout />}>
                 <Route path="/" element={<DashboardPage />} />
                 <Route path="/tickets" element={<TicketsPage />} />
+                <Route path="/technician-tasks" element={<TechnicianTasksPage />} />
                 {/* الفني يحتاج هذه الصفحة لزر بدء/إيقاف بث GPS — القائمة الحية للفنيين للمدير/الدعم فقط */}
                 <Route
                   path="/tracking"

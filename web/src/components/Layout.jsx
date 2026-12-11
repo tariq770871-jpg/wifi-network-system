@@ -1,6 +1,6 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../hooks/useAuth'
-import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText } from 'lucide-react'
+import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -147,6 +147,7 @@ function NotificationPanel({ notifications, unreadCount, onReadAll, onReadOne, o
 const allNavItems = [
   { path: '/', labelKey: 'nav.home', icon: LayoutDashboard, roles: ['admin','support','technician'] },
   { path: '/tickets', labelKey: 'nav.tickets', icon: Ticket, roles: ['admin','support','technician'] },
+{ path: '/technician-tasks', labelKey: 'nav.technicianTasks', icon: ClipboardList, roles: ['admin','support','technician'] },
   { path: '/tracking', labelKey: 'nav.tracking', icon: MapPin, roles: ['admin','support','technician'] },
   { path: '/map-points', labelKey: 'nav.mapPoints', icon: Map, roles: ['admin','support','technician'] },
   { path: '/devices', labelKey: 'nav.devices', icon: Router, roles: ['admin','support','technician'] },

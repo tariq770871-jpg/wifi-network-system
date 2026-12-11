@@ -3,6 +3,7 @@ import api from './api'
 export const reportsApi = {
   getDashboard: (params) => api.get('/reports/dashboard', { params }),
   getTechnicians: (params) => api.get('/reports/technicians', { params }),
+  getTechnicianWorkload: (params) => api.get('/reports/technician-workload', { params }),
   getBuilder: (params) => api.get('/reports/builder', { params }),
   // التقارير المجدولة (توليد خادمي دوري)
   listScheduled: () => api.get('/reports/scheduled'),

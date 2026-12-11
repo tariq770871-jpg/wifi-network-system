@@ -214,6 +214,107 @@ const buildReport = async (req, res) => {
     }
 };
 
+// ===== جدول مهام الفنيين — بلاغات مفتوحة مجمّعة لكل فني + حوض غير مسند + أجهزة صيانة =====
+const getTechnicianWorkload = async (req, res) => {
+    try {
+        const siteId = req.query.site_id && Number.isInteger(Number(req.query.site_id))
+            ? Number(req.query.site_id)
+            : null;
+        const staleHours = parseInt(process.env.STALE_TICKET_HOURS, 10) || 48;
+        const isTechnician = req.user.role === 'technician';
+
+        const techRows = (await query(
+            `SELECT id, full_name, username FROM users
+             WHERE role = 'technician' AND ${isTechnician ? 'id = $1' : 'is_active = true'}
+             ORDER BY full_name`,
+            isTechnician ? [req.user.id] : []
+        )).rows;
+
+        const ticketParams = [];
+        let ticketWhere = `t.status IN ('pending', 'assigned', 'in_progress')`;
+        if (siteId) { ticketParams.push(siteId); ticketWhere += ` AND t.site_id = $${ticketParams.length}`; }
+        if (isTechnician) { ticketParams.push(req.user.id); ticketWhere += ` AND t.assigned_to = $${ticketParams.length}`; }
+
+        const ticketRows = (await query(
+            `SELECT t.id, t.title, t.status, t.priority, t.assigned_to, t.site_id,
+                    s.name AS site_name, t.created_at, t.updated_at,
+                    EXTRACT(EPOCH FROM (NOW() - COALESCE(t.updated_at, t.created_at))) / 3600 AS age_hours
+             FROM tickets t
+             LEFT JOIN sites s ON s.id = t.site_id
+             WHERE ${ticketWhere}
+             ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                      COALESCE(t.updated_at, t.created_at) ASC
+             LIMIT 500`,
+            ticketParams
+        )).rows;
+
+        const shapeTicket = (t) => ({
+            id: t.id,
+            title: t.title,
+            status: t.status,
+            priority: t.priority,
+            site_name: t.site_name || null,
+            created_at: t.created_at,
+            updated_at: t.updated_at,
+            age_hours: Math.round(Number(t.age_hours) || 0),
+            stale: Number(t.age_hours || 0) >= staleHours,
+        });
+
+        const byTechnician = new Map();
+        for (const tech of techRows) {
+            byTechnician.set(tech.id, {
+                id: tech.id,
+                full_name: tech.full_name,
+                username: tech.username,
+                open_count: 0,
+                in_progress: 0,
+                stale_count: 0,
+                oldest_open_at: null,
+                tickets: [],
+            });
+        }
+        const unassigned = { open_count: 0, tickets: [] };
+        for (const row of ticketRows) {
+            const ticket = shapeTicket(row);
+            const bucket = row.assigned_to != null ? byTechnician.get(row.assigned_to) : null;
+            if (bucket) {
+                bucket.tickets.push(ticket);
+                bucket.open_count += 1;
+                if (ticket.status === 'in_progress') bucket.in_progress += 1;
+                if (ticket.stale) bucket.stale_count += 1;
+                const stamp = row.updated_at || row.created_at;
+                if (stamp && (!bucket.oldest_open_at || new Date(stamp) < new Date(bucket.oldest_open_at))) bucket.oldest_open_at = stamp;
+            } else if (!isTechnician) {
+                unassigned.tickets.push(ticket);
+                unassigned.open_count += 1;
+            }
+        }
+
+        const maintParams = [];
+        let maintWhere = `d.maintenance_at IS NOT NULL AND d.deleted_at IS NULL AND COALESCE(d.is_home_device, false) = false`;
+        if (siteId) { maintParams.push(siteId); maintWhere += ` AND d.site_id = $${maintParams.length}`; }
+        const maintRows = (await query(
+            `SELECT d.id, d.name, d.ip_address, d.maintenance_at, s.name AS site_name, r.name AS route_name
+             FROM devices d
+             LEFT JOIN sites s ON s.id = d.site_id
+             LEFT JOIN network_routes r ON r.id = d.route_id
+             WHERE ${maintWhere}
+             ORDER BY d.maintenance_at ASC LIMIT 20`,
+            maintParams
+        )).rows;
+
+        success(res, {
+            generated_at: new Date().toISOString(),
+            stale_hours: staleHours,
+            technicians: [...byTechnician.values()],
+            unassigned,
+            maintenance: { count: maintRows.length, devices: maintRows },
+        });
+    } catch (err) {
+        error(res, err.message, 500);
+    }
+};
+
 // ===== التقارير المجدولة (توليد خادمي دوري + نتيجة محفوظة قابلة للتنزيل) =====
 const listScheduled = async (req, res) => {
     try {
@@ -273,5 +374,5 @@ const getScheduledResult = async (req, res) => {
     }
 };
 
-module.exports = { getDashboardStats, getTechnicianPerformance, buildReport, listScheduled, createScheduled, updateScheduled, deleteScheduled, runScheduledNow, getScheduledResult };
+module.exports = { getDashboardStats, getTechnicianPerformance, getTechnicianWorkload, buildReport, listScheduled, createScheduled, updateScheduled, deleteScheduled, runScheduledNow, getScheduledResult };
 

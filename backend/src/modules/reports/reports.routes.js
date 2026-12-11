@@ -7,6 +7,8 @@ const reports = require('./reports.controller');
 
 router.get('/dashboard', authenticate, reports.getDashboardStats);
 router.get('/technicians', authenticate, authorize('admin', 'support'), reports.getTechnicianPerformance);
+// جدول مهام الفنيين — كل الأدوار (الفني يرى مهامه فقط، النطاق يُفرض في المتحكم)
+router.get('/technician-workload', authenticate, reports.getTechnicianWorkload);
 router.get('/builder', authenticate, authorize('admin', 'support'), reports.buildReport);
 
 // التقارير المجدولة — توليد خادمي دوري + نتيجة محفوظة (admin/support كمنشئ التقارير)
