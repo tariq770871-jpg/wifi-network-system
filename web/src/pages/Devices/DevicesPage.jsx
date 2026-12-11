@@ -31,6 +31,11 @@ import {
 import { downloadCSV } from '../../utils/csv'
 import { downloadDevicesPDF, downloadDevicePDF } from '../../utils/pdf'
 
+// PERFORMANCE (العرض الجزئي): القائمة تجلب كل المطابقين (all:true) لكن الرسم الأول
+// يقتصر على أول دفعة، وتُضاف دفعة أخرى كلما اقترب المستخدم من نهاية القائمة
+// (IntersectionObserver أدناه) — يمنع رسم 1200+ صف/بطاقة دفعة واحدة على الهواتف.
+const RENDER_BATCH = 60
+
 export default function DevicesPage() {
   const { user } = useAuthStore()
   const { selectedSiteId } = useSiteStore()
@@ -70,6 +75,9 @@ export default function DevicesPage() {
   const [sort, setSort] = useState({ by: '', dir: 'asc' })
   const [viewMode, setViewMode] = useState(getInitialViewMode)
   // تحت md: بطاقات دائماً بدل الجدول (قراءة مريحة بالهاتف) مهما كان وضع سطح المكتب المحفوظ
+  // PERFORMANCE: عدد الصفوف/البطاقات المرسومة حالياً (يتوسع بالتمرير — انظر RENDER_BATCH)
+  const [visibleCount, setVisibleCount] = useState(RENDER_BATCH)
+  const sentinelRef = useRef(null)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches)
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)')
@@ -194,6 +202,26 @@ export default function DevicesPage() {
   })
 
   const devices = Array.isArray(data?.data?.items) ? data.data.items : []
+
+  // PERFORMANCE: الرسم الجزئي — الشريحة المرئية فقط، والباقي يُضاف عند الاقتراب من النهاية.
+  // البيانات كاملة تبقى في devices (تصدير PDF/تحديد شامل/عدّادات تعمل على الكل كما كانت).
+  const visibleDevices = devices.slice(0, visibleCount)
+
+  // أي تغيير في البحث/الفلاتر/الترتيب/الشبكة يعيد العرض من الدفعة الأولى
+  useEffect(() => {
+    setVisibleCount(RENDER_BATCH)
+  }, [search, statusFilter, typeFilter, sourceFilter, deviceFilter, routeFilter, branchFilter, sort, selectedSiteId])
+
+  // مراقب الاقتراب من نهاية القائمة (هامش 800px قبل الوصول الفعلي لتجهيز الدفعة التالية بصمت)
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || visibleCount >= devices.length) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) setVisibleCount((c) => c + RENDER_BATCH)
+    }, { rootMargin: '800px 0px 800px 0px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [visibleCount, devices.length])
 
   // refresh-open-details: عند بقاء نافذة التفاصيل مفتوحة، حدّث التفاصيل من API (عنصر واحد فقط)
   useEffect(() => {
@@ -424,6 +452,8 @@ export default function DevicesPage() {
 
   const toggleSelected = (id) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
   const allSelected = devices.length > 0 && devices.every((d) => selectedIds.includes(d.id))
+  // تحديد رأس الجدول يقصد «المعروض فعلياً» — الشريحة المرسومة حالياً فقط
+  const visibleAllSelected = visibleDevices.length > 0 && visibleDevices.every((d) => selectedIds.includes(d.id))
   const someSelected = selectedIds.length > 0 && !allSelected
   const selectAllCurrent = () => setSelectedIds(devices.map((d) => d.id))
   const clearSelection = () => setSelectedIds([])
@@ -808,14 +838,19 @@ export default function DevicesPage() {
 
       {/* Devices — بطاقات أو قوائم (كل المطابقين بلا تقطيع صفحات) */}
       {devices.length > 0 && ((viewMode === 'cards' || isMobile) ? (
-        <DeviceCards devices={devices} selectedIds={selectedIds} toggleSelected={toggleSelected} openDeviceDetails={openDeviceDetails} isAdmin={isAdmin} canReview={canReview} openEditForm={openEditForm} handlePingDevice={handlePingDevice} requestDelete={requestDelete} handleConfirm={handleConfirm} handleIgnore={handleIgnore} handleSetHome={handleSetHome} handleResume={handleResume} handleApprove={handleApprove} handleReject={handleReject} approveMutation={approveMutation} rejectMutation={rejectMutation} ignoreMutation={ignoreMutation} homeMutation={homeMutation} resumeMutation={resumeMutation} />
+        <DeviceCards devices={visibleDevices} selectedIds={selectedIds} toggleSelected={toggleSelected} openDeviceDetails={openDeviceDetails} isAdmin={isAdmin} canReview={canReview} openEditForm={openEditForm} handlePingDevice={handlePingDevice} requestDelete={requestDelete} handleConfirm={handleConfirm} handleIgnore={handleIgnore} handleSetHome={handleSetHome} handleResume={handleResume} handleApprove={handleApprove} handleReject={handleReject} approveMutation={approveMutation} rejectMutation={rejectMutation} ignoreMutation={ignoreMutation} homeMutation={homeMutation} resumeMutation={resumeMutation} />
       ) : (
-        <DeviceTable devices={devices} sort={sort} handleSort={handleSort} allSelected={allSelected} selectedIds={selectedIds} toggleSelected={toggleSelected} openDeviceDetails={openDeviceDetails} isAdmin={isAdmin} canReview={canReview} openEditForm={openEditForm} handlePingDevice={handlePingDevice} requestDelete={requestDelete} handleConfirm={handleConfirm} handleIgnore={handleIgnore} handleSetHome={handleSetHome} handleResume={handleResume} handleApprove={handleApprove} handleReject={handleReject} approveMutation={approveMutation} rejectMutation={rejectMutation} ignoreMutation={ignoreMutation} homeMutation={homeMutation} resumeMutation={resumeMutation} />
+        <DeviceTable devices={visibleDevices} sort={sort} handleSort={handleSort} allSelected={visibleAllSelected} selectedIds={selectedIds} setSelectedIds={setSelectedIds} toggleSelected={toggleSelected} openDeviceDetails={openDeviceDetails} isAdmin={isAdmin} canReview={canReview} openEditForm={openEditForm} handlePingDevice={handlePingDevice} requestDelete={requestDelete} handleConfirm={handleConfirm} handleIgnore={handleIgnore} handleSetHome={handleSetHome} handleResume={handleResume} handleApprove={handleApprove} handleReject={handleReject} approveMutation={approveMutation} rejectMutation={rejectMutation} ignoreMutation={ignoreMutation} homeMutation={homeMutation} resumeMutation={resumeMutation} />
       ))}
+
+      {/* PERFORMANCE: علامة الاقتراب من النهاية — توسّع الدفعة المرسومة عند ظهورها (هامش 800px في المراقب) */}
+      {devices.length > visibleDevices.length && (
+        <div ref={sentinelRef} aria-hidden="true" className="h-px" />
+      )}
 
       {pagination?.total != null && devices.length > 0 && (
         <p className="text-center text-xs text-gray-500 dark:text-gray-400">
-          عرض {devices.length} من {pagination.total} جهاز
+          عرض {visibleDevices.length} من {pagination.total} جهاز
         </p>
       )}
 

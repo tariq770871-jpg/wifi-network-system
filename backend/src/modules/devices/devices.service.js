@@ -6,6 +6,7 @@ const { query } = require('../../shared/db');
 const { parsePagination, buildMeta } = require('../../shared/utils/pagination');
 const mikrotik = require('./mikrotik.service');
 const provisioning = require('./provisioning.service');
+const { analyzeTables } = require('../../shared/db/analyze');
 
 // FEATURE: ?all=true يتجاوز سقف الصفحات الافتراضي (100) لكن بسقف آمن ثابت،
 // حتى لا تُرسل قائمة ضخمة بلا حد مع كل تحديث دوري للواجهة.
@@ -507,6 +508,7 @@ async function bulkAssignRoute(deviceIds, routeId) {
           RETURNING id`,
         [routeId == null || routeId === '' ? null : routeId, siteId, ids]
     );
+    if (res.rowCount) await analyzeTables(['devices']);
     return { updated: res.rowCount };
 }
 
@@ -526,6 +528,7 @@ async function bulkAssignBranch(deviceIds, branchId) {
           RETURNING id`,
         [bId, routeId, siteId, ids]
     );
+    if (res.rowCount) await analyzeTables(['devices']);
     return { updated: res.rowCount };
 }
 
@@ -561,6 +564,7 @@ async function bulkAssignSite(deviceIds, siteId) {
           RETURNING d.id`,
         [normalizedSiteId, ids]
     );
+    if (res.rowCount) await analyzeTables(['devices']);
     return { updated: res.rowCount, site_id: normalizedSiteId };
 }
 
@@ -584,6 +588,7 @@ async function bulkSetHome(deviceIds, isHome, assignedBy = null) {
           RETURNING id`,
         [ids, isHome, assignedBy == null ? null : Number(assignedBy)]
     );
+    if (res.rowCount) await analyzeTables(['devices']);
     return { updated: res.rowCount };
 }
 
@@ -607,6 +612,7 @@ async function bulkSetExternal(deviceIds, isExternal, assignedBy = null) {
           RETURNING id`,
         [ids, isExternal, assignedBy == null ? null : Number(assignedBy)]
     );
+    if (res.rowCount) await analyzeTables(['devices']);
     return { updated: res.rowCount };
 }
 
@@ -619,6 +625,7 @@ async function bulkDelete(deviceIds, opts = {}) {
         const removed = await deleteDevice(id, opts);
         if (removed) deleted += 1;
     }
+    if (deleted > 0) await analyzeTables(['devices']);
     return { deleted };
 }
 
@@ -660,6 +667,8 @@ async function bulkMerge(deviceIds) {
     await query('UPDATE map_points SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]);
     await query('UPDATE tickets SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]).catch(() => {});
     await permanentDeleteDevice(sourceId); // merge: remove source permanently after moving relations
+    // devices/map_points حُلّلت داخل permanentDeleteDevice — تبقى tickets التي نُقلت أعلاه
+    await analyzeTables(['tickets']);
     return { merged: true, source_id: sourceId, target_id: targetId };
 }
 
@@ -715,6 +724,7 @@ async function permanentDeleteDevice(id) {
     await query('UPDATE network_routes SET anchor_device_id = NULL WHERE anchor_device_id = $1', [id]);
     await query('DELETE FROM map_points WHERE device_id = $1', [id]);
     const removed = await query('DELETE FROM devices WHERE id = $1 RETURNING id', [id]);
+    if (removed.rows[0]) await analyzeTables(['devices', 'map_points']);
     return removed.rows[0] || null;
 }
 

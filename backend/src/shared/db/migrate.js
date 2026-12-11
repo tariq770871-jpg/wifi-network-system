@@ -578,12 +578,43 @@ const migrations = [
     `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS wan_status VARCHAR(20)`,
     `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS health_ok BOOLEAN`,
     `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
-    `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS router_label VARCHAR(120)`
+    `ALTER TABLE device_status_logs ADD COLUMN IF NOT EXISTS router_label VARCHAR(120)`,
+
+    // FEATURE: قياسات أداء الواجهة الحقيقية (Web Vitals) — تُرسل من المتصفح وتُعرض للمشرف
+    // metric_id فريد: نفس القياس يُحدَّث بتقرير جديد (نفس id) بدل صف جديد — upsert في الـ controller
+    // CLS يُحفظ مضروباً ×1000 (عدد صحيح) كما يرسله الواجهة — العرض يقسمه على 1000
+    `CREATE TABLE IF NOT EXISTS web_vitals (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        metric_name VARCHAR(10) NOT NULL CHECK (metric_name IN ('LCP', 'CLS', 'INP', 'FCP', 'TTFB')),
+        value DOUBLE PRECISION NOT NULL CHECK (value >= 0),
+        metric_id VARCHAR(100) NOT NULL UNIQUE,
+        page VARCHAR(255) NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS web_vitals_created_at_idx ON web_vitals (created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS web_vitals_metric_created_idx ON web_vitals (metric_name, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS web_vitals_page_metric_idx ON web_vitals (page, metric_name)`
 ];
+
+// إنشاء إضافة إحصائيات الاستعلامات خارج معاملة الترحيلات عمداً:
+// فشلها (صلاحيات/غياب التحميل المسبق) لا يجب أن يُسقط بقية الترحيلات،
+// وتُبلَّغ لاحقاً بحالة «غير متاحة» من واجهة صحة القاعدة بدل خطأ 500.
+async function ensurePgStatStatements(client) {
+    try {
+        await client.query('CREATE EXTENSION IF NOT EXISTS pg_stat_statements');
+        return true;
+    } catch (err) {
+        logger.warn('⚠️ pg_stat_statements extension not created (stats will report unavailable):', err.message);
+        return false;
+    }
+}
 
 async function migrate() {
     const client = await pool.connect();
     try {
+        await ensurePgStatStatements(client);
         await client.query('BEGIN');
         for (const migration of migrations) {
             await client.query(migration);
@@ -651,6 +682,7 @@ function runMigrationsOnBoot() {
                         OR query ILIKE 'CREATE INDEX%'
                         OR query ILIKE 'DO $$%')
                 `).catch(() => {});
+                await ensurePgStatStatements(client);
                 for (const migration of migrations) {
                     await client.query(migration);
                     logger.debug('✅ Migration applied');
@@ -675,4 +707,4 @@ if (require.main === module) {
     migrate().then(() => process.exit(0)).catch(() => process.exit(1));
 }
 
-module.exports = { migrate, migrationState, runMigrationsOnBoot };
+module.exports = { migrate, migrationState, runMigrationsOnBoot, ensurePgStatStatements };

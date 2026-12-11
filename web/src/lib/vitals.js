@@ -1,11 +1,21 @@
 // Web Vitals قياسات الأداء الفعلية (LCP/CLS/INP/FCP/TTFB)
 // --------------------------------------------------------
-// في التطوير: تُطبع في الكونسول لسهولة القياس.
-// في الإنتاج: تُرسل عبر sendBeacon إلى /api/telemetry/vitals إن توفر، وإلا تُطبع
-// quietly — ويمكن ربطها بأي منصة تحليلات عبر REPORT_VITALS.
+// تُرسل إلى نقطة القياسات في الخادم (POST /api/telemetry/vitals) بمجرد توفر
+// جلسة مسجّلة (كوكي HttpOnly) — fetch مع keepalive حتى لا تضيع عند إغلاق التبويب،
+// وcredentials ليرسل كوكي الجلسة. بدون جلسة (صفحة الدخول) تُتخطى لقبول الخادم المصادقة فقط.
+// نفس المقياس قد يُبلَّغ عدة مرات بنفس id — الخادم يحدّث الصف نفسه (upsert).
+// يمكن تجاوز المسار عبر VITE_VITALS_ENDPOINT (نشر منفصل مثلاً).
 import { onLCP, onCLS, onINP, onFCP, onTTFB } from 'web-vitals'
 
-const REPORT_VITALS = import.meta.env.VITE_VITALS_ENDPOINT || null
+const REPORT_VITALS = import.meta.env.VITE_VITALS_ENDPOINT || '/api/telemetry/vitals'
+
+function hasSession() {
+  try {
+    return !!(localStorage.getItem('user') || sessionStorage.getItem('user'))
+  } catch {
+    return false
+  }
+}
 
 function report(metric) {
   const payload = {
@@ -19,11 +29,16 @@ function report(metric) {
     // eslint-disable-next-line no-console
     console.info(`[vitals] ${metric.name}: ${payload.value}`)
   }
-  if (REPORT_VITALS) {
-    try {
-      navigator.sendBeacon?.(REPORT_VITALS, JSON.stringify(payload))
-    } catch { /* تجاهل */ }
-  }
+  if (!hasSession()) return
+  try {
+    fetch(REPORT_VITALS, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      credentials: 'include',
+      keepalive: true,
+    }).catch(() => { /* القياس لا يجب أن يزعج المستخدم أبداً */ })
+  } catch { /* تجاهل */ }
 }
 
 export function initVitals() {

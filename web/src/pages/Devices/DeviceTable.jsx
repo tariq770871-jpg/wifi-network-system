@@ -2,7 +2,7 @@ import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, DISCOVERY_BADGES, NewBadge, PendingBadge } from './DeviceBadges'
 import { SortableHeader, DeviceActions } from './DeviceActions'
 
-export default function DeviceTable({ devices, sort, handleSort, allSelected, selectedIds, toggleSelected, openDeviceDetails, isAdmin, canReview, openEditForm, handlePingDevice, requestDelete, handleConfirm, handleIgnore, handleSetHome, handleResume, handleApprove, handleReject, approveMutation, rejectMutation, ignoreMutation, homeMutation, resumeMutation }) {
+export default function DeviceTable({ devices, sort, handleSort, allSelected, selectedIds, setSelectedIds, toggleSelected, openDeviceDetails, isAdmin, canReview, openEditForm, handlePingDevice, requestDelete, handleConfirm, handleIgnore, handleSetHome, handleResume, handleApprove, handleReject, approveMutation, rejectMutation, ignoreMutation, homeMutation, resumeMutation }) {
   return (
 <div className="card overflow-x-auto">
           <table className="w-full min-w-[900px] text-xs text-right">

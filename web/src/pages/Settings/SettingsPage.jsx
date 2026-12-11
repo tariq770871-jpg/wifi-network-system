@@ -4,7 +4,7 @@ import { authApi } from '../../services/auth.service'
 import { usersApi } from '../../services/users.service'
 import { systemApi } from '../../services/system.service'
 import { useAuthStore } from '../../hooks/useAuth'
-import { User, Lock, Save, MapPin, Eye, EyeOff, Palette, Sun, Moon, Monitor, Loader2, Shield, ShieldCheck, Wrench, Activity, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { User, Lock, Save, MapPin, Eye, EyeOff, Palette, Sun, Moon, Monitor, Loader2, Shield, ShieldCheck, Wrench, Activity, AlertTriangle, CheckCircle2, Database } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 const THEME_KEY = 'theme'
@@ -14,6 +14,23 @@ const themeOptions = [
   { value: 'dark', label: 'وضع داكن', icon: Moon, desc: 'مثالي للاستخدام الليلي' },
   { value: 'auto', label: 'تلقائي', icon: Monitor, desc: 'يتبع إعدادات النظام' },
 ]
+
+function formatDbSize(bytes) {
+  if (bytes === null || bytes === undefined) return '-'
+  const mb = Number(bytes) / (1024 * 1024)
+  if (mb < 1024) return `${mb.toFixed(1)} MB`
+  return `${(mb / 1024).toFixed(2)} GB`
+}
+
+function formatDbTime(value) {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString('en-GB', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  })
+}
 
 export default function SettingsPage() {
   const { user } = useAuthStore()
@@ -38,6 +55,9 @@ export default function SettingsPage() {
   const syncStopped = !!health && (health.discovery?.interval === 'off' || health.discovery?.schedulerActive === false)
   const logProblem = Number(health?.errorLog?.size || 0) > 0
   const healthProblem = syncStopped || logProblem
+  const dbState = health?.database
+  const deadTables = (dbState?.tables || []).filter((t) => Number(t.deadTuples) > 0)
+  const devicesTableStat = (dbState?.tables || []).find((t) => t.table === 'devices')
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -185,6 +205,76 @@ export default function SettingsPage() {
             حالة النظام سليمة — سجل الأخطاء فارغ والمزامنة تعمل
           </div>
         )
+      )}
+
+      {/* FEATURE: مراقبة قاعدة البيانات — الحجم + إحصائيات الاستعلامات + الصفوف الميتة (مدير/دعم) */}
+      {canSeeHealth && dbState && (
+        <div className="card p-6 animate-fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/10 text-primary dark:text-blue-300" aria-hidden="true">
+                <Database size={16} />
+              </span>
+              قاعدة البيانات
+            </h2>
+            <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
+              الحجم: <span className="tnum" dir="ltr">{formatDbSize(dbState.sizeBytes)}</span>
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-1.5 text-xs leading-relaxed">
+            {dbState.pgStatStatements?.available ? (
+              <p className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                مراقبة الاستعلامات (pg_stat_statements) مفعّلة — أبطأ الاستعلامات أدناه إن وُجدت.
+              </p>
+            ) : (
+              <p className="text-amber-700 dark:text-amber-300 font-semibold">
+                مراقبة الاستعلامات غير مفعّلة بعد على خادم القاعدة (تحتاج إعادة تشغيل واحدة لخدمة PostgreSQL) — بقية الصيانة تعمل.
+                {dbState.pgStatStatements?.error && (
+                  <span className="block font-mono text-[10px] font-normal text-amber-600 dark:text-amber-400 break-words" dir="ltr">
+                    {dbState.pgStatStatements.error}
+                  </span>
+                )}
+              </p>
+            )}
+            {deadTables.length > 0 && (
+              <p className="text-gray-600 dark:text-gray-300">
+                صفوف ميتة بانتظار التنظيف التلقائي:{' '}
+                {deadTables.map((t) => (
+                  <span key={t.table} className="font-bold">
+                    <span dir="ltr">{t.table}</span> (<span className="tnum">{t.deadTuples}</span>)
+                    {t !== deadTables[deadTables.length - 1] ? '، ' : ''}
+                  </span>
+                ))}
+              </p>
+            )}
+            {devicesTableStat?.lastAnalyze && (
+              <p className="text-gray-400 dark:text-gray-500">
+                آخر تحليل لإحصائيات الأجهزة: <span className="tnum">{formatDbTime(devicesTableStat.lastAnalyze)}</span>
+              </p>
+            )}
+          </div>
+
+          {dbState.pgStatStatements?.available && (
+            <div className="mt-4">
+              <h3 className="text-xs font-bold text-gray-700 dark:text-gray-200 mb-2">أبطأ الاستعلامات (حسب مجموع الوقت)</h3>
+              {(dbState.slowQueries || []).length === 0 ? (
+                <p className="text-xs text-gray-400 dark:text-gray-500">لا إحصائيات بعد — تتراكم مع تنفيذ الاستعلامات.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {(dbState.slowQueries || []).map((q, idx) => (
+                    <li key={`${idx}-${q.query}`} className="flex items-start justify-between gap-3 rounded-lg bg-gray-50 dark:bg-gray-700/40 px-3 py-2">
+                      <span className="font-mono text-[10px] text-gray-600 dark:text-gray-300 break-all leading-relaxed" dir="ltr">{q.query}</span>
+                      <span className="text-[11px] font-bold text-gray-800 dark:text-gray-100 whitespace-nowrap tnum">
+                        {q.mean_ms} م.ث × {q.calls}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {/* User Info Card */}

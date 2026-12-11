@@ -94,7 +94,7 @@ describe('Sites API — الشبكات/المواقع', () => {
             expect(row.site_name).toBe('شبكة فلترة البلاغات');
         });
 
-        test('بلاغ بلا شبكة لا يظهر في فلتر شبكة أخرى', async () => {
+        test('بلاغ بلا شبكة يظهر تحت أي فلتر شبكة (لا يُخفى بصمت — إصلاح 73607e3)', async () => {
             const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'site' });
             const siteA = await request(app)
                 .post('/api/sites')
@@ -110,7 +110,7 @@ describe('Sites API — الشبكات/المواقع', () => {
                 .set('Authorization', `Bearer ${admin.token}`);
             expect(list.status).toBe(200);
             const found = list.body.data.items.some((t) => t.id === created.body.data.id);
-            expect(found).toBe(false);
+            expect(found).toBe(true);
         });
 
         test('site_id غير موجود → 400 (تحقق المدخلات)', async () => {

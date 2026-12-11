@@ -5,6 +5,7 @@ import { usersApi } from '../../services/users.service'
 import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
+import { STALE } from '../../lib/queryTimes'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TableSkeleton } from '../../components/Skeleton'
 import { Search, Filter, Ticket, Inbox, Loader2, UserPlus, UserCheck, Plus, X, Play, CheckCircle2, AlertCircle, Network } from 'lucide-react'
@@ -209,6 +210,8 @@ export default function TicketsPage() {
     queryKey: ['users'],
     queryFn: usersApi.getAll,
     enabled: canManage,
+    // قائمة الفنيين للإسناد ثابتة نسبياً — 5 دقائق (تُبطل فوراً عند أي تعديل مستخدمين)
+    staleTime: STALE.STATIC,
   })
 
   const assignMutation = useMutation({

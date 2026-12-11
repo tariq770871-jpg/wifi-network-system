@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App.jsx'
 import { initVitals } from './lib/vitals'
+import { staleTimeForQuery } from './lib/queryTimes'
 import './index.css'
 
 // PERFORMANCE: قياس مؤشرات الويب الحيوية (LCP/CLS/INP/FCP/TTFB)
@@ -15,7 +16,8 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       refetchIntervalInBackground: false,
       retry: 1,
-      staleTime: 30 * 1000,
+      // عمر البيانات حسب نوع الاستعلام (ثابتة 5د / لوحات 15ث / حية 5ث / الباقي 30ث)
+      staleTime: staleTimeForQuery,
     },
   },
 })

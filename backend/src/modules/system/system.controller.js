@@ -4,6 +4,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { query } = require('../../shared/db');
 const { success, respondError } = require('../../shared/utils/response');
 const { getDiscoveryStatus } = require('../devices/discovery.service');
 
@@ -36,11 +37,66 @@ function errorLogState() {
     }
 }
 
+/**
+ * حالة قاعدة البيانات لصفحة الإعدادات: الحجم + إتاحة pg_stat_statements +
+ * أبطأ الاستعلامات (إن توفرت) + عدّادات الصفوف الميتة للجداول الأساسية.
+ * كل جزء يُستقل بمعالجته — أي فشل (إضافة غير محمّلة مسبقاً مثلاً) يُبلَّغ
+ * حالةً ولا يُحوّل صحة النظام كلها إلى خطأ 500 أبداً.
+ */
+async function databaseState() {
+    const KEY_TABLES = ['devices', 'tickets', 'map_points', 'audit_logs', 'web_vitals', 'tracking_logs'];
+    let sizeBytes = null;
+    try {
+        const r = await query('SELECT pg_database_size(current_database())::bigint AS bytes');
+        sizeBytes = Number(r.rows[0]?.bytes);
+    } catch { /* يُبلَّغ null */ }
+
+    let tables = [];
+    try {
+        const r = await query(
+            `SELECT relname, n_live_tup, n_dead_tup, last_vacuum, last_autovacuum, last_analyze, last_autoanalyze
+             FROM pg_stat_user_tables WHERE relname = ANY($1::text[]) ORDER BY n_dead_tup DESC`,
+            [KEY_TABLES]
+        );
+        tables = r.rows.map((t) => ({
+            table: t.relname,
+            liveTuples: Number(t.n_live_tup),
+            deadTuples: Number(t.n_dead_tup),
+            lastVacuum: t.last_vacuum ? new Date(t.last_vacuum).toISOString() : (t.last_autovacuum ? new Date(t.last_autovacuum).toISOString() : null),
+            lastAnalyze: t.last_analyze ? new Date(t.last_analyze).toISOString() : (t.last_autoanalyze ? new Date(t.last_autoanalyze).toISOString() : null),
+        }));
+    } catch { /* يُبلَّغ [] */ }
+
+    let slowQueries = [];
+    const pgStat = { available: false, error: null };
+    try {
+        const r = await query(
+            `SELECT LEFT(REGEXP_REPLACE(query, '\\s+', ' ', 'g'), 200) AS query,
+                    calls::float AS calls,
+                    ROUND(mean_exec_time::numeric, 2)::float AS mean_ms,
+                    ROUND(total_exec_time::numeric, 1)::float AS total_ms,
+                    rows::float AS rows,
+                    shared_blks_read, shared_blks_hit
+             FROM pg_stat_statements
+             ORDER BY total_exec_time DESC
+             LIMIT 5`
+        );
+        slowQueries = r.rows;
+        pgStat.available = true;
+    } catch (err) {
+        pgStat.error = String(err.message).slice(0, 160);
+    }
+
+    return { sizeBytes, pgStatStatements: pgStat, slowQueries, tables };
+}
+
 const getHealth = async (req, res) => {
     try {
         const discovery = await getDiscoveryStatus();
+        const database = await databaseState();
         success(res, {
             errorLog: errorLogState(),
+            database,
             discovery: {
                 interval: discovery.interval,
                 schedulerActive: discovery.scheduler_active,

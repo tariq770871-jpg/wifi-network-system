@@ -3,6 +3,7 @@ const { emitToRoles } = require('../realtime');
 const discovery = require('../../modules/devices/discovery.service');
 const signalService = require('../../modules/signal/signal.service');
 const scheduledReports = require('../../modules/reports/scheduled-reports.service');
+const { analyzeTables, ANALYZE_TABLES } = require('../db/analyze');
 const logger = require('../utils/logger');
 
 const timers = [];
@@ -332,6 +333,30 @@ async function morningReportJob() {
   }
 }
 
+/**
+ * صيانة إحصائيات القاعدة اليومية (VACUUM ANALYZE مرة واحدة من DB_ANALYZE_HOUR):
+ * تُفحص مع دورة ops-alerts (15 دقيقة) وتُمنع بالتكرار عبر مفتاح dedupe يومي.
+ * العمليات الكبيرة (دمج/حذف/نقل جماعي) تستدعي analyzeTables مباشرة عند اكتمالها.
+ */
+async function dbAnalyzeJob() {
+  if (!envBool('SCHEDULER_DB_ANALYZE_ENABLED', true)) return { skipped: 'disabled' };
+  const rawHour = parseInt(process.env.DB_ANALYZE_HOUR, 10);
+  const hour = Number.isFinite(rawHour) ? Math.min(23, Math.max(0, rawHour)) : 3;
+  const now = new Date();
+  if (now.getHours() < hour) return { skipped: 'before-hour' };
+  const dedupeKey = `db-analyze:${localDayKey(now)}`;
+  if (await hasNotification(dedupeKey)) return { skipped: 'already-done' };
+
+  try {
+    const { analyzed, error } = await analyzeTables(ANALYZE_TABLES);
+    await markNotification(dedupeKey, 'db_analyze', 'system', null, { analyzed, error: error || null });
+    return { analyzed, error: error || null };
+  } catch (e) {
+    logger.error('[Scheduler] db analyze failed:', e.message);
+    return { skipped: 'error', error: e.message };
+  }
+}
+
 function startSchedulers() {
   if (started) return;
   started = true;
@@ -367,6 +392,7 @@ function startSchedulers() {
     await maintenanceReminderJob();
     await signalDegradationJob();
     await morningReportJob();
+    await dbAnalyzeJob();
   }), 45 * 1000);
   setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
 
@@ -377,6 +403,7 @@ function startSchedulers() {
     await maintenanceReminderJob();
     await signalDegradationJob();
     await morningReportJob();
+    await dbAnalyzeJob();
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
 
@@ -388,4 +415,4 @@ function stopSchedulers() {
   started = false;
 }
 
-module.exports = { startSchedulers, stopSchedulers, _jobs: { signalDegradationJob, morningReportJob } };
+module.exports = { startSchedulers, stopSchedulers, _jobs: { signalDegradationJob, morningReportJob, dbAnalyzeJob } };

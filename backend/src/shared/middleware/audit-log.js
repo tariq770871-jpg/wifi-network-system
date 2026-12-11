@@ -153,7 +153,8 @@ function deriveAuditTarget(method, rawPath) {
 
 async function auditLog(req, res, next) {
     if (!MUTATING_METHODS.has(req.method)) return next();
-    if (req.path && req.path.startsWith('/api/audit-logs')) return next();
+    // قياسات الأداء عالية التكرار (تصل عشرات يومياً لكل مستخدم) — ليست إجراءات تدقيقية
+    if (req.path && (req.path.startsWith('/api/audit-logs') || req.path.startsWith('/api/telemetry'))) return next();
 
     // المسار الكامل عند الدخول: داخل الـ routers يُقصّ الـ prefix من req.path (mount stripping)
     const capturedPath = req.path;

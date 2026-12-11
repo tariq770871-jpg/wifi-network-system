@@ -1,6 +1,9 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../hooks/useAuth'
-import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList } from 'lucide-react'
+import { useSiteStore } from '../hooks/useSiteStore'
+import { ticketsApi } from '../services/tickets.service'
+import { usersApi } from '../services/users.service'
+import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList, Gauge } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -160,6 +163,7 @@ const allNavItems = [
   { path: '/reports', labelKey: 'nav.reports', icon: BarChart3, roles: ['admin','support'] },
   { path: '/users', labelKey: 'nav.users', icon: UsersIcon, roles: ['admin'] },
 { path: '/audit-logs', labelKey: 'nav.auditLogs', icon: ScrollText, roles: ['admin'] },
+  { path: '/performance', labelKey: 'nav.performance', icon: Gauge, roles: ['admin'] },
   { path: '/settings', labelKey: 'nav.settings', icon: Settings, roles: ['admin','support','technician'] },
 ]
 
@@ -189,6 +193,23 @@ export default function Layout() {
   const queryClient = useQueryClient()
   const userRole = user?.role || 'technician'
   const navItems = allNavItems.filter(item => item.roles.includes(userRole))
+
+  // PERFORMANCE: تحميل مسبق لصفحة البلاغات عند مرور المؤشر عليها (أو التركيز بلوحة المفاتيح)
+  // بنفس مفتاح/دوال استعلام TicketsPage الافتراضية (حالة '' + الشبكة المختارة حالياً)
+  // حتى تفتح الصفحة فوراً عند النقر. الفني لا يجلب قائمة المستخدمين (مفعّلة للمدير/الدعم فقط هناك).
+  const prefetchTickets = () => {
+    try {
+      const sid = useSiteStore.getState().selectedSiteId
+      const siteParams = sid !== 'all' ? { site_id: Number(sid) } : {}
+      queryClient.prefetchQuery({
+        queryKey: ['tickets', '', sid],
+        queryFn: () => ticketsApi.getAll({ ...siteParams }),
+      })
+      if (userRole === 'admin' || userRole === 'support') {
+        queryClient.prefetchQuery({ queryKey: ['users'], queryFn: usersApi.getAll })
+      }
+    } catch { /* التحميل المسبق أفضل جهد — لا يؤثر على التصفح أبداً */ }
+  }
 
   const resolvedTheme = useMemo(() => {
     if (themeMode === 'auto') {
@@ -456,6 +477,8 @@ export default function Layout() {
                 key={item.path}
                 to={item.path}
                 onClick={() => !isDesktop && setMobileOpen(false)}
+                onMouseEnter={item.path === '/tickets' ? prefetchTickets : undefined}
+                onFocus={item.path === '/tickets' ? prefetchTickets : undefined}
                 className={`flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-medium transition-all duration-200 group ${
                   isActive
                     ? 'bg-primary text-white shadow-md shadow-primary/20'

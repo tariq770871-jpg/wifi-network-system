@@ -41,6 +41,8 @@ const { pushRoutes } = require('./modules/push');
 // FEATURE: فحص حالة النظام (سجل الأخطاء + المزامنة) — للإعدادات فقط
 const { systemRoutes } = require('./modules/system');
 const { auditRoutes } = require('./modules/audit');
+// FEATURE: قياسات أداء الواجهة (Web Vitals) — استقبال من المتصفح وعرض للمشرف
+const { telemetryRoutes } = require('./modules/telemetry');
 
 const specs = require('./shared/swagger');
 
@@ -214,13 +216,14 @@ app.get('/health', async (req, res) => {
     try {
         await query('SELECT 1');
         // حالة المخطط الفعلية (بغض النظر عن تشغيل migrations عند الإقلاع):
-        // جدول التدقيق + عمود سلة المهملات يمثلان آخر ترقيتين معروفتين.
+        // جدول التدقيق + عمود حذف الأجهزة + جدول قياسات الأداء تمثل آخر الترقيات المعروفة.
         const schemaRes = await query(
             `SELECT to_regclass('public.audit_logs') AS audit_tbl,
+                    to_regclass('public.web_vitals') AS vitals_tbl,
                     EXISTS (SELECT 1 FROM information_schema.columns
                             WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'deleted_at') AS deleted_col`
         );
-        schema = (schemaRes.rows[0]?.audit_tbl && schemaRes.rows[0]?.deleted_col) ? 'current' : 'behind';
+        schema = (schemaRes.rows[0]?.audit_tbl && schemaRes.rows[0]?.deleted_col && schemaRes.rows[0]?.vitals_tbl) ? 'current' : 'behind';
     } catch {
         db = 'degraded';
     }
@@ -263,6 +266,7 @@ app.use('/api/network-routes', networkRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/audit-logs', auditRoutes);
+app.use('/api/telemetry', telemetryRoutes);
 
 // TEST-LINK: خدمة واجهة React المبنية (web/dist) من نفس الخادم — للنسخة التجريبية فقط
 const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');
