@@ -19,14 +19,14 @@ describe('Technician workload (tickets + maintenance board)', () => {
         const site = await query('INSERT INTO sites (name) VALUES ($1) RETURNING id', [`workld-site-${stamp}`]);
         const siteId = site.rows[0].id;
 
-        const insertTicket = (title, status, priority, assignedTo, ageHours) => query(
-            `INSERT INTO tickets (title, customer_name, status, priority, assigned_to, site_id, created_at, updated_at)
-             VALUES ($1, 'عميل اختبار', $2, $3, $4, $5, NOW() - ($6::int * INTERVAL '1 hour'), NOW() - ($6::int * INTERVAL '1 hour'))
+        const insertTicket = (title, status, priority, assignedTo, ageHours, phone = null) => query(
+            `INSERT INTO tickets (title, customer_name, customer_phone, status, priority, assigned_to, site_id, created_at, updated_at)
+             VALUES ($1, 'عميل اختبار', $2, $3, $4, $5, $6, NOW() - ($7::int * INTERVAL '1 hour'), NOW() - ($7::int * INTERVAL '1 hour'))
              RETURNING id`,
-            [title, status, priority, assignedTo, siteId, ageHours]
+            [title, phone, status, priority, assignedTo, siteId, ageHours]
         );
 
-        const t1 = await insertTicket(`workld-a-fresh-${stamp}`, 'pending', 'urgent', techA.id, 1);
+        const t1 = await insertTicket(`workld-a-fresh-${stamp}`, 'pending', 'urgent', techA.id, 1, '770123456');
         const t2 = await insertTicket(`workld-a-stale-${stamp}`, 'in_progress', 'high', techA.id, 72);
         const t3 = await insertTicket(`workld-b-${stamp}`, 'assigned', 'medium', techB.id, 2);
         const t4 = await insertTicket(`workld-unassigned-${stamp}`, 'pending', 'low', null, 3);
@@ -49,6 +49,8 @@ describe('Technician workload (tickets + maintenance board)', () => {
             expect(rowA.tickets.map((t) => t.id)).toEqual(expect.arrayContaining([t1.rows[0].id, t2.rows[0].id]));
             const staleTicket = rowA.tickets.find((t) => t.id === t2.rows[0].id);
             expect(staleTicket.stale).toBe(true);
+            const freshTicket = rowA.tickets.find((t) => t.id === t1.rows[0].id);
+            expect(freshTicket.customer_phone).toBe('770123456');
 
             const rowB = data.technicians.find((t) => t.id === techB.id);
             expect(rowB.open_count).toBe(1);

@@ -8,7 +8,7 @@ import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { CardsSkeleton } from '../../components/Skeleton'
-import { ClipboardList, Wrench, Inbox, UserRound, Plus } from 'lucide-react'
+import { ClipboardList, Wrench, Inbox, UserRound, Plus, Phone } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 const STATUS_LABELS = {
@@ -52,6 +52,12 @@ function TicketRow({ ticket }) {
           {PRIORITY_LABELS[ticket.priority] || ticket.priority}
         </span>
         {ticket.site_name && <span className="text-gray-500 dark:text-gray-400">{ticket.site_name}</span>}
+        {ticket.customer_phone && (
+          <span className="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400">
+            <Phone size={11} />
+            <span className="tnum" dir="ltr">{ticket.customer_phone}</span>
+          </span>
+        )}
         <span className={ticket.stale ? 'text-red-500 dark:text-red-400 font-bold' : 'text-gray-400 dark:text-gray-500'}>
           {formatAge(ticket.age_hours)}{ticket.stale ? ' — عالقة' : ''}
         </span>

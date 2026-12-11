@@ -236,7 +236,7 @@ const getTechnicianWorkload = async (req, res) => {
         if (isTechnician) { ticketParams.push(req.user.id); ticketWhere += ` AND t.assigned_to = $${ticketParams.length}`; }
 
         const ticketRows = (await query(
-            `SELECT t.id, t.title, t.status, t.priority, t.assigned_to, t.site_id,
+            `SELECT t.id, t.title, t.status, t.priority, t.customer_name, t.customer_phone, t.assigned_to, t.site_id,
                     s.name AS site_name, t.created_at, t.updated_at,
                     EXTRACT(EPOCH FROM (NOW() - COALESCE(t.updated_at, t.created_at))) / 3600 AS age_hours
              FROM tickets t
@@ -253,6 +253,8 @@ const getTechnicianWorkload = async (req, res) => {
             title: t.title,
             status: t.status,
             priority: t.priority,
+            customer_name: t.customer_name || null,
+            customer_phone: t.customer_phone || null,
             site_name: t.site_name || null,
             created_at: t.created_at,
             updated_at: t.updated_at,
