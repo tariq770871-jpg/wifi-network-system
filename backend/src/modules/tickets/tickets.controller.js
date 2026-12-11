@@ -27,9 +27,10 @@ const getAll = async (req, res) => {
             conditions.push(`assigned_to = $${params.length}`);
         }
         // FEATURE: فلترة حسب الشبكة/الموقع (?site_id=N) — مبدّل الشبكات في الواجهة
+        // البلاغات بلا شبكة تظهر دائماً تحت أي فلتر (لا تختفي بصمت بعد إنشائها)
         if (req.query.site_id) {
             params.push(Number(req.query.site_id));
-            conditions.push(`site_id = $${params.length}`);
+            conditions.push(`(site_id = $${params.length} OR site_id IS NULL)`);
         }
         const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
         const countResult = await query(`SELECT COUNT(*)::int AS total FROM tickets ${where}`, params);

@@ -3,9 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { reportsApi } from '../../services/reports.service'
 import { ticketsApi } from '../../services/tickets.service'
+import { sitesApi } from '../../services/sites.service'
 import TaskCreateModal from './TaskCreateModal'
 import { useAuthStore } from '../../hooks/useAuth'
-import { useSiteStore } from '../../hooks/useSiteStore'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { CardsSkeleton } from '../../components/Skeleton'
 import { ClipboardList, Wrench, Inbox, UserRound, Plus, Phone } from 'lucide-react'
@@ -70,9 +70,16 @@ export default function TechnicianTasksPage() {
   const user = useAuthStore((s) => s.user)
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
-  const { selectedSiteId } = useSiteStore()
+  // فلتر شبكة خاص باللوحة يبدأ من «كل الشبكات» — لا ترث فلتر المبدّل العام بصمت
+  const [boardSiteId, setBoardSiteId] = useState('')
   const isTechnician = user?.role === 'technician'
-  const siteParam = selectedSiteId && selectedSiteId !== 'all' ? { site_id: selectedSiteId } : {}
+  const siteParam = boardSiteId ? { site_id: boardSiteId } : {}
+
+  const { data: sitesRaw } = useQuery({
+    queryKey: ['sites', 'technician-tasks'],
+    queryFn: () => sitesApi.getAll({ limit: 500 }),
+  })
+  const siteOptions = sitesRaw?.data?.items || sitesRaw?.data || []
 
   const createMut = useMutation({
     mutationFn: (payload) => ticketsApi.create(payload),
@@ -87,7 +94,7 @@ export default function TechnicianTasksPage() {
   })
 
   const { data, isLoading } = useQuery({
-    queryKey: ['technician-workload', selectedSiteId],
+    queryKey: ['technician-workload', boardSiteId],
     queryFn: () => reportsApi.getTechnicianWorkload(siteParam),
   })
 
@@ -121,6 +128,15 @@ export default function TechnicianTasksPage() {
             : 'بلاغات مفتوحة مجمّعة لكل فني (بالأولوية والأقدمية) + حوض بلا إسناد وأجهزة صيانة — اضغط أي مهمة لفتحها'}
         </p>
         </div>
+        <select
+          value={boardSiteId}
+          onChange={(e) => setBoardSiteId(e.target.value)}
+          aria-label="تصفية اللوحة بالشبكة"
+          className="px-3 py-2.5 rounded-xl text-sm border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent"
+        >
+          <option value="">كل الشبكات</option>
+          {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
+        </select>
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
@@ -226,7 +242,7 @@ export default function TechnicianTasksPage() {
         <TaskCreateModal
           technicians={technicians}
           currentUser={user}
-          defaultSiteId={selectedSiteId && selectedSiteId !== 'all' ? selectedSiteId : ''}
+          defaultSiteId={boardSiteId}
           saving={createMut.isPending}
           onClose={() => setCreateOpen(false)}
           onSubmit={(payload) => createMut.mutate(payload)}

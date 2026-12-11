@@ -232,7 +232,7 @@ const getTechnicianWorkload = async (req, res) => {
 
         const ticketParams = [];
         let ticketWhere = `t.status IN ('pending', 'assigned', 'in_progress')`;
-        if (siteId) { ticketParams.push(siteId); ticketWhere += ` AND t.site_id = $${ticketParams.length}`; }
+        if (siteId) { ticketParams.push(siteId); ticketWhere += ` AND (t.site_id = $${ticketParams.length} OR t.site_id IS NULL)`; }
         if (isTechnician) { ticketParams.push(req.user.id); ticketWhere += ` AND t.assigned_to = $${ticketParams.length}`; }
 
         const ticketRows = (await query(
@@ -294,7 +294,7 @@ const getTechnicianWorkload = async (req, res) => {
 
         const maintParams = [];
         let maintWhere = `d.maintenance_at IS NOT NULL AND d.deleted_at IS NULL AND COALESCE(d.is_home_device, false) = false`;
-        if (siteId) { maintParams.push(siteId); maintWhere += ` AND d.site_id = $${maintParams.length}`; }
+        if (siteId) { maintParams.push(siteId); maintWhere += ` AND (d.site_id = $${maintParams.length} OR d.site_id IS NULL)`; }
         const maintRows = (await query(
             `SELECT d.id, d.name, d.ip_address, d.maintenance_at, s.name AS site_name, r.name AS route_name
              FROM devices d
