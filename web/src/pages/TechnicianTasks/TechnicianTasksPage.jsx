@@ -1,11 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { reportsApi } from '../../services/reports.service'
+import { ticketsApi } from '../../services/tickets.service'
+import TaskCreateModal from './TaskCreateModal'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { CardsSkeleton } from '../../components/Skeleton'
-import { ClipboardList, Wrench, Inbox, UserRound } from 'lucide-react'
+import { ClipboardList, Wrench, Inbox, UserRound, Plus } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 const STATUS_LABELS = {
   pending: 'قيد الانتظار',
@@ -58,9 +62,23 @@ function TicketRow({ ticket }) {
 
 export default function TechnicianTasksPage() {
   const user = useAuthStore((s) => s.user)
+  const queryClient = useQueryClient()
+  const [createOpen, setCreateOpen] = useState(false)
   const { selectedSiteId } = useSiteStore()
   const isTechnician = user?.role === 'technician'
   const siteParam = selectedSiteId && selectedSiteId !== 'all' ? { site_id: selectedSiteId } : {}
+
+  const createMut = useMutation({
+    mutationFn: (payload) => ticketsApi.create(payload),
+    onSuccess: () => {
+      toast.success('تم إنشاء المهمة')
+      setCreateOpen(false)
+      queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
+      queryClient.invalidateQueries({ queryKey: ['tickets'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (err) => toast.error(err?.response?.data?.error || 'فشل إنشاء المهمة'),
+  })
 
   const { data, isLoading } = useQuery({
     queryKey: ['technician-workload', selectedSiteId],
@@ -85,7 +103,8 @@ export default function TechnicianTasksPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
           <ClipboardList size={24} className="text-primary" />
           {isTechnician ? 'مهامي' : 'جدول مهام الفنيين'}
@@ -95,6 +114,15 @@ export default function TechnicianTasksPage() {
             ? 'بلاغاتك المسندة مرتبة حسب الأولوية والأقدمية — اضغط أي مهمة لفتحها'
             : 'بلاغات مفتوحة مجمّعة لكل فني (بالأولوية والأقدمية) + حوض بلا إسناد وأجهزة صيانة — اضغط أي مهمة لفتحها'}
         </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium"
+        >
+          <Plus size={16} />
+          إنشاء مهمة
+        </button>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -186,6 +214,17 @@ export default function TechnicianTasksPage() {
             </section>
           )}
         </>
+      )}
+
+      {createOpen && (
+        <TaskCreateModal
+          technicians={technicians}
+          currentUser={user}
+          defaultSiteId={selectedSiteId && selectedSiteId !== 'all' ? selectedSiteId : ''}
+          saving={createMut.isPending}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={(payload) => createMut.mutate(payload)}
+        />
       )}
     </div>
   )
