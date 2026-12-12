@@ -166,7 +166,7 @@ export default function ReportBuilder({ currentSiteId }) {
   const printReport = () => {
     if (!result) return
     const win = window.open('', '_blank')
-    if (!win) return
+    if (!win) { toast.error('تعذّر فتح نافذة الطباعة — تحقق من مانع النوافذ المنبثقة'); return }
     const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
     const notesBlock = adminNotes.trim() ? `<section style="margin-bottom:24px"><h2 style="margin:0 0 8px">إجراءات الإدارة / ملاحظات</h2><div style="white-space:pre-wrap;border:1px solid #ddd;padding:10px;border-radius:8px">${esc(adminNotes)}</div></section>` : ''
     const body = notesBlock + Object.entries(result.sections || {}).map(([key, val]) => {
@@ -228,7 +228,20 @@ export default function ReportBuilder({ currentSiteId }) {
           </select>
         </label>
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">الحالة (اختياري)</span>
-          <input value={status} onChange={e=>setStatus(e.target.value)} placeholder="online/offline/pending..." className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
+          <select value={status} onChange={e=>setStatus(e.target.value)} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm">
+            <option value="">كل الحالات</option>
+            <optgroup label="الأجهزة">
+              <option value="online">متصل</option>
+              <option value="offline">غير متصل</option>
+            </optgroup>
+            <optgroup label="البلاغات">
+              <option value="pending">قيد الانتظار</option>
+              <option value="assigned">مُسندة</option>
+              <option value="in_progress">قيد التنفيذ</option>
+              <option value="completed">مكتملة</option>
+              <option value="cancelled">ملغية</option>
+            </optgroup>
+          </select>
         </label>
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">من تاريخ</span>
           <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />

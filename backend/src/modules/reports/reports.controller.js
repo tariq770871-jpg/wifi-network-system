@@ -88,7 +88,7 @@ const getDashboardStats = async (req, res) => {
             ),
             dup_count AS (
                 SELECT COUNT(*)::int AS c FROM dup_ids
-                ${siteId ? 'WHERE id IN (SELECT id FROM devices WHERE site_id = $1)' : ''}
+                WHERE id IN (SELECT id FROM devices WHERE deleted_at IS NULL AND in_review = false AND approval_status <> 'pending' ${siteId ? 'AND site_id = $1' : ''})
             )
             SELECT
                 COUNT(*)::int AS total,
@@ -102,7 +102,7 @@ const getDashboardStats = async (req, res) => {
                           THEN 1 END)::int AS installed_this_month,
                 (SELECT c FROM dup_count) AS duplicates
             FROM devices d
-            ${siteId ? 'WHERE d.site_id = $1' : ''}
+            WHERE d.deleted_at IS NULL AND d.in_review = false AND d.approval_status <> 'pending' ${siteId ? 'AND d.site_id = $1' : ''}
         `, ticketsParams);
 
         const mapPointsStats = await query(`
@@ -132,7 +132,7 @@ const getDashboardStats = async (req, res) => {
                        d.maintenance_at, d.offline_since, d.is_home_device
                 FROM devices d
                 LEFT JOIN sites s ON s.id = d.site_id
-                WHERE (d.maintenance_at IS NOT NULL OR (d.status = 'offline' AND d.is_home_device = false))
+                WHERE d.deleted_at IS NULL AND d.in_review = false AND d.approval_status <> 'pending' AND (d.maintenance_at IS NOT NULL OR (d.status = 'offline' AND d.is_home_device = false))
                   ${siteId ? 'AND d.site_id = $1' : ''}
                 ORDER BY COALESCE(d.offline_since, d.last_seen) DESC NULLS LAST
                 LIMIT 8
@@ -181,6 +181,7 @@ const getTechnicianPerformance = async (req, res) => {
                 COUNT(t.id) as total_tasks,
                 COUNT(CASE WHEN t.status = 'completed' THEN 1 END) as completed,
                 COUNT(CASE WHEN t.status = 'in_progress' THEN 1 END) as in_progress,
+                COUNT(CASE WHEN t.status = 'assigned' THEN 1 END) as assigned,
                 COUNT(CASE WHEN t.status = 'pending' THEN 1 END) as pending
             FROM users u
             LEFT JOIN tickets t ON u.id = t.assigned_to ${siteId ? 'AND t.site_id = $1' : ''}

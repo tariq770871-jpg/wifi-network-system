@@ -670,7 +670,7 @@ async function bulkMerge(deviceIds) {
     }
     // نقل المراجع ثم حذف المصدر لتجنب التكرار
     await query('UPDATE map_points SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]);
-    await query('UPDATE tickets SET device_id = $1 WHERE device_id = $2', [targetId, sourceId]).catch(() => {});
+    // ملاحظة: لا ربط جهازي في مخطط التذاكر (لا عمود device_id) — إعادة إسناد التذاكر عند الدمج غير ممكنة ولا لازمة
     await permanentDeleteDevice(sourceId); // merge: remove source permanently after moving relations
     // devices/map_points حُلّلت داخل permanentDeleteDevice — تبقى tickets التي نُقلت أعلاه
     await analyzeTables(['tickets']);

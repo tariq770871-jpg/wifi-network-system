@@ -195,6 +195,7 @@ export default function ReportsPage() {
                   <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">إجمالي المهام</th>
                   <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">مكتملة</th>
                   <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">قيد التنفيذ</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">مُسندة</th>
                   <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">معلقة</th>
                   <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">نسبة الإنجاز</th>
                 </tr>
@@ -215,6 +216,7 @@ export default function ReportsPage() {
                       <td className="px-5 py-4 text-sm font-medium text-gray-900 dark:text-white">{tech.total_tasks || 0}</td>
                       <td className="px-5 py-4 text-sm font-medium text-emerald-600 dark:text-emerald-400">{tech.completed || 0}</td>
                       <td className="px-5 py-4 text-sm font-medium text-purple-600 dark:text-purple-400">{tech.in_progress || 0}</td>
+                      <td className="px-5 py-4 text-sm font-medium text-blue-600 dark:text-blue-400">{tech.assigned || 0}</td>
                       <td className="px-5 py-4 text-sm font-medium text-amber-600 dark:text-amber-400">{tech.pending || 0}</td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">

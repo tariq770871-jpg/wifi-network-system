@@ -1,15 +1,30 @@
 const express = require('express');
 const router = express.Router();
-const { body, param } = require('express-validator');
+const { body, param, query } = require('express-validator');
 const { authenticate, authorize } = require('../../shared/middleware/auth');
 const { validateRequest } = require('../../shared/middleware/validate');
 const reports = require('./reports.controller');
+const { DEVICE_STATUSES, TICKET_STATUSES } = require('./reports.service');
 
-router.get('/dashboard', authenticate, reports.getDashboardStats);
-router.get('/technicians', authenticate, authorize('admin', 'support'), reports.getTechnicianPerformance);
+const siteIdCheck = [query('site_id').optional().isInt({ min: 1 }).withMessage('معامل الشبكة غير صالح')];
+const dateCheck = (field, label) => query(field).optional().custom((v) => {
+    if (Number.isNaN(Date.parse(v))) throw new Error(`صيغة ${label} غير صالحة`);
+    return true;
+});
+
+router.get('/dashboard', siteIdCheck, validateRequest, authenticate, reports.getDashboardStats);
+router.get('/technicians', siteIdCheck, validateRequest, authenticate, authorize('admin', 'support'), reports.getTechnicianPerformance);
 // جدول مهام الفنيين — كل الأدوار (الفني يرى مهامه فقط، النطاق يُفرض في المتحكم)
-router.get('/technician-workload', authenticate, reports.getTechnicianWorkload);
-router.get('/builder', authenticate, authorize('admin', 'support'), reports.buildReport);
+router.get('/technician-workload', siteIdCheck, validateRequest, authenticate, reports.getTechnicianWorkload);
+router.get('/builder', [
+    query('sections').optional().isString().isLength({ max: 500 }),
+    query('site_id').optional().isInt({ min: 1 }).withMessage('معامل الشبكة غير صالح'),
+    query('route_id').optional().isInt({ min: 1 }).withMessage('معامل المسار غير صالح'),
+    query('branch_id').optional().isInt({ min: 1 }).withMessage('معامل الفرع غير صالح'),
+    query('status').optional().isIn([...DEVICE_STATUSES, ...TICKET_STATUSES]).withMessage('الحالة غير صالحة'),
+    dateCheck('from', 'تاريخ من'),
+    dateCheck('to', 'تاريخ إلى'),
+], validateRequest, authenticate, authorize('admin', 'support'), reports.buildReport);
 
 // التقارير المجدولة — توليد خادمي دوري + نتيجة محفوظة (admin/support كمنشئ التقارير)
 const scheduledGuards = [authenticate, authorize('admin', 'support')];

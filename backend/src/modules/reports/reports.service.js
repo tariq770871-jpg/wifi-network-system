@@ -10,6 +10,11 @@ const { query } = require('../../shared/db');
 
 const REPORT_SECTIONS = ['devices', 'tickets', 'sites', 'routes', 'branches', 'users', 'map_points'];
 
+// نطاقات الحالات منفصلة لكل قسم: حالة واحدة من الواجهة تنطبق فقط على القسم الذي تعنيه
+// (كان 'pending' يُفرغ الأجهزة و'online' يُفرغ البلاغات لاشتراك الحقل نفسه)
+const DEVICE_STATUSES = new Set(['online', 'offline']);
+const TICKET_STATUSES = new Set(['pending', 'assigned', 'in_progress', 'completed', 'cancelled']);
+
 function toIntOrNull(value) {
     if (value === null || value === undefined || value === '') return null;
     return Number.isInteger(Number(value)) ? Number(value) : null;
@@ -33,6 +38,8 @@ async function buildReportData(options = {}) {
     const routeId = toIntOrNull(options.route_id);
     const branchId = toIntOrNull(options.branch_id);
     const status = options.status ? String(options.status) : null;
+    const deviceStatus = status && DEVICE_STATUSES.has(status) ? status : null;
+    const ticketStatus = status && TICKET_STATUSES.has(status) ? status : null;
     const from = options.from ? String(options.from) : null;
     const to = options.to ? String(options.to) : null;
     const out = { generated_at: new Date().toISOString(), filters: { site_id: siteId, route_id: routeId, branch_id: branchId, status, from, to }, sections: {} };
@@ -49,7 +56,7 @@ async function buildReportData(options = {}) {
         if (siteId) { params.push(siteId); where.push(`d.site_id = $${params.length}`); }
         if (routeId) { params.push(routeId); where.push(`d.route_id = $${params.length}`); }
         if (branchId) { params.push(branchId); where.push(`d.branch_id = $${params.length}`); }
-        if (status) { params.push(status); where.push(`d.status = $${params.length}`); }
+        if (deviceStatus) { params.push(deviceStatus); where.push(`d.status = $${params.length}`); }
         const dc = dateCond('d.created_at', params);
         const rows = (await query(`SELECT d.id,d.name,d.device_number,d.status,d.ip_address,d.mac_address,d.customer_name,d.customer_phone,
             s.name AS site_name,r.name AS route_name,b.name AS branch_name,d.is_home_device,d.in_review,d.approval_status,d.last_seen,d.created_at
@@ -67,15 +74,19 @@ async function buildReportData(options = {}) {
     if (sections.includes('tickets')) {
         const params = []; const where = ['1=1'];
         if (siteId) { params.push(siteId); where.push(`t.site_id = $${params.length}`); }
-        if (status) { params.push(status); where.push(`t.status = $${params.length}`); }
+        // ملاحظة مخطط: لا يوجد ربط جهازي في التذاكر (لا عمود device_id) —
+        // لذا فلترا المسار/الفرع لا ينطبقان على هذا القسم (ينطبقان على الأجهزة/المسارات/الفروع).
+        if (ticketStatus) { params.push(ticketStatus); where.push(`t.status = $${params.length}`); }
         const dc = dateCond('t.created_at', params);
         const rows = (await query(`SELECT t.id,t.title,t.status,t.priority,t.customer_name,t.created_at,u.full_name AS technician_name,s.name AS site_name
             FROM tickets t LEFT JOIN users u ON u.id=t.assigned_to LEFT JOIN sites s ON s.id=t.site_id
             WHERE ${where.join(' AND ')} ${dc} ORDER BY t.created_at DESC LIMIT 5000`, params)).rows;
         const summary = (await query(`SELECT COUNT(*)::int total,
             COUNT(*) FILTER (WHERE status='pending')::int pending,
+            COUNT(*) FILTER (WHERE status='assigned')::int assigned,
             COUNT(*) FILTER (WHERE status='in_progress')::int in_progress,
-            COUNT(*) FILTER (WHERE status='completed')::int completed
+            COUNT(*) FILTER (WHERE status='completed')::int completed,
+            COUNT(*) FILTER (WHERE status='cancelled')::int cancelled
             FROM tickets t WHERE ${where.join(' AND ')} ${dc}`, params)).rows[0];
         out.sections.tickets = { summary, rows };
     }
@@ -90,6 +101,7 @@ async function buildReportData(options = {}) {
     if (sections.includes('routes')) {
         const params = []; const where = ['1=1'];
         if (siteId) { params.push(siteId); where.push(`r.site_id = $${params.length}`); }
+        if (routeId) { params.push(routeId); where.push(`r.id = $${params.length}`); }
         const rows = (await query(`SELECT r.id,r.name,r.status,s.name AS site_name,r.outage_threshold_pct,r.created_at,
             (SELECT COUNT(*)::int FROM devices d WHERE d.route_id=r.id AND d.deleted_at IS NULL) AS devices_count,
             (SELECT COUNT(*)::int FROM network_branches b WHERE b.route_id=r.id) AS branches_count
@@ -126,4 +138,4 @@ async function buildReportData(options = {}) {
     return out;
 }
 
-module.exports = { buildReportData, normalizeSections, REPORT_SECTIONS, toIntOrNull };
+module.exports = { buildReportData, normalizeSections, REPORT_SECTIONS, toIntOrNull, DEVICE_STATUSES, TICKET_STATUSES };
