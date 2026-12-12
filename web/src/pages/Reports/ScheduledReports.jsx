@@ -6,16 +6,7 @@ import StatusBadge from '../../components/StatusBadge'
 import { ListSkeleton } from '../../components/Skeleton'
 import { CalendarClock, Play, Download, Trash2, Clock3 } from 'lucide-react'
 import toast from 'react-hot-toast'
-
-const SECTION_OPTIONS = [
-  { key: 'devices', label: 'الأجهزة' },
-  { key: 'tickets', label: 'البلاغات' },
-  { key: 'sites', label: 'الشبكات/المواقع' },
-  { key: 'routes', label: 'المسارات' },
-  { key: 'branches', label: 'الفروع' },
-  { key: 'users', label: 'المستخدمون' },
-  { key: 'map_points', label: 'نقاط الخريطة' },
-]
+import { SECTION_OPTIONS } from './reportFormat'
 
 const INTERVAL_OPTIONS = [
   { value: 1, label: 'كل ساعة' },
@@ -132,19 +123,28 @@ export default function ScheduledReports() {
 
       <form onSubmit={submitCreate} className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 mb-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="اسم التقرير (مثال: تقرير الأجهزة اليومي)"
-            className={inputCls + ' sm:col-span-1'}
-          />
-          <select value={intervalHours} onChange={(e) => setIntervalHours(Number(e.target.value))} className={inputCls}>
-            {INTERVAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <select value={siteId} onChange={(e) => setSiteId(e.target.value)} className={inputCls}>
-            <option value="">كل الشبكات</option>
-            {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
-          </select>
+          <label className="text-xs">
+            <span className="block mb-1 text-gray-600 dark:text-gray-300 font-semibold">اسم التقرير</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="مثال: تقرير الأجهزة اليومي"
+              className={inputCls}
+            />
+          </label>
+          <label className="text-xs">
+            <span className="block mb-1 text-gray-600 dark:text-gray-300 font-semibold">دورية التكرار</span>
+            <select value={intervalHours} onChange={(e) => setIntervalHours(Number(e.target.value))} className={inputCls}>
+              {INTERVAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs">
+            <span className="block mb-1 text-gray-600 dark:text-gray-300 font-semibold">الشبكة (اختياري)</span>
+            <select value={siteId} onChange={(e) => setSiteId(e.target.value)} className={inputCls}>
+              <option value="">كل الشبكات</option>
+              {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
+            </select>
+          </label>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {SECTION_OPTIONS.map((s) => (

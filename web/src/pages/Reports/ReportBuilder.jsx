@@ -3,19 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import api from '../../services/api'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
-import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw } from 'lucide-react'
+import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { SECTION_OPTIONS, SUMMARY_LABELS, STATUS_TEXT, columnLabel, sectionColumns, formatCell, formatCount } from './reportFormat'
 
-const SECTION_OPTIONS = [
-  { key: 'devices', label: 'الأجهزة' },
-  { key: 'tickets', label: 'التذاكر' },
-  { key: 'sites', label: 'الشبكات/المواقع' },
-  { key: 'routes', label: 'المسارات' },
-  { key: 'branches', label: 'الفروع' },
-  
-  { key: 'users', label: 'المستخدمون' },
-  { key: 'map_points', label: 'نقاط الخريطة' },
-]
+const SECTION_ICONS = {
+  devices: Router, tickets: Ticket, sites: Network, routes: GitBranch, branches: Workflow, users: Users, map_points: MapPin,
+}
 
 const PRESETS_KEY = 'report_builder_presets_v1'
 
@@ -151,9 +145,9 @@ export default function ReportBuilder({ currentSiteId }) {
       lines.push(`قسم: ${label}`)
       const rows = val.rows || []
       if (rows.length === 0) { lines.push('لا توجد بيانات'); lines.push(''); continue }
-      const cols = Object.keys(rows[0])
-      lines.push(cols.map(toCsvValue).join(','))
-      for (const row of rows) lines.push(cols.map(c => toCsvValue(row[c])).join(','))
+      const cols = sectionColumns(key, rows, 999)
+      lines.push(cols.map((c) => toCsvValue(columnLabel(key, c))).join(','))
+      for (const row of rows) lines.push(cols.map(c => toCsvValue(formatCell(key, c, row[c]))).join(','))
       lines.push('')
     }
     const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -168,20 +162,44 @@ export default function ReportBuilder({ currentSiteId }) {
     const win = window.open('', '_blank')
     if (!win) { toast.error('تعذّر فتح نافذة الطباعة — تحقق من مانع النوافذ المنبثقة'); return }
     const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    const notesBlock = adminNotes.trim() ? `<section style="margin-bottom:24px"><h2 style="margin:0 0 8px">إجراءات الإدارة / ملاحظات</h2><div style="white-space:pre-wrap;border:1px solid #ddd;padding:10px;border-radius:8px">${esc(adminNotes)}</div></section>` : ''
+    const f = result.filters || {}
+    const fmtDate = (v) => { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('ar-EG') }
+    const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name || id
+    const filterParts = [
+      `الشبكة: ${esc(f.site_id ? nameOf(sites, f.site_id) : 'كل الشبكات')}`,
+      f.route_id ? `المسار: ${esc(nameOf(routes, f.route_id))}` : null,
+      f.branch_id ? `الفرع: ${esc(nameOf(branches, f.branch_id))}` : null,
+      f.status ? `الحالة: ${esc(STATUS_TEXT[f.status] || f.status)}` : null,
+      (f.from || f.to) ? `الفترة: من ${esc(fmtDate(f.from) || 'الأزل')} إلى ${esc(fmtDate(f.to) || 'الآن')}` : null,
+    ].filter(Boolean).join(' • ')
+    const notesBlock = adminNotes.trim() ? `<section><h2>إجراءات الإدارة / ملاحظات</h2><div class="notes">${esc(adminNotes)}</div></section>` : ''
     const body = notesBlock + Object.entries(result.sections || {}).map(([key, val]) => {
       const label = SECTION_OPTIONS.find(s => s.key === key)?.label || key
       const rows = val.rows || []
-      const cols = rows[0] ? Object.keys(rows[0]) : []
-      const summary = val.summary ? `<div style="margin:8px 0;color:#444">الملخص: ${esc(JSON.stringify(val.summary))}</div>` : ''
-      const table = rows.length ? `<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,500).map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div>لا توجد بيانات</div>'
-      return `<section style="margin-bottom:24px"><h2 style="margin:0 0 8px">${esc(label)}</h2>${summary}${table}</section>`
+      const cols = sectionColumns(key, rows, 10)
+      const summary = val.summary ? `<div class="summary">${Object.entries(val.summary).map(([k, v]) => `<div class="sum-box"><span>${esc(SUMMARY_LABELS[k] || k)}</span><b>${esc(formatCount(v))}</b></div>`).join('')}</div>` : ''
+      const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th>${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
+      return `<section><h2>${esc(label)} <span class="count">${formatCount(rows.length)} سجل</span></h2>${summary}${table}</section>`
     }).join('')
-    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير</title></head><body style="font-family:Tahoma,Arial,sans-serif;padding:20px"><h1>تقرير النظام</h1><div style="color:#666;margin-bottom:16px">تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}</div>${body}</body></html>`)
+    const css = `@page{margin:14mm}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><h1>تقرير النظام</h1><div class="meta">تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}</div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${body}<footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi</footer></body></html>`)
     win.document.close(); win.focus(); win.print()
   }
 
   const summaries = useMemo(() => result?.sections ? Object.entries(result.sections) : [], [result])
+
+  const filterChips = useMemo(() => {
+    const f = result?.filters || {}
+    const nameOf = (list, id) => (list || []).find((x) => String(x.id) === String(id))?.name || id
+    const fmtDate = (v) => { if (!v) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('ar-EG') }
+    return [
+      ['الشبكة', f.site_id ? nameOf(sites, f.site_id) : 'كل الشبكات'],
+      f.route_id ? ['المسار', nameOf(routes, f.route_id)] : null,
+      f.branch_id ? ['الفرع', nameOf(branches, f.branch_id)] : null,
+      f.status ? ['الحالة', STATUS_TEXT[f.status] || f.status] : null,
+      (f.from || f.to) ? ['الفترة', `من ${fmtDate(f.from) || 'الأزل'} إلى ${fmtDate(f.to) || 'الآن'}`] : null,
+    ].filter(Boolean)
+  }, [result, sites, routes, branches])
 
   return (
     <div className="card p-5 space-y-4 border border-indigo-100 dark:border-indigo-500/20">
@@ -208,7 +226,7 @@ export default function ReportBuilder({ currentSiteId }) {
         <button type="button" onClick={() => setSections([])} className="px-3 py-1.5 rounded-lg text-xs border text-gray-500">مسح</button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">الشبكة</span>
           <select value={siteId} onChange={e=>{setSiteId(e.target.value); setRouteId(''); setBranchId('')}} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm">
             <option value="">كل الشبكات</option>
@@ -242,6 +260,7 @@ export default function ReportBuilder({ currentSiteId }) {
               <option value="cancelled">ملغية</option>
             </optgroup>
           </select>
+          <span className="block text-[10px] text-gray-400 dark:text-gray-500 mt-1">تنطبق على الأجهزة أو البلاغات حسب قيمتها</span>
         </label>
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">من تاريخ</span>
           <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
@@ -280,17 +299,26 @@ export default function ReportBuilder({ currentSiteId }) {
 
       {result && (
         <div className="space-y-4 border-t border-gray-100 dark:border-gray-800 pt-4">
-          <div className="text-xs text-gray-500">تم الإنشاء: {new Date(result.generated_at).toLocaleString('ar-EG')}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-gray-500 dark:text-gray-400">تم الإنشاء: {new Date(result.generated_at).toLocaleString('ar-EG')}</span>
+            {filterChips.map(([label, value]) => (
+              <span key={label} className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">{label}: {value}</span>
+            ))}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             {summaries.map(([key,val]) => {
               const label = SECTION_OPTIONS.find(s=>s.key===key)?.label || key
               const summary = val.summary || {}
+              const Icon = SECTION_ICONS[key] || Sparkles
               return (
-                <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 bg-gray-50/60 dark:bg-gray-800/40">
-                  <div className="font-bold text-sm text-gray-900 dark:text-white mb-2">{label}</div>
-                  <div className="text-xs text-gray-600 dark:text-gray-300 space-y-1">
-                    {Object.entries(summary).map(([k,v]) => <div key={k} className="flex justify-between gap-2"><span>{k}</span><span className="font-semibold">{String(v)}</span></div>)}
-                    <div className="flex justify-between gap-2"><span>rows</span><span className="font-semibold">{(val.rows||[]).length}</span></div>
+                <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 bg-gray-50/60 dark:bg-gray-800/40">
+                  <div className="flex items-center gap-2 font-bold text-sm text-gray-900 dark:text-white mb-3">
+                    <span className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300" aria-hidden="true"><Icon size={15} /></span>
+                    {label}
+                  </div>
+                  <div className="text-xs text-gray-600 dark:text-gray-300 space-y-1.5">
+                    {Object.entries(summary).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span>{SUMMARY_LABELS[k] || k}</span><span className="font-bold tnum">{formatCount(v)}</span></div>)}
+                    <div className="flex justify-between gap-2 pt-1.5 mt-1.5 border-t border-gray-200 dark:border-gray-700"><span>عدد السجلات</span><span className="font-bold tnum">{formatCount((val.rows || []).length)}</span></div>
                   </div>
                 </div>
               )
@@ -299,19 +327,20 @@ export default function ReportBuilder({ currentSiteId }) {
 
           {summaries.map(([key,val]) => {
             const label = SECTION_OPTIONS.find(s=>s.key===key)?.label || key
-            const rows = (val.rows || []).slice(0, 20)
-            const cols = rows[0] ? Object.keys(rows[0]).slice(0, 8) : []
+            const allRows = val.rows || []
+            const rows = allRows.slice(0, 20)
+            const cols = sectionColumns(key, allRows, 8)
             return (
               <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
                 <div className="px-3 py-2 bg-gray-50 dark:bg-gray-800/60 text-sm font-bold flex items-center justify-between">
                   <span>{label}</span>
-                  <span className="text-xs text-gray-500">{(val.rows||[]).length} سجل (عرض أول 20)</span>
+                  <span className="text-xs text-gray-500">{formatCount((val.rows || []).length)} سجل (عرض أول 20)</span>
                 </div>
                 {rows.length === 0 ? <div className="p-4 text-sm text-gray-500">لا توجد بيانات</div> : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs text-right min-w-[700px]">
-                      <thead><tr className="border-b border-gray-100 dark:border-gray-700">{cols.map(c=><th key={c} className="px-2 py-2 text-gray-500">{c}</th>)}</tr></thead>
-                      <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60">{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{String(r[c] ?? '—')}</td>)}</tr>)}</tbody>
+                      <thead><tr className="border-b border-gray-100 dark:border-gray-700"><th className="px-2 py-2 text-gray-500">#</th>{cols.map(c=><th key={c} className="px-2 py-2 text-gray-500 whitespace-nowrap">{columnLabel(key, c)}</th>)}</tr></thead>
+                      <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-700/30"><td className="px-2 py-2 text-gray-400 tnum">{i + 1}</td>{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{formatCell(key, c, r[c])}</td>)}</tr>)}</tbody>
                     </table>
                   </div>
                 )}
