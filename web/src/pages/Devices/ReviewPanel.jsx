@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
 import { sitesApi } from '../../services/sites.service'
 import { networkRoutesApi } from '../../services/network-routes.service'
-import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut, Link2, X } from 'lucide-react'
+import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut, Link2, X, Trash2 } from 'lucide-react'
 import { TableSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
 
@@ -13,7 +13,7 @@ const statusLabel = (s) => {
   return s || '—'
 }
 
-export default function ReviewPanel() {
+export default function ReviewPanel({ canDelete = false }) {
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [assigningId, setAssigningId] = useState(null)
@@ -40,6 +40,23 @@ export default function ReviewPanel() {
   const onMoveOut = (d) => {
     if (!window.confirm(`إخراج الجهاز "${d.name || d.ip_address || d.id}" من المراجعة؟`)) return
     moveOutMut.mutate(d.id)
+  }
+
+  // FEATURE: حذف الجهاز من المراجعة مباشرة (نقل لسلة المهملات — قابل للاسترجاع) — للمدير فقط خلفياً
+  const deleteMut = useMutation({
+    mutationFn: (id) => devicesApi.delete(id),
+    onSuccess: () => {
+      toast.success('تم حذف الجهاز (نُقل إلى سلة المهملات)')
+      qc.invalidateQueries({ queryKey: ['devices-review'] })
+      qc.invalidateQueries({ queryKey: ['devices'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (err) => toast.error(err?.response?.data?.error || err?.message || 'فشل حذف الجهاز'),
+  })
+
+  const onDelete = (d) => {
+    if (!window.confirm(`حذف الجهاز "${d.name || d.ip_address || d.id}"؟ سيتم نقله إلى سلة المهملات ويمكن استرجاعه لاحقاً من تبويب سلة المهملات.`)) return
+    deleteMut.mutate(d.id)
   }
 
   // FEATURE: إسناد سريع (شبكة/مسار) + خروج من المراجعة في خطوة واحدة
@@ -183,6 +200,17 @@ export default function ReviewPanel() {
                           <Link2 size={13} />
                           إسناد وإخراج
                         </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => onDelete(d)}
+                            disabled={deleteMut.isPending}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 disabled:opacity-50"
+                          >
+                            <Trash2 size={13} />
+                            حذف
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

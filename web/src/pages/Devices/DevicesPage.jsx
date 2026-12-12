@@ -813,7 +813,7 @@ export default function DevicesPage() {
         )}
       </div>
       {activeTab === 'ping' && <PingPanel />}
-      {activeTab === 'review' && <ReviewPanel />}
+      {activeTab === 'review' && <ReviewPanel canDelete={isAdmin} />}
       {activeTab === 'trash' && <TrashPanel />}
       {activeTab === 'devices' && (<>
       <Toolbar disc={disc} isAdmin={isAdmin} settingsMutation={settingsMutation} onlineCount={onlineCount} offlineCount={offlineCount} deviceFilter={deviceFilter} setDeviceFilter={setDeviceFilter} monthlyInstallsCount={monthlyInstallsCount} canReview={canReview} pendingApprovalCount={pendingApprovalCount} syncMutation={syncMutation} devices={devices} selectedIds={selectedIds} pdfMenuOpen={pdfMenuOpen} setPdfMenuOpen={setPdfMenuOpen} setSelectMenuOpen={setSelectMenuOpen} setBulkMenuOpen={setBulkMenuOpen} exportDevicesPdf={exportDevicesPdf} exportAllPdfPending={exportAllPdfPending} user={user} setFormTarget={setFormTarget} />
