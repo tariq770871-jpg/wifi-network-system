@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
 import { sitesApi } from '../../services/sites.service'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut, Link2, X } from 'lucide-react'
-import { TableSkeleton } from '../../components/ui/Skeleton'
+import { TableSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
 
 const statusLabel = (s) => {
@@ -20,12 +20,12 @@ export default function ReviewPanel() {
   const [assignSiteId, setAssignSiteId] = useState('')
   const [assignRouteId, setAssignRouteId] = useState('')
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey: ['devices-review', search],
-    queryFn: () => devicesApi.listReview({ all: true, search: search || undefined }).then((r) => r.data),
+    queryFn: () => devicesApi.listReview({ all: true, search: search || undefined }),
   })
 
-  const rows = Array.isArray(data?.data) ? data.data : []
+  const rows = data?.data?.items || []
 
   const moveOutMut = useMutation({
     mutationFn: (id) => devicesApi.setReview(id, false),
@@ -121,7 +121,14 @@ export default function ReviewPanel() {
 
       <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-700/60 rounded-2xl overflow-hidden">
         {isLoading ? (
-          <div className="p-4"><TableSkeleton rows={6} cols={7} /></div>
+          <div className="p-4"><TableSkeleton rows={6} /></div>
+        ) : isError ? (
+          <div className="p-10 text-center text-red-600 dark:text-red-400" role="alert">
+            <AlertTriangle size={28} className="mx-auto mb-2 opacity-70" />
+            <p className="text-sm font-bold">تعذّر جلب أجهزة المراجعة</p>
+            <p className="text-xs mt-1">{error?.response?.data?.error || error?.message || 'خطأ غير معروف'}</p>
+            <button type="button" onClick={() => refetch()} className="mt-3 px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700">إعادة المحاولة</button>
+          </div>
         ) : rows.length === 0 ? (
           <div className="p-10 text-center text-gray-500 dark:text-gray-400">
             <AlertTriangle size={28} className="mx-auto mb-2 opacity-50" />
@@ -144,7 +151,8 @@ export default function ReviewPanel() {
               </thead>
               <tbody>
                 {rows.map((d) => (
-                  <tr key={d.id} className="border-t border-gray-100 dark:border-gray-800/80 hover:bg-gray-50/70 dark:hover:bg-gray-800/30">
+                  <Fragment key={d.id}>
+                  <tr className="border-t border-gray-100 dark:border-gray-800/80 hover:bg-gray-50/70 dark:hover:bg-gray-800/30">
                     <td className="px-3 py-2 text-gray-500">{d.id}</td>
                     <td className="px-3 py-2 font-medium text-gray-900 dark:text-white">{d.name || '—'}</td>
                     <td className="px-3 py-2 font-mono text-gray-700 dark:text-gray-300">{d.ip_address || '—'}</td>
@@ -224,6 +232,7 @@ export default function ReviewPanel() {
                       </td>
                     </tr>
                   )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
