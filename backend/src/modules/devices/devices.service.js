@@ -121,7 +121,7 @@ async function listDevices(queryParams = {}) {
     const wantsPending = queryParams.approval_status === 'pending' || device_filter === 'pending_approval';
     if (queryParams.approval_status === 'pending' || queryParams.approval_status === 'approved') {
         params.push(queryParams.approval_status);
-        conditions.push(`d.approval_status = ${params.length}`);
+        conditions.push(`d.approval_status = $${params.length}`);
     } else if (!wantsPending) {
         conditions.push("d.approval_status <> 'pending'");
     }

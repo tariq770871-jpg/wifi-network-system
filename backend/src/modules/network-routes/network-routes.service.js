@@ -339,8 +339,8 @@ async function evaluateAll() {
 async function listBranches(filters = {}) {
     const params = [];
     const where = [];
-    if (filters.route_id) { params.push(Number(filters.route_id)); where.push(`b.route_id = ${params.length}`); }
-    if (filters.site_id) { params.push(Number(filters.site_id)); where.push(`r.site_id = ${params.length}`); }
+    if (filters.route_id) { params.push(Number(filters.route_id)); where.push(`b.route_id = $${params.length}`); }
+    if (filters.site_id) { params.push(Number(filters.site_id)); where.push(`r.site_id = $${params.length}`); }
     const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
     const res = await query(
         `SELECT b.*, r.name AS route_name, r.site_id, s.name AS site_name,

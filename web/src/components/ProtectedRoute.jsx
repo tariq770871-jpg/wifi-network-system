@@ -7,7 +7,9 @@ export default function ProtectedRoute() {
   const { isAuthenticated, fetchUser } = useAuthStore()
   const t = useT()
   // null = جارٍ التحقق، true = جلسة صالحة (كوكي)، false = غير مصادق
-  const [sessionState, setSessionState] = useState(isAuthenticated ? null : false)
+  // PERFORMANCE (الهاتف): إن وُجد مستخدم محفوظ نعرض التطبيق فوراً ونتحقق بالخلفية —
+  // الخادم يبقى حارس كل API (401 يحوّل للدخول)، فالتفاؤل هنا عرضي فقط ويوفّر رحلة كاملة.
+  const [sessionState, setSessionState] = useState(isAuthenticated ? true : null)
 
   useEffect(() => {
     let alive = true

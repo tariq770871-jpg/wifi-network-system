@@ -271,7 +271,15 @@ app.use('/api/telemetry', telemetryRoutes);
 // TEST-LINK: خدمة واجهة React المبنية (web/dist) من نفس الخادم — للنسخة التجريبية فقط
 const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');
 if (require('fs').existsSync(path.join(webDist, 'index.html'))) {
-    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+    app.use(express.static(webDist, { index: false, maxAge: '1h', setHeaders: (res, filePath) => {
+        const normalized = filePath.split(path.sep).join('/');
+        if (normalized.includes('/assets/')) {
+            // أسماء Vite مُجزّأة (hash) — لا تتغير أبداً لنفس النسخة: تخزين دائم يسرّع عودة الهاتف
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (normalized.includes('/fonts/')) {
+            res.setHeader('Cache-Control', 'public, max-age=2592000');
+        }
+    }}));
     app.get('*', (req, res, next) => {
         if (req.path.startsWith('/api') || req.path.startsWith('/socket.io') ||
             req.path.startsWith('/map-tiles') || req.path.startsWith('/api-docs')) return next();

@@ -26,7 +26,14 @@
     <meta name="format-detection" content="telephone=no" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- PERFORMANCE (الهاتف): شاشة تحميل فورية من الـHTML نفسه بدل بياض حتى يصل/يُحلَّل JS -->
+      <div style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:system-ui,sans-serif;color:#64748b">
+        <div style="width:44px;height:44px;border-radius:50%;border:4px solid #dbeafe;border-top-color:#1976D2;animation:wifi-spin 0.9s linear infinite"></div>
+        <p style="font-size:14px;margin:0">جارٍ تحميل لوحة التحكم…</p>
+        <style>@keyframes wifi-spin{to{transform:rotate(360deg)}}</style>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
