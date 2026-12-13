@@ -6,20 +6,14 @@
  * والصلاحيات والتحقق من المدخلات. تُنظَّف أجهزتها فقط بعد الانتهاء.
  */
 const request = require('supertest');
-const jwt = require('jsonwebtoken');
 const { app } = require('../src/app');
-const config = require('../src/shared/config');
 const { query } = require('../src/shared/db');
+const { createAuthenticatedUser } = require('./helpers/auth');
 
 const suffix = Date.now();
 const createdIds = [];
 let adminToken;
 let techToken;
-
-async function signTokenFor(role) {
-    const rows = await query('SELECT id FROM users WHERE role = $1 ORDER BY id LIMIT 1', [role]);
-    return jwt.sign({ userId: rows.rows[0].id }, config.jwt.secret, { expiresIn: '1h' });
-}
 
 async function filterIds(deviceFilter) {
     const res = await request(app)
@@ -30,8 +24,9 @@ async function filterIds(deviceFilter) {
 }
 
 beforeAll(async () => {
-    adminToken = await signTokenFor('admin');
-    techToken = await signTokenFor('technician');
+    // مستخدمون يُنشأون ذاتياً (نمط helpers/auth) حتى تعمل الحزمة منفردة وعلى قاعدة فارغة
+    adminToken = (await createAuthenticatedUser({ role: 'admin', prefix: 'ext' })).token;
+    techToken = (await createAuthenticatedUser({ role: 'technician', prefix: 'ext' })).token;
 });
 
 afterAll(async () => {
@@ -119,6 +114,76 @@ describe('تصنيف الجهاز: خارجي أو بدون تحديد (بلا �
         expect(cleared.body.data.is_external_device).toBeNull();
         expect(cleared.body.data.external_assigned_at).toBeNull();
         expect(cleared.body.data.external_assigned_by).toBeNull();
+    });
+
+    const TINY_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+    test('إنشاء جهاز خارجي مع بيانات عميل يُصفّرها ولا يحفظ صورة الهوية', async () => {
+        const res = await request(app)
+            .post('/api/devices')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({
+                name: `External-${suffix}-D`, is_external_device: true,
+                customer_name: 'عميل لا يجب أن يُحفظ', customer_phone: '0999999999',
+                customer_id_photo_data: TINY_IMG,
+            });
+        expect(res.status).toBe(201);
+        expect(res.body.data.is_external_device).toBe(true);
+        expect(res.body.data.customer_name).toBeNull();
+        expect(res.body.data.customer_phone).toBeNull();
+        createdIds.push(res.body.data.id);
+
+        const stored = await query('SELECT customer_name, customer_phone, customer_id_photo_data FROM devices WHERE id = $1', [res.body.data.id]);
+        expect(stored.rows[0].customer_name).toBeNull();
+        expect(stored.rows[0].customer_phone).toBeNull();
+        expect(stored.rows[0].customer_id_photo_data).toBeNull();
+    });
+
+    test('تحويل جهاز بعميل إلى خارجي (تعديل أو نقطة التعيين) يُصفّر بيانات العميل والهوية', async () => {
+        const created = await request(app)
+            .post('/api/devices')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({
+                name: `External-${suffix}-E`,
+                customer_name: 'عميل قبل التحويل', customer_phone: '0111111111',
+                customer_id_photo_data: TINY_IMG,
+            });
+        expect(created.status).toBe(201);
+        createdIds.push(created.body.data.id);
+        const id = created.body.data.id;
+
+        // تحويل عبر التعديل الكامل — حتى لو أُرسلت بيانات عميل مع الطلب تُصفَّر
+        const converted = await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({
+                is_external_device: true,
+                customer_name: 'لا يجب أن يبقى', customer_phone: '0222222222',
+                customer_id_photo_data: TINY_IMG,
+            });
+        expect(converted.status).toBe(200);
+        expect(converted.body.data.is_external_device).toBe(true);
+        let stored = await query('SELECT customer_name, customer_phone, customer_id_photo_data FROM devices WHERE id = $1', [id]);
+        expect(stored.rows[0].customer_name).toBeNull();
+        expect(stored.rows[0].customer_phone).toBeNull();
+        expect(stored.rows[0].customer_id_photo_data).toBeNull();
+
+        // إعادة العميل بعد إلغاء الخارجي، ثم التعيين السريع عبر نقطة /external يُصفّر مجدداً
+        const restored = await request(app)
+            .put(`/api/devices/${id}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ is_external_device: false, customer_name: 'عميل مؤقت', customer_phone: '0333333333' });
+        expect(restored.status).toBe(200);
+        const quick = await request(app)
+            .put(`/api/devices/${id}/external`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ is_external: true });
+        expect(quick.status).toBe(200);
+        expect(quick.body.data.is_external_device).toBe(true);
+        stored = await query('SELECT customer_name, customer_phone, customer_id_photo_data FROM devices WHERE id = $1', [id]);
+        expect(stored.rows[0].customer_name).toBeNull();
+        expect(stored.rows[0].customer_phone).toBeNull();
+        expect(stored.rows[0].customer_id_photo_data).toBeNull();
     });
 
     test('القيمة غير الصالحة تُرفض والفني لا يستطيع التغيير', async () => {

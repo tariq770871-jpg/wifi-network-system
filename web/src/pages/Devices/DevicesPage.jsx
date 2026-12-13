@@ -419,15 +419,17 @@ export default function DevicesPage() {
   })
 
   const bulkSetReviewMutation = useMutation({
-    mutationFn: (inReview) => Promise.all(selectedIds.map((id) => devicesApi.setReview(id, inReview))),
-    onSuccess: (_r, inReview) => {
+    // FEATURE: طلب جماعي واحد ذرّي — فشل طلبٍ واحد من مئات الطلبات المتوازية كان يُفشل العملية كلها
+    mutationFn: (inReview) => devicesApi.bulkReview(selectedIds, inReview),
+    onSuccess: (resp, inReview) => {
       qc.invalidateQueries({ queryKey: ['devices'] })
       qc.invalidateQueries({ queryKey: ['devices-review'] })
-      toast.success(inReview ? `تم نقل ${selectedIds.length} جهاز/أجهزة إلى المراجعة` : `تم إخراج ${selectedIds.length} جهاز/أجهزة من المراجعة`)
+      const updated = resp?.data?.updated ?? selectedIds.length
+      toast.success(inReview ? `تم نقل ${updated} جهاز/أجهزة إلى المراجعة` : `تم إخراج ${updated} جهاز/أجهزة من المراجعة`)
       setSelectedIds([])
       setBulkMenuOpen(false)
     },
-    onError: (err) => toast.error(err.response?.data?.error || 'فشل تحديث المراجعة'),
+    onError: (err) => toast.error(err.response?.data?.error || err.message || 'فشل تحديث المراجعة'),
   })
 
   const bulkDeleteMutation = useMutation({

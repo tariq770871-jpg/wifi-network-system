@@ -64,6 +64,8 @@ describe('DB monitoring (pg_stat_statements state + VACUUM ANALYZE)', () => {
         const prevHour = process.env.DB_ANALYZE_HOUR;
         process.env.DB_ANALYZE_HOUR = '0';
         try {
+            // عزل الاختبار: مفتاح التكرار اليومي مخزّن في القاعدة وقد تكون حزمة سابقة شغّلت المهمة اليوم
+            await query("DELETE FROM notification_log WHERE dedupe_key LIKE 'db-analyze:%'").catch(() => {});
             const first = await _jobs.dbAnalyzeJob();
             expect(first.analyzed).toContain('devices');
             expect(first.analyzed).toContain('tickets');

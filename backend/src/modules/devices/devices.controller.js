@@ -565,6 +565,17 @@ const setReview = async (req, res) => {
     }
 };
 
+/** PUT /api/devices/bulk-review — نقل جماعي للمراجعة/إخراج منها (طلب واحد ذرّي) */
+const bulkSetReview = async (req, res) => {
+    try {
+        const inReview = req.body?.in_review !== false;
+        const data = await devicesService.bulkSetReview(req.body?.device_ids, inReview);
+        success(res, data, inReview ? 'تم نقل الأجهزة إلى المراجعة' : 'تم إخراج الأجهزة من المراجعة');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 const assignReview = async (req, res) => {
     try {
         const result = await devicesService.assignDeviceFromReview(req.params.id, {
@@ -737,6 +748,7 @@ module.exports = {
     permanentDeleteDevice,
     listReview,
     setReview,
+    bulkSetReview,
     assignReview,
     listTrash,
     testDeviceConnection,

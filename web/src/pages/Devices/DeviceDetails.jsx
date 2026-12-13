@@ -89,8 +89,11 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
     ['النوع', TYPE_LABELS[d.device_type]],
     ['رقم الجهاز', d.device_number || '—'],
     ['رقم الشبكة الظاهرة', d.visible_network_number || '—'],
-    ['اسم العميل الرباعي', d.customer_name || '—'],
-    ['تلفون العميل', d.customer_phone || '—'],
+    // FEATURE: قالب الخارجي بلا عميل — لا صفوف عميل، وبيانات التركيب تظهر أدناه
+    ...(d.is_external_device === true ? [] : [
+      ['اسم العميل الرباعي', d.customer_name || '—'],
+      ['تلفون العميل', d.customer_phone || '—'],
+    ]),
     ['الشبكة', d.site_name || '—'],
     ['المسار', d.route_name || 'بدون مسار / غير مصنّف'],
     ['الموديل / نوع القطعة', d.model || '—'],
@@ -240,15 +243,15 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
 
           {/* FEATURE: عرض الصور المرفقة — صورة الجهاز / هوية العميل بعد الحفظ */}
 
-          {(d.device_photo_data || d.customer_id_photo_data) && (
+          {(d.device_photo_data || (d.customer_id_photo_data && d.is_external_device !== true)) && (
             <div className="space-y-2">
               {d.device_photo_data && (
                 <div>
-                  <p className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5">صورة الجهاز</p>
+                  <p className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5">{d.is_external_device === true ? 'صورة الجهاز / موقع التركيب' : 'صورة الجهاز'}</p>
                   <img src={d.device_photo_data} alt="صورة الجهاز" className="w-full h-40 object-cover rounded-xl border border-gray-200 dark:border-gray-700 bg-white" />
                 </div>
               )}
-              {d.customer_id_photo_data && (
+              {d.customer_id_photo_data && d.is_external_device !== true && (
                 <div>
                   <p className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5">صورة هوية العميل</p>
                   <img src={d.customer_id_photo_data} alt="صورة هوية العميل" className="w-full h-40 object-cover rounded-xl border border-gray-200 dark:border-gray-700 bg-white" />

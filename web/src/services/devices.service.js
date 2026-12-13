@@ -31,6 +31,8 @@ export const devicesApi = {
   // مراجعة / قيد المراجعة
   listReview: (params = {}) => api.get('/devices/review', { params }),
   setReview: (id, inReview = true) => api.post(`/devices/${id}/review`, { in_review: inReview }),
+  // FEATURE: نقل جماعي للمراجعة بطلب واحد ذرّي (بدل طلب لكل جهاز)
+  bulkReview: (deviceIds, inReview = true) => api.put('/devices/bulk-review', { device_ids: deviceIds, in_review: inReview }),
   assignReview: (id, data) => api.put(`/devices/${id}/review-assign`, data),
   // سلة المهملات (أجهزة)
   listTrash: (params = {}) => api.get('/devices/trash', { params }),

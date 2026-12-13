@@ -335,16 +335,21 @@ async function createDevice({ name, device_number, visible_network_number, custo
         : null;
     const finalName = String(name || device_number || 'جهاز').trim();
     const finalMac = provisioning.normalizeMac(mac_address);
+    // FEATURE: قالب الجهاز الخارجي بلا عميل — تُصفَّر بيانات العميل وهويته مهما أُرسلت
+    const isExternal = is_external_device === true;
+    const effectiveCustomerName = isExternal ? null : customer_name;
+    const effectiveCustomerPhone = isExternal ? null : customer_phone;
+    const effectiveCustomerIdPhoto = isExternal ? null : customer_id_photo_data;
     const initialStatus = status || 'offline';
     const finalInstalledAt = installed_at || new Date().toISOString();
 
     const technician = {
-        name: finalName, device_number, visible_network_number, customer_name, customer_phone,
+        name: finalName, device_number, visible_network_number, customer_name: effectiveCustomerName, customer_phone: effectiveCustomerPhone,
         model, manufacturer, serial_number, mac_address: finalMac, ip_address,
         location_lat, location_lng, location_address, coordinate_source, gps_accuracy,
         installed_at: finalInstalledAt, installed_by, status: initialStatus,
         site_id: effectiveSite, route_id, is_external_device, is_home_device,
-        notes, device_photo_data, customer_id_photo_data, created_by,
+        notes, device_photo_data, customer_id_photo_data: effectiveCustomerIdPhoto, created_by,
     };
 
     // المطابقة من لقطة Neighbors المحفوظة — لا اتصال إضافي بالراوتر عند الإضافة
@@ -376,8 +381,8 @@ async function createDevice({ name, device_number, visible_network_number, custo
                               is_pre_provisioned, pre_provisioned_at, neighbor_matched_at,
                                approval_status, approval_requested_at, first_seen_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,NOW()) RETURNING *`,
-        [finalName, device_number || null, visible_network_number || null, customer_name || null,
-         customer_phone || null, device_type || 'router', model || null, manufacturer || null,
+        [finalName, device_number || null, visible_network_number || null, effectiveCustomerName || null,
+         effectiveCustomerPhone || null, device_type || 'router', model || null, manufacturer || null,
          serial_number || null, finalMac, ip_address || null, location_lat ?? null, location_lng ?? null,
          location_address || null,
          coordinate_source || (gps_accuracy != null && location_lat != null ? 'gps' : 'manual'),
@@ -385,7 +390,7 @@ async function createDevice({ name, device_number, visible_network_number, custo
          effectiveSite, route_id ?? null, is_external_device === true ? true : null, is_home_device === true,
          !!is_mikrotik_linked, mikrotik_username || 'monitor', mikrotik_api_port || 8728,
          mikrotik_mode === 'ssh' ? 'ssh' : 'api', encrypted, notes || null,
-         device_photo_data || null, customer_id_photo_data || null,
+         device_photo_data || null, effectiveCustomerIdPhoto || null,
          created_by || null,
          initialStatus === 'offline' ? new Date().toISOString() : null,
          !neighbor, neighbor ? null : new Date().toISOString(), neighbor ? new Date().toISOString() : null,
@@ -441,6 +446,10 @@ async function updateDevice(id, fields) {
     // أُزيل تصنيف «داخلي»: false يُحوّل إلى «بدون تحديد»، وtrue وحده يعني خارجي
     if (fields.is_external_device !== undefined) {
         fields = { ...fields, is_external_device: fields.is_external_device === true ? true : null };
+    }
+    // FEATURE: تعيين الجهاز خارجياً يُصفّر بيانات العميل وهويته حتماً (تحويل منزلي ← خارجي)
+    if (fields.is_external_device === true) {
+        fields = { ...fields, customer_name: null, customer_phone: null, customer_id_photo_data: null };
     }
         // حماية الأداء/البيانات: لا تمسح صور الجهاز ضمنياً عندما تأتي فارغة من نموذج تعديل مبني على قائمة خفيفة.
     // يسمح بالتحديث فقط عندما تصل قيمة Data URL فعلية (أو null لمسح صريح من واجهة تفاصيل محمّلة بالكامل).
@@ -838,6 +847,10 @@ async function setExternalStatus(id, isExternal, assignedBy = null) {
          SET is_external_device = CASE WHEN $2 THEN true ELSE NULL END,
              external_assigned_at = CASE WHEN $2 THEN NOW() ELSE NULL END,
              external_assigned_by = CASE WHEN $2 THEN $3::integer ELSE NULL END,
+             customer_name = CASE WHEN $2 THEN NULL ELSE customer_name END,
+             customer_phone = CASE WHEN $2 THEN NULL ELSE customer_phone END,
+             customer_id_photo_data = CASE WHEN $2 THEN NULL ELSE customer_id_photo_data END,
+             is_home_device = CASE WHEN $2 THEN false ELSE is_home_device END,
              updated_at = NOW()
          WHERE id = $1 RETURNING *`,
         [id, next, assignedBy == null ? null : Number(assignedBy)]
@@ -884,6 +897,20 @@ async function setDeviceReview(id, inReview = true) {
         [id, !!inReview]
     );
     return result.rows[0] || null;
+}
+
+/**
+ * FEATURE: نقل جماعي للمراجعة/إخراج منها بتحديث واحد ذرّي —
+ * بديل إطلاق طلب لكل جهاز من الواجهة (فشل واحد كان يُفشل العملية كلها رغم نجاح الباقي)
+ */
+async function bulkSetReview(deviceIds, inReview = true) {
+    const ids = [...new Set((deviceIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) return { updated: 0, in_review: !!inReview };
+    const result = await query(
+        'UPDATE devices SET in_review = $2, review_moved_at = CASE WHEN $2 THEN NOW() ELSE NULL END, updated_at = NOW() WHERE id = ANY($1) AND deleted_at IS NULL',
+        [ids, !!inReview]
+    );
+    return { updated: result.rowCount, in_review: !!inReview };
 }
 
 /** إسناد جهاز قيد المراجعة (شبكة/مسار/فرع) وإخراجه من المراجعة في خطوة واحدة */
@@ -946,6 +973,7 @@ module.exports = {
     restoreDevice,
     permanentDeleteDevice,
     setDeviceReview,
+    bulkSetReview,
     assignDeviceFromReview,
     reviewApproval,
     markSeen,

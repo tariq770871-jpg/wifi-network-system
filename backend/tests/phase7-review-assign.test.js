@@ -59,3 +59,99 @@ describe('Review assign + exit (PUT /:id/review-assign)', () => {
         }
     }, 20000);
 });
+
+/**
+ * نقل المراجعة الفردي والجماعي:
+ * POST /api/devices/:id/review و PUT /api/devices/bulk-review
+ * (الجماعي: طلب واحد ذرّي — عداد updated من القاعدة، تجاهل غير الموجود، فني 403)
+ */
+describe('Review move single + bulk (POST /:id/review, PUT /bulk-review)', () => {
+    test('bulk: ينقل الكل ويخرجهم بطلب واحد، وغير الموجود لا يُفشل العملية، والفني 403، والمدخلات الفاسدة 400', async () => {
+        const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'rbulk' });
+        const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'rbulk' });
+        const stamp = Date.now();
+        const ids = [];
+        try {
+            for (let i = 0; i < 2; i++) {
+                const row = await query(
+                    `INSERT INTO devices (name, status, in_review) VALUES ($1, 'offline', false) RETURNING id`,
+                    [`rbulk-dev-${stamp}-${i}`]
+                );
+                ids.push(row.rows[0].id);
+            }
+
+            const forbidden = await request(app)
+                .put('/api/devices/bulk-review')
+                .set('Authorization', `Bearer ${tech.token}`)
+                .send({ device_ids: ids, in_review: true });
+            expect(forbidden.status).toBe(403);
+
+            const badEmpty = await request(app)
+                .put('/api/devices/bulk-review')
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ device_ids: [], in_review: true });
+            expect(badEmpty.status).toBe(400);
+
+            const badFlag = await request(app)
+                .put('/api/devices/bulk-review')
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ device_ids: ids, in_review: 'yes' });
+            expect(badFlag.status).toBe(400);
+
+            // معرّف غير موجود ضمن القائمة لا يُفشل النقل الجماعي — updated يحسب المنقول فعلاً
+            const moved = await request(app)
+                .put('/api/devices/bulk-review')
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ device_ids: [...ids, 999999999], in_review: true });
+            expect(moved.status).toBe(200);
+            expect(moved.body.data.updated).toBe(2);
+            expect(moved.body.data.in_review).toBe(true);
+            let rows = await query('SELECT in_review, review_moved_at FROM devices WHERE id = ANY($1)', [ids]);
+            expect(rows.rows.every((r) => r.in_review === true && r.review_moved_at != null)).toBe(true);
+
+            const out = await request(app)
+                .put('/api/devices/bulk-review')
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ device_ids: ids, in_review: false });
+            expect(out.status).toBe(200);
+            expect(out.body.data.updated).toBe(2);
+            rows = await query('SELECT in_review, review_moved_at FROM devices WHERE id = ANY($1)', [ids]);
+            expect(rows.rows.every((r) => r.in_review === false && r.review_moved_at == null)).toBe(true);
+        } finally {
+            if (ids.length) await query('DELETE FROM devices WHERE id = ANY($1)', [ids]).catch(() => {});
+        }
+    }, 30000);
+
+    test('single: POST /:id/review ينقل ويخرج، وغير الموجود 404', async () => {
+        const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'rsingle' });
+        const stamp = Date.now();
+        const row = await query(
+            `INSERT INTO devices (name, status, in_review) VALUES ($1, 'offline', false) RETURNING id`,
+            [`rsingle-dev-${stamp}`]
+        );
+        const id = row.rows[0].id;
+        try {
+            const on = await request(app)
+                .post(`/api/devices/${id}/review`)
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ in_review: true });
+            expect(on.status).toBe(200);
+            expect(on.body.data.in_review).toBe(true);
+
+            const off = await request(app)
+                .post(`/api/devices/${id}/review`)
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ in_review: false });
+            expect(off.status).toBe(200);
+            expect(off.body.data.in_review).toBe(false);
+
+            const missing = await request(app)
+                .post('/api/devices/999999999/review')
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ in_review: true });
+            expect(missing.status).toBe(404);
+        } finally {
+            await query('DELETE FROM devices WHERE id = $1', [id]).catch(() => {});
+        }
+    }, 30000);
+});

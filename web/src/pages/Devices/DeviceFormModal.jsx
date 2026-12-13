@@ -273,6 +273,16 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
   }
   const weakGps = form.location?.source === 'gps' && form.location.accuracy != null && form.location.accuracy > 50
 
+  // FEATURE: قالب النموذج يتبدل مع التصنيف — منزلي: عميل وهوية، خارجي: تركيب بلا عميل
+  const isExternalClass = form.device_class === 'external'
+  const isHomeClass = form.device_class === 'home'
+  const changeDeviceClass = (cls) => {
+    set('device_class', cls)
+    set('is_external_device', cls === 'external' ? 'true' : '')
+    setTouched((t) => ({ ...t, device_class: true }))
+    // لا نمسح ما كُتب في الذاكرة عند التبديل قبل الحفظ؛ الحفظ نفسه يُصفّر بيانات العميل للخارجي حتماً
+  }
+
   const handlePick = (loc) => {
     setForm((f) => ({ ...f, location: loc }))
     setRestoredLocation(false)
@@ -295,7 +305,8 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
     const e = {
       device_number: fieldError('device_number', form.device_number),
       device_class: fieldError('device_class', form.device_class),
-      customer_phone: fieldError('customer_phone', form.customer_phone),
+      // الخارجي بلا عميل: لا يُفحص رقم هاتف غير موجود في قالبه
+      customer_phone: form.device_class === 'external' ? '' : fieldError('customer_phone', form.customer_phone),
     }
     setSubmitted(true)
     setErrors(e)
@@ -308,12 +319,14 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
       toast.error('أكمل الحقول المطلوبة')
       return
     }
+    const isExternal = form.device_class === 'external'
     const payload = {
       name: form.device_number.trim(),
       device_number: form.device_number.trim(),
       visible_network_number: form.visible_network_number.trim() || null,
-      customer_name: form.customer_name.trim() || null,
-      customer_phone: form.customer_phone.trim() || null,
+      // قالب خارجي: لا عميل — تُصفَّر الحقول حتى لو بقيت في الذاكرة من تبديل سابق
+      customer_name: isExternal ? null : form.customer_name.trim() || null,
+      customer_phone: isExternal ? null : form.customer_phone.trim() || null,
       device_type: form.device_type,
       model: form.model.trim() || null,
       notes: form.notes.trim() || null,
@@ -341,7 +354,8 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
     // إصلاح جذري: لا نرسل حقول الصور افتراضياً. نرسلها فقط عند رفع جديد أو مسح صريح.
     if (photoClear.device_photo_data) payload.device_photo_data = null
     else if (photoDirty.device_photo_data && form.device_photo_data && form.device_photo_data.startsWith('data:image/')) payload.device_photo_data = form.device_photo_data
-    if (photoClear.customer_id_photo_data) payload.customer_id_photo_data = null
+    if (isExternal) payload.customer_id_photo_data = null
+    else if (photoClear.customer_id_photo_data) payload.customer_id_photo_data = null
     else if (photoDirty.customer_id_photo_data && form.customer_id_photo_data && form.customer_id_photo_data.startsWith('data:image/')) payload.customer_id_photo_data = form.customer_id_photo_data
     mutation.mutate(payload)
   }
@@ -372,7 +386,7 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
               <div className="flex items-center gap-2 mb-3">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 <h3 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">البيانات الأساسية</h3>
-                <span className="text-[10px] text-emerald-700/70 dark:text-emerald-400/70">اختر النوع (إلزامي) ثم أكمل البيانات</span>
+                <span className="text-[10px] text-emerald-700/70 dark:text-emerald-400/70">{isExternalClass ? 'قالب خارجي — بيانات تركيب بلا عميل' : isHomeClass ? 'قالب منزلي — بيانات عميل' : 'اختر النوع (إلزامي) ثم أكمل البيانات'}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
@@ -393,12 +407,12 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">تصنيف الجهاز * (منزلي / خارجي)</label>
                   <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="تصنيف الجهاز">
                     <button type="button" role="radio" aria-checked={form.device_class === 'home'}
-                      onClick={() => { set('device_class', 'home'); set('is_external_device', ''); setTouched((t) => ({ ...t, device_class: true })); }}
+                      onClick={() => changeDeviceClass('home')}
                       className={`min-h-[44px] px-3 rounded-xl border text-sm font-bold transition-all ${form.device_class === 'home' ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 ring-2 ring-emerald-500/20' : 'border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/40 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
                       منزلي
                     </button>
                     <button type="button" role="radio" aria-checked={form.device_class === 'external'}
-                      onClick={() => { set('device_class', 'external'); set('is_external_device', 'true'); setTouched((t) => ({ ...t, device_class: true })); }}
+                      onClick={() => changeDeviceClass('external')}
                       className={`min-h-[44px] px-3 rounded-xl border text-sm font-bold transition-all ${form.device_class === 'external' ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300 ring-2 ring-orange-500/20' : 'border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900/40 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
                       خارجي
                     </button>
@@ -411,15 +425,42 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
                   <label htmlFor="device-model" className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">نوع الجهاز / الموديل</label>
                   <input id="device-model" className={inputCls} value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="مثال: MikroTik hAP ac" />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">اسم العميل (اختياري)</label>
-                  <input className={inputCls} value={form.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="الاسم الكامل للعميل" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم هاتف العميل</label>
-                  <input className={`${inputCls} ${errorFor('customer_phone') ? 'border-red-400 focus:ring-red-400/30' : ''}`} value={form.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} onBlur={() => setTouched((t) => ({ ...t, customer_phone: true }))} placeholder="05xxxxxxxx" dir="ltr" aria-invalid={!!errorFor('customer_phone')} />
-                  {errorFor('customer_phone') && <p className="text-[11px] text-red-500 mt-1">{errorFor('customer_phone')}</p>}
-                </div>
+              </div>
+            </section>
+
+            {/* FEATURE: قالب البيانات حسب التصنيف — منزلي: عميل وهوية، خارجي: تركيب بلا عميل */}
+            <section className={`rounded-2xl border p-3 sm:p-4 ${isExternalClass
+              ? 'border-orange-300 dark:border-orange-700/60 bg-orange-50/60 dark:bg-orange-500/5'
+              : isHomeClass
+                ? 'border-emerald-200 dark:border-emerald-700/50 bg-emerald-50/50 dark:bg-emerald-500/5'
+                : 'border-gray-300 dark:border-gray-600 border-dashed bg-gray-50/60 dark:bg-gray-900/30'}`}>
+              <div className="flex items-center gap-2 mb-3 flex-wrap">
+                <span className={`w-2 h-2 rounded-full ${isExternalClass ? 'bg-orange-500' : isHomeClass ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+                <h3 className={`text-xs font-bold ${isExternalClass ? 'text-orange-800 dark:text-orange-300' : isHomeClass ? 'text-emerald-800 dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'}`}>
+                  {isExternalClass ? 'قالب جهاز خارجي — بيانات التركيب' : isHomeClass ? 'قالب جهاز منزلي — بيانات العميل' : 'بيانات العميل / التركيب'}
+                </h3>
+                <span className="text-[10px] text-gray-500 dark:text-gray-400">
+                  {isExternalClass
+                    ? 'مركّب في موقع شبكة (برج/عمود/سطح) — لا اسم عميل ولا هاتف ولا صورة بطاقة'
+                    : isHomeClass
+                      ? 'الجهاز مركّب عند عميل — الاسم والهاتف وصورة الهوية أدناه'
+                      : 'اختر «منزلي» أو «خارجي» أعلاه لتظهر حقول القالب المناسب'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                {isHomeClass && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">اسم العميل (اختياري)</label>
+                      <input className={inputCls} value={form.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="الاسم الكامل للعميل" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم هاتف العميل</label>
+                      <input className={`${inputCls} ${errorFor('customer_phone') ? 'border-red-400 focus:ring-red-400/30' : ''}`} value={form.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} onBlur={() => setTouched((t) => ({ ...t, customer_phone: true }))} placeholder="05xxxxxxxx" dir="ltr" aria-invalid={!!errorFor('customer_phone')} />
+                      {errorFor('customer_phone') && <p className="text-[11px] text-red-500 mt-1">{errorFor('customer_phone')}</p>}
+                    </div>
+                  </>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">الفني المركّب</label>
                   <select className={inputCls} value={form.installed_by} onChange={(e) => set('installed_by', e.target.value)}>
@@ -458,6 +499,18 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
                     <button type="button" onClick={() => set('installed_at', todayLocal())} className="min-h-[44px] px-3 rounded-xl text-xs font-bold border border-emerald-200 dark:border-emerald-600/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors whitespace-nowrap">اعتبر مركّباً اليوم</button>
                   )}
                 </div>
+                {isExternalClass && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم الشبكة الظاهرة</label>
+                    <input className={inputCls} value={form.visible_network_number} onChange={(e) => set('visible_network_number', e.target.value)} placeholder="رقم الشبكة كما يظهر على الجهاز" dir="ltr" />
+                  </div>
+                )}
+                <div className={isExternalClass ? '' : 'sm:col-span-2'}>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
+                    {isExternalClass ? 'موقع التركيب' : isHomeClass ? 'عنوان العميل / موقع التركيب' : 'العنوان / موقع الجهاز'}
+                  </label>
+                  <input className={inputCls} value={form.location_address} onChange={(e) => set('location_address', e.target.value)} placeholder={isExternalClass ? 'الحي / الشارع / البرج أو العمود' : 'الحي / الشارع / أقرب معلم'} />
+                </div>
               </div>
             </section>
 
@@ -466,12 +519,12 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
               <div className="flex items-center gap-2 mb-3">
                 <ImagePlus size={15} className="text-gray-500" />
                 <h3 className="text-xs font-bold text-gray-700 dark:text-gray-200">صور (اختياري)</h3>
-                <span className="text-[10px] text-gray-400">صورة الجهاز / هوية العميل — رفع أو تصوير بالكاميرا</span>
+                <span className="text-[10px] text-gray-400">{isExternalClass ? 'صورة الجهاز / موقع التركيب فقط — لا هوية لجهاز خارجي' : 'صورة الجهاز / هوية العميل — رفع أو تصوير بالكاميرا'}</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={isExternalClass ? 'grid grid-cols-1 max-w-md gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
                 {[
-                  { key: 'device_photo_data', label: 'صورة الجهاز' },
-                  { key: 'customer_id_photo_data', label: 'صورة هوية العميل' },
+                  { key: 'device_photo_data', label: isExternalClass ? 'صورة الجهاز / موقع التركيب' : 'صورة الجهاز' },
+                  ...(isExternalClass ? [] : [{ key: 'customer_id_photo_data', label: 'صورة هوية العميل' }]),
                 ].map(({ key, label }) => (
                   <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 bg-gray-50/50 dark:bg-gray-900/20">
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -563,27 +616,18 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
             {/* باقي الحقول اختيارية بالكامل — مطوية حتى يبقى النموذج سريعاً */}
             <details className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/30 p-3">
               <summary className="cursor-pointer min-h-[44px] flex items-center text-xs font-bold text-gray-600 dark:text-gray-300">
-                بيانات إضافية (اختيارية) — رقم الشبكة، العنوان، التصنيف، ملاحظة
+                بيانات إضافية (اختيارية) — ملاحظة{isExternalClass ? '' : '، رقم الشبكة الظاهرة'}
               </summary>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم الشبكة الظاهرة</label>
-                  <input className={inputCls} value={form.visible_network_number} onChange={(e) => set('visible_network_number', e.target.value)} placeholder="رقم الشبكة كما يظهر للفني" dir="ltr" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">التصنيف</label>
-                  <select className={inputCls} value={form.is_external_device} onChange={(e) => set('is_external_device', e.target.value)}>
-                    <option value="">بدون تحديد</option>
-                    <option value="true">خارجي</option>
-                  </select>
-                </div>
+                {!isExternalClass && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">رقم الشبكة الظاهرة</label>
+                    <input className={inputCls} value={form.visible_network_number} onChange={(e) => set('visible_network_number', e.target.value)} placeholder="رقم الشبكة كما يظهر للفني" dir="ltr" />
+                  </div>
+                )}
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">العنوان</label>
-                  <input className={inputCls} value={form.location_address} onChange={(e) => set('location_address', e.target.value)} placeholder="الحي / الشارع / أقرب معلم" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">ملاحظة</label>
-                  <textarea className={inputCls} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="أي تفاصيل إضافية عن الجهاز أو التركيب…" />
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">{isExternalClass ? 'ملاحظة التركيب' : 'ملاحظة'}</label>
+                  <textarea className={inputCls} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder={isExternalClass ? 'مثال: برج الحي، عمود الإنارة، ارتفاع التركيب…' : 'أي تفاصيل إضافية عن الجهاز أو التركيب…'} />
                 </div>
               </div>
             </details>

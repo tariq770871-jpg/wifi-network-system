@@ -10,6 +10,9 @@ const { query } = require('../src/shared/db');
 const { app } = require('../src/app');
 const { createAuthenticatedUser } = require('./helpers/auth');
 
+// كل اختبار ينشئ مستخدماً (bcrypt + تسجيل دخول) — على أجهزة بطيئة يتجاوز 5 ثوانٍ الافتراضية
+jest.setTimeout(30000);
+
 // ===== FEATURE: الشبكات/المواقع — تجميع البلاغات والأجهزة حسب شبكة العملاء =====
 describe('Sites API — الشبكات/المواقع', () => {
     describe('Unauthenticated access', () => {

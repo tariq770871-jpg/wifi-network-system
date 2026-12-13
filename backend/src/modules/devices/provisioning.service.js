@@ -158,6 +158,8 @@ async function mergeDeviceWithNeighbor(deviceId, technician = {}, entry = {}) {
     // أُزيل تصنيف «داخلي»: true فقط يعني خارجي، وfalse/null يعيدان إلى «بدون تحديد»
     if (technician.is_external_device === true) {
         assign('is_external_device', true);
+        // FEATURE: الخارجي بلا عميل — تصفير صريح حتى لو كان للجهاز المدموج بيانات عميل قديمة
+        sets.push('customer_name = NULL', 'customer_phone = NULL', 'customer_id_photo_data = NULL');
     } else if (technician.is_external_device === false || technician.is_external_device === null) {
         assign('is_external_device', null);
         assign('external_assigned_at', null);

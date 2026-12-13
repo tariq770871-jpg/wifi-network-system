@@ -42,6 +42,13 @@ router.post('/ping',
     devices.pingTarget
 );
 
+// FEATURE: نقل جماعي للمراجعة بطلب واحد ذرّي — نفس صلاحية النقل الفردي (admin/support)
+router.put('/bulk-review', authorize('admin', 'support'), [
+    body('device_ids').isArray({ min: 1 }).withMessage('يجب تحديد جهاز واحد على الأقل'),
+    body('device_ids.*').isInt({ min: 1 }),
+    body('in_review').optional().isBoolean().withMessage('قيمة المراجعة يجب أن تكون true أو false'),
+], validateRequest, devices.bulkSetReview);
+
 router.put('/bulk-branch', authorize('admin'), [
     body('device_ids').isArray({ min: 1 }),
     body('device_ids.*').isInt({ min: 1 }),
