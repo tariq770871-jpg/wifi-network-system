@@ -68,6 +68,46 @@ describe('Map Points API', () => {
             expect(device.body.data.location_lat).toBeNull();
         });
 
+        test('قائمة النقاط تعيد device_site_id لفلترة الشبكة الفعالة (حتى لو site_id فارغ)', async () => {
+            const scopedSiteName = `MapScopeSite_${stamp()}`;
+            const siteRes = await query('INSERT INTO sites (name) VALUES ($1) RETURNING id', [scopedSiteName]);
+            const scopedSiteId = siteRes.rows[0].id;
+            let scopedDeviceId = null;
+            let scopedPointId = null;
+            try {
+                const devRes = await request(app)
+                    .post('/api/devices')
+                    .set('Authorization', `Bearer ${adminToken}`)
+                    .send({ name: `MapScopeDevice_${stamp()}`, device_type: 'router', status: 'offline', site_id: scopedSiteId });
+                expect(devRes.status).toBe(201);
+                scopedDeviceId = devRes.body.data.id;
+
+                const sug = await request(app)
+                    .post('/api/map-points')
+                    .set('Authorization', `Bearer ${techToken}`)
+                    .send({ device_id: scopedDeviceId, location_lat: 24.7303, location_lng: 46.6303 });
+                expect(sug.status).toBe(200);
+                scopedPointId = sug.body.data.id;
+
+                // محاكاة نقطة قديمة بلا site_id مباشر — الشبكة الفعالة من جهازها
+                await query('UPDATE map_points SET site_id = NULL WHERE id = $1', [scopedPointId]);
+
+                const list = await request(app)
+                    .get(`/api/map-points?device_id=${scopedDeviceId}&limit=100`)
+                    .set('Authorization', `Bearer ${adminToken}`);
+                expect(list.status).toBe(200);
+                const row = (list.body.data.items || []).find((p) => p.id === scopedPointId);
+                expect(row).toBeTruthy();
+                expect(row.site_id).toBeNull();
+                expect(row.device_site_id).toBe(scopedSiteId);
+                expect(row.site_name).toBe(scopedSiteName);
+            } finally {
+                if (scopedPointId) await query('DELETE FROM map_points WHERE id = $1', [scopedPointId]).catch(() => {});
+                if (scopedDeviceId) await query('DELETE FROM devices WHERE id = $1', [scopedDeviceId]).catch(() => {});
+                await query('DELETE FROM sites WHERE id = $1', [scopedSiteId]).catch(() => {});
+            }
+        });
+
         test('اقتراح المدير نفسه يبقى pending — لا اعتماد تلقائي لأي دور', async () => {
             const res = await createSuggestion(adminToken, 24.7202, 46.6202);
             expect(res.status).toBe(200);

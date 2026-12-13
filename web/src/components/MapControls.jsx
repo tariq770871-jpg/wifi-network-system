@@ -518,6 +518,15 @@ export function LayerToggle({ children } = {}) {
     if (layer === 'offline') ls.offline.addTo(map)
   }, [layer, map])
 
+  // طبقة Offline بلا بلاطات محفوظة لهذه المنطقة تترك الخريطة فارغة — سقوط تلقائي للشوارع مع تنبيه
+  useEffect(() => {
+    if (layer === 'offline' && offlineMissing) {
+      setLayer('street')
+      try { localStorage.setItem(LAYER_PREF_KEY, 'street') } catch { /* تجاهل */ }
+      toast('لا توجد بلاطات محفوظة لهذه المنطقة — تم التبديل لطبقة الشوارع', { icon: '⚠️' })
+    }
+  }, [offlineMissing, layer])
+
   const loadStatus = () => {
     mapTilesApi.getStatus()
       .then((resp) => setCachedTiles(resp?.data?.cached_tiles ?? null))

@@ -78,9 +78,24 @@ export default function MapPointsPage() {
   }, [navigate])
 
   const { data, isLoading } = useQuery({
-    // FEATURE: نجلب كل النقاط مرة واحدة — الفلترة محلية كي تبقى العدّادات والطبقات مكتملة
+    // FEATURE: نجلب كل النقاط عبر الصفحات (السقف الخلفي 100/صفحة كان يقصّ الصامت ما بعد المائة)
     queryKey: ['map-points', 'all'],
-    queryFn: () => mapPointsApi.getAll()
+    queryFn: async () => {
+      const first = await mapPointsApi.getAll({ page: 1, limit: 100 })
+      const total = first?.data?.pagination?.total || 0
+      const pages = Math.ceil(total / 100)
+      if (!pages || pages <= 1) return first
+      const rest = await Promise.all(
+        Array.from({ length: pages - 1 }, (_, i) => mapPointsApi.getAll({ page: i + 2, limit: 100 }))
+      )
+      return {
+        ...first,
+        data: {
+          items: [...(first.data?.items || []), ...rest.flatMap((r) => r?.data?.items || [])],
+          pagination: first.data?.pagination,
+        },
+      }
+    },
   })
 
   // مزامنة: الأجهزة ذات الموقع تُرسم على الخريطة (نفس بيانات تبويب الأجهزة والشبكة المختارة أعلى الشاشة)
@@ -301,7 +316,9 @@ export default function MapPointsPage() {
   // GET /map-points يعيد { items, pagination } — وليس مصفوفة مباشرة
   // FEATURE: النقاط تتبع الشبكة المختارة في المبدّل العام أعلى الشاشة
   const points = Array.isArray(data?.data?.items) ? data.data.items : []
-  const scopedPoints = siteFilter ? points.filter((p) => Number(p.site_id) === siteFilter) : points
+  // الشبكة الفعالة للنقطة: موقعها المباشر وإن غاب فموقع جهازها المرتبط — وبلا شبكة تظهر دائماً (لا اختفاء صامت)
+  const effectiveSiteId = (p) => p.site_id ?? p.device_site_id ?? null
+  const scopedPoints = siteFilter ? points.filter((p) => { const eff = effectiveSiteId(p); return eff == null || Number(eff) === siteFilter }) : points
   const visiblePoints = filter ? scopedPoints.filter(p => p.status === filter) : scopedPoints
   const approvedPoints = scopedPoints.filter(p => p.status === 'approved')
   const pendingPoints = scopedPoints.filter(p => p.status === 'pending')

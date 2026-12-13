@@ -4,7 +4,7 @@ const { scheduleCoordinateCache } = require('../map-tiles/map-tiles.service');
 
 const POINT_SELECT = `
     SELECT mp.*, creator.full_name as creator_name, reviewer.full_name as reviewer_name,
-           d.name as device_name, s.name as site_name
+           d.name as device_name, d.site_id as device_site_id, s.name as site_name
     FROM map_points mp
     LEFT JOIN users creator ON mp.created_by = creator.id
     LEFT JOIN users reviewer ON mp.reviewed_by = reviewer.id
