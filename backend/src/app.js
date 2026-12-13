@@ -15,7 +15,7 @@ const logger = require('./shared/utils/logger');
 const { requestId } = require('./shared/middleware/requestId');
 const { i18n } = require('./shared/i18n');
 const { runMigrationsOnBoot, migrationState } = require('./shared/db/migrate');
-const { startSchedulers } = require('./shared/services/scheduler.service');
+const { startSchedulers, getSchedulerHeartbeat } = require('./shared/services/scheduler.service');
 const { setIo } = require('./shared/realtime');
 
 const errorHandler = require('./shared/middleware/errorHandler');
@@ -227,12 +227,15 @@ app.get('/health', async (req, res) => {
     } catch {
         db = 'degraded';
     }
+    const schedulers = getSchedulerHeartbeat();
     const payload = {
         status: 'ok',
         db,
         // حالة ترقيات المخطط الذاتية (disabled/running/done/failed)
         migration: migrationState.status,
         schema,
+        schedulers,
+        schedulerStale: schedulers.some((s) => s.stale),
         timestamp: new Date().toISOString(),
         env: config.env,
         uptime_s: Math.floor(process.uptime()),

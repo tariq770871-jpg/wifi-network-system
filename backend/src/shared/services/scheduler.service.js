@@ -9,6 +9,58 @@ const logger = require('../utils/logger');
 const timers = [];
 let started = false;
 
+// نبض المجدولات (Health P2/بند 42): آخر تشغيل ومدته لكل مهمة — يُعرض في /health
+// ويُنبَّه عند السكون، حتى لا تموت مهمة بصمت كما حدث سابقاً بعدم استدعاء startSchedulers.
+const bootAtMs = Date.now();
+const heartbeat = new Map();
+
+function registerJob(name, intervalMs) {
+    const existing = heartbeat.get(name);
+    if (existing) { existing.intervalMs = intervalMs; return existing; }
+    const entry = { name, intervalMs, lastRunAt: null, lastDurationMs: null, lastError: null, runs: 0 };
+    heartbeat.set(name, entry);
+    return entry;
+}
+
+function recordJobRun(name, durationMs, error = null) {
+    const entry = registerJob(name, heartbeat.get(name)?.intervalMs || 60000);
+    entry.lastRunAt = new Date().toISOString();
+    entry.lastDurationMs = Math.round(Number(durationMs) || 0);
+    entry.lastError = error ? String(error.message || error).slice(0, 200) : null;
+    entry.runs += 1;
+    return entry;
+}
+
+function recordJobRunAt(name, when, error = null) {
+    const entry = registerJob(name, heartbeat.get(name)?.intervalMs || 60000);
+    const iso = new Date(when).toISOString();
+    if (entry.lastRunAt === iso) return entry;
+    entry.lastRunAt = iso;
+    if (error) entry.lastError = String(error.message || error).slice(0, 200);
+    entry.runs += 1;
+    return entry;
+}
+
+function getSchedulerHeartbeat() {
+    const now = Date.now();
+    return [...heartbeat.values()].map((e) => {
+        const ageMs = e.lastRunAt ? now - new Date(e.lastRunAt).getTime() : null;
+        const stale = ageMs === null
+            ? (now - bootAtMs > e.intervalMs * 2 + 30000)
+            : ageMs > e.intervalMs * 2 + 30000;
+        return {
+            name: e.name,
+            lastRunAt: e.lastRunAt,
+            ageSeconds: ageMs === null ? null : Math.round(ageMs / 1000),
+            lastDurationMs: e.lastDurationMs,
+            runs: e.runs,
+            lastError: e.lastError,
+            expectedIntervalSeconds: Math.round(e.intervalMs / 1000),
+            stale,
+        };
+    });
+}
+
 function envBool(name, def = false) {
   const v = process.env[name];
   if (v == null || v === '') return def;
@@ -121,6 +173,7 @@ async function disconnectCheckJob() {
         respectNightQuiet: true,
       });
     }
+    await schedulerWatchdogJob().catch(() => {});
   } catch (e) {
     logger.error('[Scheduler] disconnect check failed:', e.message);
   }
@@ -252,8 +305,16 @@ async function maintenanceReminderJob() {
   }
 }
 
-async function runSafe(name, fn) {
-  try { await fn(); } catch (e) { logger.error('[Scheduler] job error', name, e.message); }
+async function runSafe(name, fn, jobKey = name) {
+  const startedAt = Date.now();
+  try {
+    const result = await fn();
+    recordJobRun(jobKey, Date.now() - startedAt);
+    return result;
+  } catch (e) {
+    recordJobRun(jobKey, Date.now() - startedAt, e);
+    logger.error('[Scheduler] job error', name, e.message);
+  }
 }
 
 async function signalDegradationJob() {
@@ -365,6 +426,38 @@ async function dbAnalyzeJob() {
   }
 }
 
+async function schedulerWatchdogJob() {
+  const staleEntries = getSchedulerHeartbeat().filter((e) => e.stale);
+  const alerted = [];
+  for (const e of staleEntries) {
+    const ageText = e.ageSeconds === null ? 'لم تُسجّل أي دورة بعد' : `منذ ${e.ageSeconds} ثانية`;
+    const result = await emitOperationalNotification({
+      event: 'scheduler:stale',
+      payload: {
+        job: e.name,
+        message: `تنبيه: المجدول «${e.name}» متوقف — آخر تشغيل ${ageText} (المتوقع كل ${e.expectedIntervalSeconds} ثانية)`,
+        url: '/settings',
+      },
+      roles: ['admin', 'support'],
+      dedupeKey: `scheduler-stale:${e.name}:${localDayKey(new Date())}`,
+      eventType: 'scheduler_stale',
+      entityType: 'scheduler',
+      entityId: null,
+      respectNightQuiet: false,
+    });
+    if (result.sent) alerted.push(e.name);
+  }
+  return { stale: staleEntries.map((e) => e.name), alerted };
+}
+
+async function touchDiscoveryHeartbeat() {
+  try {
+    const st = await discovery.getDiscoveryStatus();
+    const at = st?.last_sync?.finished_at || st?.last_sync?.started_at;
+    if (at) recordJobRunAt('discovery-sync', at);
+  } catch { /* الفحص نفسه لا يفشل أبداً */ }
+}
+
 function startSchedulers() {
   if (started) return;
   started = true;
@@ -378,22 +471,27 @@ function startSchedulers() {
   const syncFallbackMs = envInt('DISCOVERY_SYNC_INTERVAL_MS', 5 * 60 * 1000);
   const scheduledReportsMs = envInt('SCHEDULED_REPORTS_CHECK_INTERVAL_MS', 60 * 1000);
 
+  registerJob('disconnect-check', checkMs);
+  registerJob('ops-alerts', opsMs);
+  registerJob('scheduled-reports', scheduledReportsMs);
+  registerJob('discovery-sync', syncFallbackMs);
+
   // Start existing discovery scheduler (uses saved interval from app_settings/UI).
   // Fallback: if scheduler fails to start, run our own 5-min sync loop.
   if (envBool('SCHEDULER_DISCOVERY_SYNC_ENABLED', true)) {
     if (typeof discovery.startScheduler === 'function') {
       discovery.startScheduler().catch((e) => {
         logger.error('[Scheduler] discovery.startScheduler failed, using fallback interval:', e.message);
-        timers.push(setInterval(() => runSafe('discovery-sync-fallback', syncDiscoveryJob), syncFallbackMs));
+        timers.push(setInterval(() => runSafe('discovery-sync-fallback', syncDiscoveryJob, 'discovery-sync'), syncFallbackMs));
       });
     } else {
-      setTimeout(() => runSafe('discovery-sync-initial', syncDiscoveryJob), 15 * 1000);
+      setTimeout(() => runSafe('discovery-sync-initial', syncDiscoveryJob, 'discovery-sync'), 15 * 1000);
       timers.push(setInterval(() => runSafe('discovery-sync', syncDiscoveryJob), syncFallbackMs));
     }
   }
 
   // delayed startup to avoid boot stampede
-  setTimeout(() => runSafe('disconnect-check-initial', disconnectCheckJob), 30 * 1000);
+  setTimeout(() => runSafe('disconnect-check-initial', disconnectCheckJob, 'disconnect-check'), 30 * 1000);
   setTimeout(() => runSafe('ops-alerts-initial', async () => {
     await missingDevicesJob();
     await staleTicketsJob();
@@ -401,8 +499,10 @@ function startSchedulers() {
     await signalDegradationJob();
     await morningReportJob();
     await dbAnalyzeJob();
-  }), 45 * 1000);
-  setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports), 60 * 1000);
+    await schedulerWatchdogJob().catch(() => {});
+    await touchDiscoveryHeartbeat().catch(() => {});
+  }, 'ops-alerts'), 45 * 1000);
+  setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports, 'scheduled-reports'), 60 * 1000);
 
   timers.push(setInterval(() => runSafe('disconnect-check', disconnectCheckJob), checkMs));
   timers.push(setInterval(() => runSafe('ops-alerts', async () => {
@@ -412,6 +512,8 @@ function startSchedulers() {
     await signalDegradationJob();
     await morningReportJob();
     await dbAnalyzeJob();
+    await schedulerWatchdogJob().catch(() => {});
+    await touchDiscoveryHeartbeat().catch(() => {});
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
 
@@ -423,4 +525,4 @@ function stopSchedulers() {
   started = false;
 }
 
-module.exports = { startSchedulers, stopSchedulers, _jobs: { signalDegradationJob, morningReportJob, dbAnalyzeJob } };
+module.exports = { startSchedulers, stopSchedulers, getSchedulerHeartbeat, recordJobRun, recordJobRunAt, _jobs: { signalDegradationJob, morningReportJob, dbAnalyzeJob, schedulerWatchdogJob } };
