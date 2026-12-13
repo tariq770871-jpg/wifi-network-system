@@ -81,6 +81,14 @@ async function disconnectCheckJob() {
     );
 
     const rows = r.rows || [];
+    if (rows.length) {
+      // أحداث الانقطاع لتقرير «كثيرة الانقطاع» — الفشل هنا لا يوقف فحص الانقطاع نفسه
+      await query(
+        `INSERT INTO device_disconnect_events (device_id, event_type, source)
+         SELECT id, 'offline', 'disconnect-check' FROM devices WHERE id = ANY($1::int[])`,
+        [rows.map((d) => d.id)]
+      ).catch((e) => logger.warn('[Scheduler] disconnect events insert failed:', e.message));
+    }
     for (const d of rows.slice(0, 30)) {
       const meta = await query(
         `SELECT s.name AS site_name, r.name AS route_name

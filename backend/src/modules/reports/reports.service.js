@@ -8,7 +8,7 @@ const { query } = require('../../shared/db');
  * - scheduled-reports.service (تشغيل مجدول حقيقي على الخادم)
  */
 
-const REPORT_SECTIONS = ['devices', 'tickets', 'sites', 'routes', 'branches', 'users', 'map_points'];
+const REPORT_SECTIONS = ['devices', 'tickets', 'disconnects', 'sites', 'routes', 'branches', 'users', 'map_points', 'audit_logs', 'discovery', 'tracking', 'signal'];
 
 // نطاقات الحالات منفصلة لكل قسم: حالة واحدة من الواجهة تنطبق فقط على القسم الذي تعنيه
 // (كان 'pending' يُفرغ الأجهزة و'online' يُفرغ البلاغات لاشتراك الحقل نفسه)
@@ -133,6 +133,170 @@ async function buildReportData(options = {}) {
             COUNT(*) FILTER (WHERE status='approved')::int approved
             FROM map_points`)).rows[0];
         out.sections.map_points = { summary, rows };
+    }
+
+    // ===== الأجهزة كثيرة الانقطاع — عدّ أحداث الانقطاع ومددها في الفترة =====
+    if (sections.includes('disconnects')) {
+        const params = []; const where = ['d.deleted_at IS NULL'];
+        if (siteId) { params.push(siteId); where.push(`d.site_id = $${params.length}`); }
+        if (routeId) { params.push(routeId); where.push(`d.route_id = $${params.length}`); }
+        if (branchId) { params.push(branchId); where.push(`d.branch_id = $${params.length}`); }
+
+        const hasRange = Boolean(from || to);
+        let countExpr; let inclusive;
+        if (hasRange) {
+            params.push(from || '1970-01-01T00:00:00Z'); const fromP = `$${params.length}`;
+            params.push(to || new Date().toISOString()); const toP = `$${params.length}`;
+            countExpr = `(SELECT COUNT(*)::int FROM device_disconnect_events e WHERE e.device_id = d.id AND e.event_type = 'offline' AND e.occurred_at >= ${fromP}::timestamptz AND e.occurred_at <= ${toP}::timestamptz)`;
+            inclusive = `(d.status = 'offline' OR EXISTS (SELECT 1 FROM device_disconnect_events e2 WHERE e2.device_id = d.id AND e2.event_type = 'offline' AND e2.occurred_at >= ${fromP}::timestamptz AND e2.occurred_at <= ${toP}::timestamptz))`;
+        } else {
+            countExpr = `(SELECT COUNT(*)::int FROM device_disconnect_events e WHERE e.device_id = d.id AND e.event_type = 'offline')`;
+            inclusive = `d.status = 'offline'`;
+        }
+
+        const devicesRows = (await query(`SELECT d.id, d.name, d.ip_address, d.mac_address, d.status, d.first_seen_at, d.last_seen, d.offline_since,
+            s.name AS site_name, r.name AS route_name, b.name AS branch_name, ${countExpr} AS offline_count
+            FROM devices d LEFT JOIN sites s ON s.id=d.site_id LEFT JOIN network_routes r ON r.id=d.route_id LEFT JOIN network_branches b ON b.id=d.branch_id
+            WHERE ${where.join(' AND ')} AND ${inclusive}
+            ORDER BY offline_count DESC, d.offline_since ASC NULLS LAST, d.name ASC LIMIT 1000`, params)).rows;
+
+        // مدد الانقطاع المحسوبة من تسلسل الأحداث داخل الفترة (حدث مفتوح يُحسب حتى نهاية الفترة)
+        const durationById = new Map();
+        const longestById = new Map();
+        if (devicesRows.length) {
+            const evRows = (await query(
+                `SELECT device_id, event_type, occurred_at FROM device_disconnect_events
+                 WHERE device_id = ANY($1::int[]) ORDER BY device_id, occurred_at ASC`,
+                [devicesRows.map((d) => d.id)]
+            )).rows;
+            const byDevice = new Map();
+            for (const e of evRows) {
+                if (!byDevice.has(e.device_id)) byDevice.set(e.device_id, []);
+                byDevice.get(e.device_id).push(e);
+            }
+            const startMs = from ? new Date(from).getTime() : null;
+            const endMs = Math.min(to ? new Date(to).getTime() : Date.now(), Date.now());
+            for (const dev of devicesRows) {
+                let totalMin = 0; let longestMin = 0; let openStart = null;
+                for (const ev of byDevice.get(dev.id) || []) {
+                    const t = new Date(ev.occurred_at).getTime();
+                    if (ev.event_type === 'offline') { if (openStart === null) openStart = t; }
+                    else if (openStart !== null) {
+                        const segStart = startMs === null ? openStart : Math.max(openStart, startMs);
+                        const segEnd = Math.min(t, endMs);
+                        if (segEnd > segStart) { const mins = (segEnd - segStart) / 60000; totalMin += mins; longestMin = Math.max(longestMin, mins); }
+                        openStart = null;
+                    }
+                }
+                if (openStart !== null) {
+                    const segStart = startMs === null ? openStart : Math.max(openStart, startMs);
+                    if (endMs > segStart) { const mins = (endMs - segStart) / 60000; totalMin += mins; longestMin = Math.max(longestMin, mins); }
+                } else if (dev.status === 'offline' && dev.offline_since) {
+                    // جهاز منقطع حالياً بلا أحداث مسجلة (قبل بدء التسجيل): من offline_since
+                    const t = new Date(dev.offline_since).getTime();
+                    const segStart = startMs === null ? t : Math.max(t, startMs);
+                    if (endMs > segStart) { const mins = (endMs - segStart) / 60000; totalMin += mins; longestMin = Math.max(longestMin, mins); }
+                }
+                durationById.set(dev.id, Math.round(totalMin));
+                longestById.set(dev.id, Math.round(longestMin));
+            }
+        }
+        const fmtDuration = (mins) => {
+            if (!mins) return '—';
+            const h = Math.floor(mins / 60); const m = mins % 60;
+            return h > 0 ? (m ? `${h} س ${m} د` : `${h} س`) : `${m} د`;
+        };
+        const rows = devicesRows.map((dev) => ({
+            ...dev,
+            offline_count: Number(dev.offline_count || 0),
+            offline_minutes: durationById.get(dev.id) || 0,
+            offline_duration: fmtDuration(durationById.get(dev.id) || 0),
+            longest_offline: fmtDuration(longestById.get(dev.id) || 0),
+            current_offline_since: dev.status === 'offline' ? dev.offline_since : null,
+        }));
+        out.sections.disconnects = {
+            summary: {
+                affected_devices: rows.length,
+                total_offline_events: rows.reduce((a, r) => a + r.offline_count, 0),
+                currently_offline: rows.filter((r) => r.status === 'offline').length,
+                total_offline_minutes: rows.reduce((a, r) => a + r.offline_minutes, 0),
+            },
+            rows,
+        };
+    }
+
+    // ===== سجل التدقيق =====
+    if (sections.includes('audit_logs')) {
+        const params = []; let where = '1=1';
+        if (from) { params.push(from); where += ` AND created_at >= $${params.length}::timestamptz`; }
+        if (to) { params.push(to); where += ` AND created_at <= $${params.length}::timestamptz`; }
+        const rows = (await query(`SELECT created_at, username, role, action, entity_type, entity_id, method, path, status_code, ip
+            FROM audit_logs WHERE ${where} ORDER BY created_at DESC LIMIT 1000`, params)).rows;
+        const summary = (await query(`SELECT COUNT(*)::int total,
+            COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 300)::int success,
+            COUNT(*) FILTER (WHERE status_code >= 400)::int failed
+            FROM audit_logs WHERE ${where}`, params)).rows[0];
+        out.sections.audit_logs = { summary, rows };
+    }
+
+    // ===== سجل المزامنة (اكتشاف MikroTik) =====
+    if (sections.includes('discovery')) {
+        const params = []; let where = '1=1';
+        if (from) { params.push(from); where += ` AND started_at >= $${params.length}::timestamptz`; }
+        if (to) { params.push(to); where += ` AND started_at <= $${params.length}::timestamptz`; }
+        const rows = (await query(`SELECT started_at, finished_at, trigger_type, status, routers_total, routers_ok, routers_failed, seen_count, new_count, updated_count, offline_count, error
+            FROM discovery_sync_log WHERE ${where} ORDER BY started_at DESC LIMIT 500`, params)).rows;
+        const summary = (await query(`SELECT COUNT(*)::int total_runs,
+            COUNT(*) FILTER (WHERE status = 'success')::int success_runs,
+            COUNT(*) FILTER (WHERE status = 'failed')::int failed_runs,
+            COALESCE(SUM(seen_count), 0)::int seen_total,
+            COALESCE(SUM(new_count), 0)::int new_total,
+            COALESCE(SUM(offline_count), 0)::int offline_total
+            FROM discovery_sync_log WHERE ${where}`, params)).rows[0];
+        out.sections.discovery = { summary, rows };
+    }
+
+    // ===== ملخص تتبع الفنيين (نقاط + آخر بطارية/إشارة) =====
+    if (sections.includes('tracking')) {
+        const params = []; const rangeParts = [];
+        if (from) { params.push(from); rangeParts.push(`t.created_at >= $${params.length}::timestamptz`); }
+        if (to) { params.push(to); rangeParts.push(`t.created_at <= $${params.length}::timestamptz`); }
+        const rangeSql = rangeParts.length ? ` AND ${rangeParts.join(' AND ')}` : '';
+        const lastVal = (col) => `(SELECT tl2.${col} FROM tracking_logs tl2 WHERE tl2.user_id = u.id ${rangeSql.replaceAll('t.created_at', 'tl2.created_at')} ORDER BY tl2.created_at DESC LIMIT 1)`;
+        const rows = (await query(`SELECT u.id AS user_id, u.full_name, u.username,
+            COUNT(*)::int AS points_count, MAX(t.created_at) AS last_at,
+            ${lastVal('battery')} AS last_battery, ${lastVal('signal_dbm')} AS last_signal_dbm
+            FROM tracking_logs t JOIN users u ON u.id = t.user_id
+            WHERE 1=1${rangeSql}
+            GROUP BY u.id, u.full_name, u.username
+            ORDER BY points_count DESC LIMIT 500`, params)).rows;
+        out.sections.tracking = {
+            summary: {
+                total_points: rows.reduce((a, r) => a + Number(r.points_count || 0), 0),
+                active_techs: rows.length,
+            },
+            rows,
+        };
+    }
+
+    // ===== قياسات الإشارة مجمعة لكل SSID =====
+    if (sections.includes('signal')) {
+        const params = []; let where = `ssid IS NOT NULL AND ssid <> ''`;
+        if (from) { params.push(from); where += ` AND timestamp >= $${params.length}::timestamptz`; }
+        if (to) { params.push(to); where += ` AND timestamp <= $${params.length}::timestamptz`; }
+        const rows = (await query(`SELECT ssid, COUNT(*)::int AS readings_count,
+            ROUND(AVG(signal_dbm))::int AS avg_dbm, MIN(signal_dbm) AS weakest_dbm, MAX(signal_dbm) AS strongest_dbm, MAX(timestamp) AS last_at
+            FROM signal_readings WHERE ${where}
+            GROUP BY ssid ORDER BY avg_dbm ASC LIMIT 500`, params)).rows;
+        const totalReadings = rows.reduce((a, r) => a + Number(r.readings_count || 0), 0);
+        out.sections.signal = {
+            summary: {
+                total_readings: totalReadings,
+                networks: rows.length,
+                weakest_dbm: rows.length ? Math.min(...rows.map((r) => Number(r.weakest_dbm))) : null,
+            },
+            rows,
+        };
     }
 
     return out;

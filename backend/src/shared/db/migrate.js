@@ -595,7 +595,25 @@ const migrations = [
     )`,
     `CREATE INDEX IF NOT EXISTS web_vitals_created_at_idx ON web_vitals (created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS web_vitals_metric_created_idx ON web_vitals (metric_name, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS web_vitals_page_metric_idx ON web_vitals (page, metric_name)`
+    `CREATE INDEX IF NOT EXISTS web_vitals_page_metric_idx ON web_vitals (page, metric_name)`,
+
+    // FEATURE: سجل أحداث انقطاع/عودة الأجهزة — أساس تقرير «الأجهزة كثيرة الانقطاع»
+    // يُملأ من انتقالات المزامنة وفحص الانقطاع الدقيق، وبذرة أولية للمنقطعين حالياً عند offline_since
+    `CREATE TABLE IF NOT EXISTS device_disconnect_events (
+        id SERIAL PRIMARY KEY,
+        device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        event_type VARCHAR(10) NOT NULL CHECK (event_type IN ('offline', 'online')),
+        occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        source VARCHAR(40),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS device_disconnect_events_device_time_idx ON device_disconnect_events (device_id, occurred_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS device_disconnect_events_time_idx ON device_disconnect_events (occurred_at DESC)`,
+    `INSERT INTO device_disconnect_events (device_id, event_type, occurred_at, source)
+     SELECT d.id, 'offline', COALESCE(d.offline_since, d.last_seen, NOW()), 'backfill'
+     FROM devices d
+     WHERE d.status = 'offline' AND d.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM device_disconnect_events e WHERE e.device_id = d.id)`,
 ];
 
 // إنشاء إضافة إحصائيات الاستعلامات خارج معاملة الترحيلات عمداً:

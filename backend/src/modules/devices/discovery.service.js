@@ -353,6 +353,7 @@ async function syncAllRouters(trigger = 'manual') {
             const client = await pool.connect();
             try {
                 await client.query('BEGIN');
+                const recoveredTransitionIds = [];
                 for (const entry of allEntries) {
                     const mac = entry.mac;
                     const ip = entry.ip ? String(entry.ip).slice(0, 45) : null;
@@ -376,6 +377,7 @@ async function syncAllRouters(trigger = 'manual') {
                         summary.changed_count += 1;
                         summary.updated_count += 1;
                         recoveredDevices.push(activated);
+                        recoveredTransitionIds.push(activated.id);
                         summary.seen_count += 1;
                         continue;
                     }
@@ -437,6 +439,7 @@ async function syncAllRouters(trigger = 'manual') {
                         if (realChange) summary.changed_count += 1;
                         if (prev.status === 'offline') {
                             recoveredDevices.push(prev);
+                            if (upd.rowCount > 0) recoveredTransitionIds.push(existing.rows[0].id);
                         }
                     } else {
                         // جهاز جديد لم يُسجل في التطبيق — يضاف تلقائياً (IP أو MAC يظهران في البطاقة)
@@ -478,6 +481,20 @@ async function syncAllRouters(trigger = 'manual') {
                 );
                 summary.offline_count = offRes.rowCount || 0;
                 if (Array.isArray(offRes.rows)) offlineDevices.push(...offRes.rows);
+
+                // أحداث الانقطاع/العودة لتقرير «كثيرة الانقطاع» — داخل نفس المعاملة قبل الالتزام
+                if (recoveredTransitionIds.length) {
+                    await client.query(
+                        `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT unnest($1::int[]), 'online', 'discovery'`,
+                        [recoveredTransitionIds]
+                    );
+                }
+                if (offRes.rowCount > 0) {
+                    await client.query(
+                        `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT id, 'offline', 'discovery' FROM devices WHERE id = ANY($1::int[])`,
+                        [offRes.rows.map((r) => r.id)]
+                    );
+                }
 
                 await client.query('COMMIT');
                 // إشعارات الانقطاع بعد الحفظ — حد أقصى 15 حتى لا نُغرق صندوق الإشعارات

@@ -3,11 +3,16 @@
 export const SECTION_OPTIONS = [
   { key: 'devices', label: 'الأجهزة' },
   { key: 'tickets', label: 'البلاغات' },
+  { key: 'disconnects', label: 'الأجهزة كثيرة الانقطاع' },
   { key: 'sites', label: 'الشبكات/المواقع' },
   { key: 'routes', label: 'المسارات' },
   { key: 'branches', label: 'الفروع' },
   { key: 'users', label: 'المستخدمون' },
   { key: 'map_points', label: 'نقاط الخريطة' },
+  { key: 'audit_logs', label: 'سجل التدقيق' },
+  { key: 'discovery', label: 'سجل المزامنة' },
+  { key: 'tracking', label: 'تتبع الفنيين (ملخص)' },
+  { key: 'signal', label: 'قياسات الإشارة' },
 ]
 
 const COLUMN_LABELS = {
@@ -32,6 +37,28 @@ const COLUMN_LABELS = {
   },
   users: { full_name: 'الاسم', username: 'المستخدم', role: 'الصلاحية', is_active: 'نشط', created_at: 'تاريخ الإنشاء' },
   map_points: { name: 'الاسم', status: 'الحالة', site_name: 'الشبكة', created_at: 'التاريخ' },
+  disconnects: {
+    name: 'الاسم', status: 'الحالة الآن', offline_count: 'عدد الانقطاعات', offline_duration: 'إجمالي الانقطاع',
+    longest_offline: 'أطول انقطاع', current_offline_since: 'منقطع منذ', last_seen: 'آخر ظهور', first_seen_at: 'أول ظهور',
+    ip_address: 'IP', mac_address: 'MAC', site_name: 'الشبكة', route_name: 'المسار', branch_name: 'الفرع',
+  },
+  audit_logs: {
+    created_at: 'الوقت', username: 'المستخدم', role: 'الصلاحية', action: 'الإجراء', entity_type: 'الكيان',
+    entity_id: 'رقم الكيان', method: 'الطريقة', path: 'المسار', status_code: 'رمز الحالة', ip: 'IP',
+  },
+  discovery: {
+    started_at: 'البدء', finished_at: 'الانتهاء', trigger_type: 'المصدر', status: 'الحالة',
+    routers_total: 'الروترات', routers_ok: 'الناجحة', routers_failed: 'الفاشلة',
+    seen_count: 'المرئي', new_count: 'الجديد', updated_count: 'المحدّث', offline_count: 'المنقطع', error: 'الخطأ',
+  },
+  tracking: {
+    full_name: 'الفني', username: 'المستخدم', points_count: 'النقاط', last_at: 'آخر نقطة',
+    last_battery: 'البطارية %', last_signal_dbm: 'الإشارة dBm',
+  },
+  signal: {
+    ssid: 'SSID', readings_count: 'القراءات', avg_dbm: 'متوسط dBm', weakest_dbm: 'أضعف dBm',
+    strongest_dbm: 'أقوى dBm', last_at: 'آخر قياس',
+  },
 }
 
 // أعمدة العرض بالترتيب المقصود لكل قسم (تُستكمل بباقي الأعمدة الموجودة في الصفوف)
@@ -43,12 +70,23 @@ const PREFERRED_COLUMNS = {
   branches: ['name', 'route_name', 'site_name', 'devices_count', 'is_active'],
   users: ['full_name', 'username', 'role', 'is_active', 'created_at'],
   map_points: ['name', 'status', 'site_name', 'created_at'],
+  disconnects: ['name', 'status', 'offline_count', 'offline_duration', 'longest_offline', 'current_offline_since', 'last_seen', 'first_seen_at', 'ip_address', 'site_name', 'route_name', 'branch_name'],
+  audit_logs: ['created_at', 'username', 'action', 'entity_type', 'entity_id', 'status_code', 'method', 'path', 'ip'],
+  discovery: ['started_at', 'status', 'trigger_type', 'routers_ok', 'routers_failed', 'seen_count', 'new_count', 'offline_count', 'finished_at', 'error'],
+  tracking: ['full_name', 'username', 'points_count', 'last_at', 'last_battery', 'last_signal_dbm'],
+  signal: ['ssid', 'avg_dbm', 'weakest_dbm', 'strongest_dbm', 'readings_count', 'last_at'],
 }
 
 export const SUMMARY_LABELS = {
   total: 'الإجمالي', online: 'متصل', offline: 'غير متصل', in_review: 'قيد المراجعة', home: 'منزلي',
   pending: 'قيد الانتظار', assigned: 'مُسندة', in_progress: 'قيد التنفيذ', completed: 'مكتملة', cancelled: 'ملغية',
   approved: 'معتمدة',
+  affected_devices: 'أجهزة متأثرة', total_offline_events: 'إجمالي الانقطاعات', currently_offline: 'منقطع حالياً',
+  total_offline_minutes: 'دقائق الانقطاع الكلية',
+  total_runs: 'عمليات مزامنة', success_runs: 'ناجحة', failed_runs: 'فاشلة', seen_total: 'إجمالي المرئي',
+  new_total: 'إجمالي الجديد', offline_total: 'إجمالي المنقطع', success: 'ناجحة', failed: 'فاشلة',
+  total_points: 'إجمالي النقاط', active_techs: 'فنيون نشطون',
+  total_readings: 'إجمالي القراءات', networks: 'شبكات', weakest_dbm: 'أضعف إشارة dBm',
 }
 
 const STATUS_LABELS = {
@@ -56,6 +94,8 @@ const STATUS_LABELS = {
   tickets: { pending: 'قيد الانتظار', assigned: 'مُسندة', in_progress: 'قيد التنفيذ', completed: 'مكتملة', cancelled: 'ملغية' },
   map_points: { pending: 'قيد الانتظار', approved: 'معتمدة', rejected: 'مرفوضة' },
   routes: { healthy: 'سليم', partial_outage: 'انقطاع جزئي', full_outage: 'انقطاع كامل' },
+  discovery: { running: 'جارية', success: 'ناجحة', failed: 'فاشلة', partial: 'جزئية' },
+  disconnects: { online: 'متصل', offline: 'غير متصل' },
   users: { admin: 'مدير', support: 'دعم فني', technician: 'فني' },
 }
 
@@ -88,7 +128,8 @@ export function formatCell(section, key, value) {
   if (key === 'role') return STATUS_LABELS.users?.[value] ?? String(value)
   if (key === 'priority') return PRIORITY_LABELS[value] ?? String(value)
   if (key === 'approval_status') return APPROVAL_LABELS[value] ?? String(value)
-  if (/_at$/.test(key) || key === 'date') {
+  if (key === 'trigger_type') return value === 'auto' ? 'تلقائي' : value === 'manual' ? 'يدوي' : String(value)
+  if (/(_at|since)$/.test(key) || key === 'date') {
     const d = new Date(value)
     if (!Number.isNaN(d.getTime())) return d.toLocaleString('ar-EG')
   }

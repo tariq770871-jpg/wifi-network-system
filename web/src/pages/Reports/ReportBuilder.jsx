@@ -3,13 +3,102 @@ import { useQuery } from '@tanstack/react-query'
 import api from '../../services/api'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
-import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin } from 'lucide-react'
+import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin, Unplug, ScrollText, Navigation, Wifi } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { SECTION_OPTIONS, SUMMARY_LABELS, STATUS_TEXT, columnLabel, sectionColumns, formatCell, formatCount } from './reportFormat'
 
 const SECTION_ICONS = {
-  devices: Router, tickets: Ticket, sites: Network, routes: GitBranch, branches: Workflow, users: Users, map_points: MapPin,
+  devices: Router, tickets: Ticket, disconnects: Unplug, sites: Network, routes: GitBranch,
+  branches: Workflow, users: Users, map_points: MapPin, audit_logs: ScrollText,
+  discovery: RefreshCw, tracking: Navigation, signal: Wifi,
 }
+
+// لون مميز لكل قسم — قالب خاص به في الشاشة والطباعة معاً
+const SECTION_ACCENT = {
+  devices: '#1976D2', tickets: '#7C3AED', disconnects: '#DC2626', sites: '#0891B2',
+  routes: '#4F46E5', branches: '#059669', users: '#475569', map_points: '#D97706',
+  audit_logs: '#475569', discovery: '#2563EB', tracking: '#65A30D', signal: '#9333EA',
+}
+
+// خلايا مخصصة لكل قسم فوق التنسيق العام (شارات شدة/أولوية/إشارة/بطارية وحالة مزامنة)
+function renderCell(section, key, value) {
+  const text = formatCell(section, key, value)
+  const chip = (cls, txt) => (
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${cls}`}>{txt}</span>
+  )
+  if (section === 'disconnects' && key === 'offline_count') {
+    const n = Number(value) || 0
+    const cls = n >= 5
+      ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+      : n >= 3
+        ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+        : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
+    return chip(cls, text)
+  }
+  if ((section === 'disconnects' || section === 'devices') && key === 'status') {
+    const dot = value === 'online'
+      ? 'bg-emerald-500'
+      : 'bg-red-500'
+    return (
+      <span className="inline-flex items-center gap-1.5 font-semibold">
+        <span className={`w-2 h-2 rounded-full ${dot}`} aria-hidden="true" />
+        {text}
+      </span>
+    )
+  }
+  if (section === 'tickets' && key === 'priority') {
+    const cls = {
+      urgent: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+      high: 'bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300',
+      medium: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+      low: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
+    }[value] || 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+    return chip(cls, text)
+  }
+  if (section === 'signal' && (key === 'avg_dbm' || key === 'weakest_dbm')) {
+    const n = Number(value)
+    const cls = Number.isFinite(n) && n >= -60
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+      : Number.isFinite(n) && n >= -70
+        ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+        : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+    return chip(cls, text)
+  }
+  if (section === 'tracking' && key === 'last_battery' && value != null) {
+    const n = Number(value)
+    const cls = n >= 50
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+      : n >= 20
+        ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+        : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+    return chip(cls, `${value}%`)
+  }
+  if (section === 'discovery' && key === 'status') {
+    const cls = {
+      success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+      failed: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+      partial: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+      running: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+    }[value] || 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+    return chip(cls, text)
+  }
+  if (section === 'map_points' && key === 'status') {
+    const cls = {
+      approved: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+      rejected: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+      pending: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+    }[value] || 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+    return chip(cls, text)
+  }
+  return text
+}
+
+const PERIOD_OPTIONS = [
+  { key: 'now', label: 'الحالي (أونلاين)' },
+  { key: '24h', label: 'آخر 24 ساعة' },
+  { key: '7d', label: 'آخر 7 أيام' },
+  { key: '30d', label: 'آخر شهر' },
+]
 
 const PRESETS_KEY = 'report_builder_presets_v1'
 
@@ -28,7 +117,7 @@ export default function ReportBuilder({ currentSiteId }) {
   // NOTE: سقف المواقع في API هو 500 — طلب واحد يجلب كل المواقع لمنشئ التقارير (كان السقف 100)
   const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:500 }).then(r=>r.data) })
   const sites = Array.isArray(sitesData?.items) ? sitesData.items : (Array.isArray(sitesData) ? sitesData : (sitesData?.data?.items || sitesData?.data || []))
-  const [sections, setSections] = useState(['devices', 'tickets', 'routes', 'branches'])
+  const [sections, setSections] = useState(['devices', 'tickets', 'disconnects', 'routes', 'branches'])
   const [siteId, setSiteId] = useState(currentSiteId || '')
   const [routeId, setRouteId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -41,6 +130,20 @@ export default function ReportBuilder({ currentSiteId }) {
   const [adminNotes, setAdminNotes] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [periodPreset, setPeriodPreset] = useState('now')
+
+  const toLocalInput = (d) => {
+    const p = (n) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+  }
+  const applyPeriod = (key) => {
+    setPeriodPreset(key)
+    if (key === 'now') { setFrom(''); setTo(''); return }
+    const hours = { '24h': 24, '7d': 168, '30d': 720 }[key]
+    const end = new Date()
+    setFrom(toLocalInput(new Date(end.getTime() - hours * 3600 * 1000)))
+    setTo(toLocalInput(end))
+  }
 
   const { data: routesData } = useQuery({
     queryKey: ['routes-for-report', siteId],
@@ -175,14 +278,15 @@ export default function ReportBuilder({ currentSiteId }) {
     const notesBlock = adminNotes.trim() ? `<section><h2>إجراءات الإدارة / ملاحظات</h2><div class="notes">${esc(adminNotes)}</div></section>` : ''
     const body = notesBlock + Object.entries(result.sections || {}).map(([key, val]) => {
       const label = SECTION_OPTIONS.find(s => s.key === key)?.label || key
+      const accent = SECTION_ACCENT[key] || '#1976D2'
       const rows = val.rows || []
       const cols = sectionColumns(key, rows, 10)
       const summary = val.summary ? `<div class="summary">${Object.entries(val.summary).map(([k, v]) => `<div class="sum-box"><span>${esc(SUMMARY_LABELS[k] || k)}</span><b>${esc(formatCount(v))}</b></div>`).join('')}</div>` : ''
-      const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th>${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
-      return `<section><h2>${esc(label)} <span class="count">${formatCount(rows.length)} سجل</span></h2>${summary}${table}</section>`
+      const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th style="background:${accent}">${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
+      return `<section><h2 style="border-bottom-color:${accent}">${esc(label)} <span class="count" style="color:${accent};background:${accent}1A">${formatCount(rows.length)} سجل</span></h2>${summary}${table}</section>`
     }).join('')
-    const css = `@page{margin:14mm}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
-    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><h1>تقرير النظام</h1><div class="meta">تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}</div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${body}<footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi</footer></body></html>`)
+    const css = `@page{margin:14mm}.head{display:flex;align-items:center;gap:12px}.head img{width:46px;height:46px}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><div class="head"><img src="/logo.svg" alt=""/><div><h1>تقرير النظام</h1><div class="meta">تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}</div></div></div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${body}<footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi</footer></body></html>`)
     win.document.close(); win.focus(); win.print()
   }
 
@@ -226,6 +330,24 @@ export default function ReportBuilder({ currentSiteId }) {
         <button type="button" onClick={() => setSections([])} className="px-3 py-1.5 rounded-lg text-xs border text-gray-500">مسح</button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-bold text-gray-600 dark:text-gray-300">الفترة الزمنية:</span>
+        {PERIOD_OPTIONS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            onClick={() => applyPeriod(p.key)}
+            aria-pressed={periodPreset === p.key}
+            className={periodPreset === p.key
+              ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white'
+              : 'px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}
+          >
+            {p.label}
+          </button>
+        ))}
+        {periodPreset === 'custom' && <span className="text-[11px] text-gray-400 dark:text-gray-500">فترة مخصصة من حقلي التاريخ أدناه</span>}
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">الشبكة</span>
           <select value={siteId} onChange={e=>{setSiteId(e.target.value); setRouteId(''); setBranchId('')}} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm">
@@ -263,10 +385,10 @@ export default function ReportBuilder({ currentSiteId }) {
           <span className="block text-[10px] text-gray-400 dark:text-gray-500 mt-1">تنطبق على الأجهزة أو البلاغات حسب قيمتها</span>
         </label>
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">من تاريخ</span>
-          <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
+          <input type="datetime-local" value={from} onChange={e=>{setFrom(e.target.value); setPeriodPreset('custom')}} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
         </label>
         <label className="text-xs"><span className="block mb-1 text-gray-600 dark:text-gray-300">إلى تاريخ</span>
-          <input type="datetime-local" value={to} onChange={e=>setTo(e.target.value)} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
+          <input type="datetime-local" value={to} onChange={e=>{setTo(e.target.value); setPeriodPreset('custom')}} className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
         </label>
       </div>
 
@@ -300,6 +422,7 @@ export default function ReportBuilder({ currentSiteId }) {
       {result && (
         <div className="space-y-4 border-t border-gray-100 dark:border-gray-800 pt-4">
           <div className="flex flex-wrap items-center gap-2">
+            <img src="/logo.svg" alt="" className="w-9 h-9" aria-hidden="true" />
             <span className="text-xs text-gray-500 dark:text-gray-400">تم الإنشاء: {new Date(result.generated_at).toLocaleString('ar-EG')}</span>
             {filterChips.map(([label, value]) => (
               <span key={label} className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">{label}: {value}</span>
@@ -313,7 +436,7 @@ export default function ReportBuilder({ currentSiteId }) {
               return (
                 <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 bg-gray-50/60 dark:bg-gray-800/40">
                   <div className="flex items-center gap-2 font-bold text-sm text-gray-900 dark:text-white mb-3">
-                    <span className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300" aria-hidden="true"><Icon size={15} /></span>
+                    <span className="p-1.5 rounded-lg" style={{ color: SECTION_ACCENT[key] || '#1976D2', backgroundColor: `${SECTION_ACCENT[key] || '#1976D2'}1A` }} aria-hidden="true"><Icon size={15} /></span>
                     {label}
                   </div>
                   <div className="text-xs text-gray-600 dark:text-gray-300 space-y-1.5">
@@ -340,7 +463,7 @@ export default function ReportBuilder({ currentSiteId }) {
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs text-right min-w-[700px]">
                       <thead><tr className="border-b border-gray-100 dark:border-gray-700"><th className="px-2 py-2 text-gray-500">#</th>{cols.map(c=><th key={c} className="px-2 py-2 text-gray-500 whitespace-nowrap">{columnLabel(key, c)}</th>)}</tr></thead>
-                      <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-700/30"><td className="px-2 py-2 text-gray-400 tnum">{i + 1}</td>{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{formatCell(key, c, r[c])}</td>)}</tr>)}</tbody>
+                      <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-700/30"><td className="px-2 py-2 text-gray-400 tnum">{i + 1}</td>{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{renderCell(key, c, r[c])}</td>)}</tr>)}</tbody>
                     </table>
                   </div>
                 )}
