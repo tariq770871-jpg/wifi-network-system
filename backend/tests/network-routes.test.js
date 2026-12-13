@@ -209,9 +209,15 @@ describe('Network Routes API — المسارات وتأكيد الانقطاع'
     });
 
     test('جهاز ارتكاز من شبكة أخرى يُرفض (400)', async () => {
-        const foreign = await query('SELECT id FROM devices WHERE site_id IS DISTINCT FROM $1 LIMIT 1', [siteId]);
-        expect(foreign.rowCount).toBe(1);
-        const res = await createRoute(adminToken, { anchor_device_id: foreign.rows[0].id });
+        // جهاز أجنبي مهيأ ذاتياً — لا اعتماد على بيانات حزم أخرى في قاعدة مشتركة (سبب فشل CI)
+        const otherSite = await query('INSERT INTO sites (name) VALUES ($1) RETURNING id', [`RouteForeignSite_${stamp()}`]);
+        otherSiteId = otherSite.rows[0].id;
+        const foreignDevice = await query(
+            `INSERT INTO devices (name, status, mac_address, ip_address, site_id) VALUES ($1, 'online', $2, $3, $4) RETURNING id`,
+            [`RouteForeignDevice_${stamp()}`, mac(), '10.99.2.99', otherSiteId]
+        );
+        deviceIds.push(foreignDevice.rows[0].id);
+        const res = await createRoute(adminToken, { anchor_device_id: foreignDevice.rows[0].id });
         expect(res.status).toBe(400);
     });
 
