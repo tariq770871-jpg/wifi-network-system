@@ -101,6 +101,13 @@ const PERIOD_OPTIONS = [
   { key: '30d', label: 'آخر شهر' },
 ]
 
+const PAGE_SIZE_OPTIONS = [
+  { value: '20', label: '20' },
+  { value: '50', label: '50' },
+  { value: '100', label: '100' },
+  { value: 'all', label: 'الكل' },
+]
+
 const PRESETS_KEY = 'report_builder_presets_v1'
 
 function loadPresets() {
@@ -119,7 +126,7 @@ export default function ReportBuilder({ currentSiteId }) {
   // NOTE: سقف المواقع في API هو 500 — طلب واحد يجلب كل المواقع لمنشئ التقارير (كان السقف 100)
   const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:500 }).then(r=>r.data) })
   const sites = Array.isArray(sitesData?.items) ? sitesData.items : (Array.isArray(sitesData) ? sitesData : (sitesData?.data?.items || sitesData?.data || []))
-  const [sections, setSections] = useState(['devices', 'tickets', 'disconnects', 'network_snapshot', 'routes', 'branches'])
+  const [sections, setSections] = useState(['devices', 'tickets', 'disconnects'])
   const [siteId, setSiteId] = useState(currentSiteId || '')
   const [routeId, setRouteId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -133,6 +140,13 @@ export default function ReportBuilder({ currentSiteId }) {
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [periodPreset, setPeriodPreset] = useState('now')
+  const [pageBySection, setPageBySection] = useState({})
+  const [pageSizeBySection, setPageSizeBySection] = useState({})
+
+  useEffect(() => {
+    setPageBySection({})
+    setPageSizeBySection({})
+  }, [result?.generated_at])
 
   const toLocalInput = (d) => {
     const p = (n) => String(n).padStart(2, '0')
@@ -287,7 +301,7 @@ export default function ReportBuilder({ currentSiteId }) {
       const summary = val.summary ? `<div class="summary">${Object.entries(val.summary).map(([k, v]) => `<div class="sum-box"><span>${esc(SUMMARY_LABELS[k] || k)}</span><b>${esc(formatCount(v))}</b></div>`).join('')}</div>` : ''
       const narrativesHtml = (key === 'network_snapshot' && val.narratives?.length)
         ? `<div class="narr">${val.narratives.map((n) => `<p>${esc(n)}</p>`).join('')}</div>` : ''
-      const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th style="background:${accent}">${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
+      const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th style="background:${accent}">${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
       return `<section><h2 style="border-bottom-color:${accent}">${esc(label)} <span class="count" style="color:${accent};background:${accent}1A">${formatCount(rows.length)} سجل</span></h2>${summary}${narrativesHtml}${table}</section>`
     }).join('')
     const secsList = Object.entries(result.sections || {})
@@ -319,20 +333,6 @@ export default function ReportBuilder({ currentSiteId }) {
       (f.from || f.to) ? ['الفترة', `من ${fmtDate(f.from) || 'الأزل'} إلى ${fmtDate(f.to) || 'الآن'}`] : null,
     ].filter(Boolean)
   }, [result, sites, routes, branches])
-
-  const resultKpis = useMemo(() => {
-    if (!result?.sections) return []
-    const secs = Object.entries(result.sections)
-    const parts = [
-      ['عدد الأقسام', secs.length],
-      ['إجمالي السجلات', secs.reduce((a, [, v]) => a + (v.rows || []).length, 0)],
-    ]
-    const d = result.sections.disconnects?.summary
-    if (d) parts.push(['منقطع حالياً', d.currently_offline], ['إجمالي الانقطاعات', d.total_offline_events])
-    const dev = result.sections.devices?.summary
-    if (dev) parts.push(['إجمالي الأجهزة', dev.total], ['متصل', dev.online])
-    return parts.slice(0, 4)
-  }, [result])
 
   return (
     <div className="card p-5 space-y-4 border border-indigo-100 dark:border-indigo-500/20">
@@ -460,16 +460,6 @@ export default function ReportBuilder({ currentSiteId }) {
               <span key={label} className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">{label}: {value}</span>
             ))}
           </div>
-          {resultKpis.length > 0 && (
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-              {resultKpis.map(([label, value]) => (
-                <div key={label} className="rounded-2xl border border-indigo-100 dark:border-indigo-500/20 bg-gradient-to-b from-white to-indigo-50/50 dark:from-gray-800 dark:to-indigo-500/5 p-4 text-center">
-                  <div className="text-2xl font-black text-indigo-600 dark:text-indigo-300 tnum">{formatCount(value)}</div>
-                  <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mt-1">{label}</div>
-                </div>
-              ))}
-            </div>
-          )}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             {summaries.map(([key,val]) => {
               const label = SECTION_OPTIONS.find(s=>s.key===key)?.label || key
@@ -493,13 +483,17 @@ export default function ReportBuilder({ currentSiteId }) {
           {summaries.map(([key,val]) => {
             const label = SECTION_OPTIONS.find(s=>s.key===key)?.label || key
             const allRows = val.rows || []
-            const rows = allRows.slice(0, 20)
+            const pageSize = pageSizeBySection[key] || 20
+            const effectiveSize = pageSize === 'all' ? Math.max(allRows.length, 1) : pageSize
+            const totalPages = Math.max(1, Math.ceil(allRows.length / effectiveSize))
+            const page = Math.min(pageBySection[key] || 1, totalPages)
+            const rows = allRows.slice((page - 1) * effectiveSize, page * effectiveSize)
             const cols = sectionColumns(key, allRows, 8)
             return (
               <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
                 <div className="px-3 py-2 bg-gray-50 dark:bg-gray-800/60 text-sm font-bold flex items-center justify-between">
                   <span>{label}</span>
-                  <span className="text-xs text-gray-500">{formatCount((val.rows || []).length)} سجل (عرض أول 20)</span>
+                  <span className="text-xs text-gray-500">{formatCount(allRows.length)} سجل{allRows.length > 0 ? ` • صفحة ${formatCount(page)} من ${formatCount(totalPages)}` : ''}</span>
                 </div>
                 {key === 'network_snapshot' && val.narratives?.length > 0 && (
                   <div className="px-4 py-3 space-y-1.5 bg-teal-50/60 dark:bg-teal-500/5 border-b border-gray-100 dark:border-gray-700/50">
@@ -512,8 +506,34 @@ export default function ReportBuilder({ currentSiteId }) {
                   <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
                     <table className="w-full text-xs text-right min-w-[700px]">
                       <thead><tr className="border-b border-gray-100 dark:border-gray-700"><th className="px-2 py-2 text-gray-500">#</th>{cols.map(c=><th key={c} className="px-2 py-2 text-gray-500 whitespace-nowrap sticky top-0 bg-gray-50 dark:bg-gray-800 z-10">{columnLabel(key, c)}</th>)}</tr></thead>
-                      <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-700/30"><td className="px-2 py-2 text-gray-400 tnum">{i + 1}</td>{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{renderCell(key, c, r[c])}</td>)}</tr>)}</tbody>
+                      <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-700/30"><td className="px-2 py-2 text-gray-400 tnum">{(page - 1) * effectiveSize + i + 1}</td>{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{renderCell(key, c, r[c])}</td>)}</tr>)}</tbody>
                     </table>
+                  </div>
+                )}
+                {allRows.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-gray-100 dark:border-gray-700/50 bg-gray-50/60 dark:bg-gray-800/40">
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                      عرض {formatCount(rows.length)} من {formatCount(allRows.length)} سجل
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] text-gray-500 dark:text-gray-400">حجم الصفحة:
+                        <select
+                          value={String(pageSize)}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            setPageSizeBySection((m) => ({ ...m, [key]: v === 'all' ? 'all' : Number(v) }))
+                            setPageBySection((m) => ({ ...m, [key]: 1 }))
+                          }}
+                          className="mr-1 px-1.5 py-1 rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-[11px] font-bold"
+                          aria-label="حجم صفحة الجدول"
+                        >
+                          {PAGE_SIZE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      </label>
+                      <button type="button" disabled={page <= 1} onClick={() => setPageBySection((m) => ({ ...m, [key]: Math.max(1, page - 1) }))} className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-600 text-[11px] font-bold disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700">السابق</button>
+                      <span className="text-[11px] font-bold tnum text-gray-600 dark:text-gray-300">{formatCount(page)} / {formatCount(totalPages)}</span>
+                      <button type="button" disabled={page >= totalPages} onClick={() => setPageBySection((m) => ({ ...m, [key]: Math.min(totalPages, page + 1) }))} className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-600 text-[11px] font-bold disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700">التالي</button>
+                    </div>
                   </div>
                 )}
               </div>
