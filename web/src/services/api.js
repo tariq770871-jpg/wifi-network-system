@@ -19,14 +19,29 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 45000,
   // إرسال/استقبال كوكي الجلسة مع كل طلب (نفس الموقع عبر Vite proxy، وعبر النطاق مع CORS صريح)
   withCredentials: true,
 })
 
+// مهلات منفصلة بحسب نوع المسار (بند 17): مصادقة وقراءات خفيفة 15ث، تقارير ولوحة قيادة 30ث،
+// عمليات إدارية (تعديلات) 45ث — والمهلات الصريحة لكل طلب (مثل ping ‏360ث) تُحترم دائماً.
+const TIMEOUT_MS = { auth: 15000, read: 15000, report: 30000, admin: 45000 }
+
+function timeoutForConfig(config) {
+  if (config.timeout && config.timeout !== TIMEOUT_MS.admin) return config.timeout
+  const url = config.url || ''
+  const method = (config.method || 'get').toLowerCase()
+  if (url.includes('/ping')) return 360000
+  if (url.includes('/auth/')) return TIMEOUT_MS.auth
+  if (url.includes('/reports/')) return TIMEOUT_MS.report
+  if (method !== 'get') return TIMEOUT_MS.admin
+  return TIMEOUT_MS.read
+}
+
 // FEATURE: قياس زمن كل طلب لتحديد اتصال بطيء/مقطوع بدل شاشة فارغة مبهِمة
 api.interceptors.request.use((config) => {
   config.connectionStartedAt = Date.now()
+  config.timeout = timeoutForConfig(config)
   return config
 })
 
