@@ -364,11 +364,14 @@ async function buildReportData(options = {}) {
         )).rows;
         const siteRouterHost = new Map(siteRouters.map((s) => [s.id, s.mikrotik_host]));
         const lastSyncRow = (await query(
-            `SELECT finished_at, started_at, status FROM discovery_sync_log ORDER BY started_at DESC LIMIT 1`
+            `SELECT finished_at, started_at, status, details FROM discovery_sync_log ORDER BY started_at DESC LIMIT 1`
         )).rows[0] || null;
         const lastSyncAt = lastSyncRow ? (lastSyncRow.finished_at || lastSyncRow.started_at) : null;
+        const syncErrs = Array.isArray(lastSyncRow?.details?.errors) ? lastSyncRow.details.errors.map(String) : [];
+        const hostFailedInLastSync = (host) => Boolean(host) && syncErrs.some((e) => e.includes(String(host)));
         const lastSyncRecent = Boolean(lastSyncAt && ['success', 'partial'].includes(lastSyncRow.status)
             && (Date.now() - new Date(lastSyncAt).getTime() < 15 * 60 * 1000));
+        const hostOk = (host) => lastSyncRecent && !hostFailedInLastSync(host);
 
         const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
         const rows = siteRows.map((s) => {
@@ -377,10 +380,10 @@ async function buildReportData(options = {}) {
             const linked = linkedBySite.get(s.site_id) || [];
             let routerStatus; let routerHost = null;
             if (linked.length) {
-                routerStatus = linked.some((d) => d.status === 'online') ? 'متصل' : 'غير متصل';
+                routerStatus = (linked.some((d) => d.status === 'online') || linked.some((d) => hostOk(d.ip_address))) ? 'متصل' : 'غير متصل';
                 routerHost = linked[0].ip_address;
             } else if (siteRouterHost.has(s.site_id)) {
-                routerStatus = lastSyncRecent ? 'متصل' : 'غير متصل';
+                routerStatus = hostOk(siteRouterHost.get(s.site_id)) ? 'متصل' : 'غير متصل';
                 routerHost = siteRouterHost.get(s.site_id);
             } else {
                 routerStatus = 'بدون راوتر مربوط';
