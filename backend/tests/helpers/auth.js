@@ -13,12 +13,15 @@ const bcrypt = require('bcryptjs');
 const { app } = require('../../src/app');
 const { query } = require('../../src/shared/db');
 
+let userCounter = 0;
+
 /**
  * إنشاء مستخدم بأي دور بإدراج مباشر في قاعدة البيانات ثم تسجيل دخول API
  * @returns {{token: string, username: string, id: number}}
  */
 async function createAuthenticatedUser({ role = 'technician', prefix = 'tuser' } = {}) {
-    const suffix = Date.now() + Math.floor(Math.random() * 10000);
+    // لاحقة فريدة مضمونة: زمن + عدّاد متصاعد + عشوائي — العشوائي وحده كان يتصادم على CI
+    const suffix = `${Date.now().toString(36)}${(userCounter++).toString(36)}${Math.floor(Math.random() * 1296).toString(36).padStart(2, '0')}`;
     const username = `${prefix}_${role}_${suffix}`;
     const hashed = await bcrypt.hash('secret123', 10);
 

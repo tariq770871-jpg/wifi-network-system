@@ -52,6 +52,9 @@ jobs:
       DATABASE_URL: postgresql://wifi:wifipass@localhost:5432/wifi_network
       JWT_SECRET: ci-test-secret-at-least-32-characters-long
       MIKROTIK_ENCRYPTION_KEY: ci-mikrotik-test-key
+      # مفاتيح VAPID تجريبية للاختبار فقط (اختبارات Web Push تحتاج تهيئة كاملة)
+      VAPID_PUBLIC_KEY: BAzpnIbWNHSM4Wtqup5Oyk6dFgUi5ttJH7BhFPIq-mf7zEupTuPkB-kOlZOd7iW6eUqlBIFCfzXgRo7snhbSpIY
+      VAPID_PRIVATE_KEY: Y91SvPjmhtLVCtkRMSXZ60w9a4GVu4bQOxIYrN9chHY
       NODE_ENV: test
 
     steps:
