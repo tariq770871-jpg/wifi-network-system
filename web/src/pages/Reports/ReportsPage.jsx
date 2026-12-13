@@ -1,9 +1,10 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { reportsApi } from '../../services/reports.service'
 import { sitesApi } from '../../services/sites.service'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
-import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Inbox } from 'lucide-react'
+import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Inbox, Sparkles, CalendarClock } from 'lucide-react'
 import StatCard from '../../components/StatCard'
 import ReportBuilder from './ReportBuilder'
 import ScheduledReports from './ScheduledReports'
@@ -42,6 +43,14 @@ export default function ReportsPage() {
   const monthlyTickets = dashStats.monthly_tickets || []
   const techPerformance = Array.isArray(techRaw?.data) ? techRaw.data : []
 
+  // تبويبات الصفحة: منشئ / مجدولة / إحصائيات (بلا تكرار تكديس النماذج فوق الرسوم)
+  const [activeTab, setActiveTab] = useState('builder')
+  const REPORT_TABS = [
+    { key: 'builder', label: 'منشئ التقارير', icon: Sparkles },
+    { key: 'scheduled', label: 'التقارير المجدولة', icon: CalendarClock },
+    { key: 'stats', label: 'الإحصائيات والرسوم', icon: BarChart3 },
+  ]
+
   const totalTickets = tickets.reduce((sum, t) => sum + parseInt(t.count || 0), 0)
   const pieData = tickets.map(t => ({
     name: t.status,
@@ -66,10 +75,37 @@ export default function ReportsPage() {
         </p>
       </div>
 
-      <ReportBuilder currentSiteId={selectedSiteId !== 'all' ? selectedSiteId : ''} />
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-700 pb-3" role="tablist" aria-label="أقسام التقارير">
+        {REPORT_TABS.map((t) => {
+          const TabIcon = t.icon
+          const active = activeTab === t.key
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(t.key)}
+              className={active
+                ? 'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                : 'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}
+            >
+              <TabIcon size={15} aria-hidden="true" />
+              {t.label}
+            </button>
+          )
+        })}
+      </div>
 
-      <ScheduledReports />
+      <div className={activeTab === 'builder' ? '' : 'hidden'}>
+        <ReportBuilder currentSiteId={selectedSiteId !== 'all' ? selectedSiteId : ''} />
+      </div>
 
+      <div className={activeTab === 'scheduled' ? '' : 'hidden'}>
+        <ScheduledReports />
+      </div>
+
+      {activeTab === 'stats' && (<>
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
         <StatCard title="إجمالي البلاغات" value={totalTickets} icon={Ticket} color="blue" index={0} />
@@ -294,6 +330,8 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   )
 }
