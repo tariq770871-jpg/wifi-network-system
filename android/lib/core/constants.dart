@@ -1,10 +1,14 @@
 class AppConstants {
-  // Cloud Backend - Render.com
-  static const String apiBaseUrl = 'https://wifi-network-api.onrender.com/api';
+  // عنوان الخادم الافتراضي (الرابط الثابت للنظام) — قابل للتجاوز وقت البناء:
+  // flutter build apk --dart-define=API_BASE_URL=https://example.com/api
+  static const String _envApiBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String defaultApiBaseUrl = 'https://desktop-em2scqa.tail71fda9.ts.net/api';
+  static const String apiBaseUrl = _envApiBaseUrl != '' ? _envApiBaseUrl : defaultApiBaseUrl;
 
   // Local storage keys
   static const String jwtKey = 'jwt_token';
   static const String userKey = 'user_data';
+  static const String serverUrlKey = 'server_base_url';
 
   // Map settings
   static const double defaultZoom = 15.0;

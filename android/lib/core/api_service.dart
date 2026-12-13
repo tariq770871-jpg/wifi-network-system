@@ -30,6 +30,34 @@ class ApiService {
     await prefs.remove(AppConstants.userKey);
   }
 
+  // عنوان الخادم: المحفوظ من شاشة الدخول إن وُجد، وإلا الافتراضي (الرابط الثابت/وقت البناء)
+  String normalizeBaseUrl(String raw) {
+    var u = raw.trim();
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    if (u.isEmpty) return AppConstants.apiBaseUrl;
+    if (u.endsWith('/api')) return u;
+    return '$u/api';
+  }
+
+  Future<String> getBaseUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(AppConstants.serverUrlKey);
+    if (saved != null && saved.trim().isNotEmpty) return normalizeBaseUrl(saved);
+    return AppConstants.apiBaseUrl;
+  }
+
+  Future<void> setServerUrl(String raw) async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = raw.trim();
+    if (v.isEmpty) {
+      await prefs.remove(AppConstants.serverUrlKey);
+    } else {
+      await prefs.setString(AppConstants.serverUrlKey, v);
+    }
+  }
+
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -44,16 +72,18 @@ class ApiService {
   }
 
   Future<dynamic> get(String path) async {
+    final base = await getBaseUrl();
     final response = await http.get(
-      Uri.parse('${AppConstants.apiBaseUrl}$path'),
+      Uri.parse('$base$path'),
       headers: await _authHeaders,
     );
     return _handleResponse(response);
   }
 
   Future<dynamic> post(String path, {Map<String, dynamic>? body}) async {
+    final base = await getBaseUrl();
     final response = await http.post(
-      Uri.parse('${AppConstants.apiBaseUrl}$path'),
+      Uri.parse('$base$path'),
       headers: await _authHeaders,
       body: body != null ? jsonEncode(body) : null,
     );
@@ -61,8 +91,9 @@ class ApiService {
   }
 
   Future<dynamic> put(String path, {Map<String, dynamic>? body}) async {
+    final base = await getBaseUrl();
     final response = await http.put(
-      Uri.parse('${AppConstants.apiBaseUrl}$path'),
+      Uri.parse('$base$path'),
       headers: await _authHeaders,
       body: body != null ? jsonEncode(body) : null,
     );
@@ -70,15 +101,23 @@ class ApiService {
   }
 
   Future<dynamic> delete(String path) async {
+    final base = await getBaseUrl();
     final response = await http.delete(
-      Uri.parse('${AppConstants.apiBaseUrl}$path'),
+      Uri.parse('$base$path'),
       headers: await _authHeaders,
     );
     return _handleResponse(response);
   }
 
   dynamic _handleResponse(http.Response response) {
-    final body = jsonDecode(response.body);
+    Map<String, dynamic> body;
+    try {
+      final decoded = jsonDecode(response.body);
+      body = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    } catch (_) {
+      throw Exception(
+          'تعذر الاتصال بالخادم (HTTP ${response.statusCode}) — تحقق من عنوان الخادم في شاشة الدخول');
+    }
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
     } else {

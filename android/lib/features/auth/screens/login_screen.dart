@@ -12,8 +12,21 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _serverController = TextEditingController();
   bool _loading = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadServerUrl();
+  }
+
+  Future<void> _loadServerUrl() async {
+    final base = await apiService.getBaseUrl();
+    final origin = base.endsWith('/api') ? base.substring(0, base.length - 4) : base;
+    if (mounted) setState(() => _serverController.text = origin);
+  }
 
   Future<void> _login() async {
     setState(() {
@@ -22,6 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
+      await apiService.setServerUrl(_serverController.text);
       final response = await apiService.post('/auth/login', body: {
         'username': _usernameController.text,
         'password': _passwordController.text,
@@ -66,6 +80,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   border: OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _serverController,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'عنوان الخادم (الرابط)',
+                  hintText: 'https://desktop-em2scqa.tail71fda9.ts.net',
+                  prefixIcon: Icon(Icons.dns),
+                  border: OutlineInputBorder(),
+                ),
+              ),
               if (_error != null) ...[
                 const SizedBox(height: 16),
                 Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -92,6 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _serverController.dispose();
     super.dispose();
   }
 }
