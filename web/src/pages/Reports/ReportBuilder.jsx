@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import api from '../../services/api'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
+import { useAuthStore } from '../../hooks/useAuth'
 import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin, Unplug, ScrollText, Navigation, Wifi } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { SECTION_OPTIONS, SUMMARY_LABELS, STATUS_TEXT, columnLabel, sectionColumns, formatCell, formatCount } from './reportFormat'
@@ -114,6 +115,7 @@ function toCsvValue(v) {
 }
 
 export default function ReportBuilder({ currentSiteId }) {
+  const { user } = useAuthStore()
   // NOTE: سقف المواقع في API هو 500 — طلب واحد يجلب كل المواقع لمنشئ التقارير (كان السقف 100)
   const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:500 }).then(r=>r.data) })
   const sites = Array.isArray(sitesData?.items) ? sitesData.items : (Array.isArray(sitesData) ? sitesData : (sitesData?.data?.items || sitesData?.data || []))
@@ -266,6 +268,7 @@ export default function ReportBuilder({ currentSiteId }) {
     if (!win) { toast.error('تعذّر فتح نافذة الطباعة — تحقق من مانع النوافذ المنبثقة'); return }
     const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
     const f = result.filters || {}
+    const preparedBy = user?.full_name || user?.username || ''
     const fmtDate = (v) => { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('ar-EG') }
     const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name || id
     const filterParts = [
@@ -285,8 +288,18 @@ export default function ReportBuilder({ currentSiteId }) {
       const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th style="background:${accent}">${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
       return `<section><h2 style="border-bottom-color:${accent}">${esc(label)} <span class="count" style="color:${accent};background:${accent}1A">${formatCount(rows.length)} سجل</span></h2>${summary}${table}</section>`
     }).join('')
-    const css = `@page{margin:14mm}.head{display:flex;align-items:center;gap:12px}.head img{width:46px;height:46px}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
-    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><div class="head"><img src="/logo.svg" alt=""/><div><h1>تقرير النظام</h1><div class="meta">تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}</div></div></div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${body}<footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi</footer></body></html>`)
+    const secsList = Object.entries(result.sections || {})
+    const kpiParts = [
+      ['أقسام التقرير', formatCount(secsList.length)],
+      ['إجمالي السجلات', formatCount(secsList.reduce((a, [, v]) => a + (v.rows || []).length, 0))],
+    ]
+    const dsec = result.sections?.disconnects?.summary
+    if (dsec) kpiParts.push(['منقطع حالياً', formatCount(dsec.currently_offline)], ['إجمالي الانقطاعات', formatCount(dsec.total_offline_events)])
+    const devSum = result.sections?.devices?.summary
+    if (devSum) kpiParts.push(['إجمالي الأجهزة', formatCount(devSum.total)], ['متصل', formatCount(devSum.online)])
+    const kpiHtml = `<div class="kpis">${kpiParts.map(([l, v]) => `<div class="kpi"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>`
+    const css = `@page{size:A4 landscape;margin:12mm}.head{display:flex;align-items:center;gap:12px}.head img{width:46px;height:46px}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.kpis{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.kpi{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 16px;text-align:center;min-width:120px}.kpi span{display:block;color:#475569;font-size:11px}.kpi b{font-size:18px;color:#1d4ed8}.tools{margin:0 0 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tools button{padding:8px 16px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;cursor:pointer;border-radius:8px;font-size:12px;font-weight:bold}.tools button:last-of-type{background:#fff;color:#1d4ed8}.tools span{font-size:12px;color:#555}@media print{.tools{display:none!important}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}.sign{display:flex;justify-content:space-between;margin-top:36px;font-size:12px;color:#334155}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><div class="tools"><button onclick="window.print()">حفظ كـ PDF / طباعة</button><button onclick="window.close()">إغلاق</button><span>اختر «Save as PDF» من نافذة الطباعة لحفظ الملف أو مشاركته.</span></div><div class="head"><img src="/logo.svg" alt=""/><div><h1>تقرير النظام</h1><div class="meta">نظام إدارة شبكات WiFi — تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}${preparedBy ? ` — أعدّه: ${esc(preparedBy)}` : ''}</div></div></div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${kpiHtml}${body}<div class="sign"><span>توقيع المُعدّ: ____________________</span><span>التاريخ: ____________________</span></div><footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi — ${esc(new Date().toLocaleDateString('ar-EG'))}</footer></body></html>`)
     win.document.close(); win.focus(); win.print()
   }
 
@@ -305,6 +318,20 @@ export default function ReportBuilder({ currentSiteId }) {
     ].filter(Boolean)
   }, [result, sites, routes, branches])
 
+  const resultKpis = useMemo(() => {
+    if (!result?.sections) return []
+    const secs = Object.entries(result.sections)
+    const parts = [
+      ['عدد الأقسام', secs.length],
+      ['إجمالي السجلات', secs.reduce((a, [, v]) => a + (v.rows || []).length, 0)],
+    ]
+    const d = result.sections.disconnects?.summary
+    if (d) parts.push(['منقطع حالياً', d.currently_offline], ['إجمالي الانقطاعات', d.total_offline_events])
+    const dev = result.sections.devices?.summary
+    if (dev) parts.push(['إجمالي الأجهزة', dev.total], ['متصل', dev.online])
+    return parts.slice(0, 4)
+  }, [result])
+
   return (
     <div className="card p-5 space-y-4 border border-indigo-100 dark:border-indigo-500/20">
       <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -319,6 +346,7 @@ export default function ReportBuilder({ currentSiteId }) {
         </div>
       </div>
 
+      <p className="text-xs font-black text-gray-800 dark:text-gray-100"><span className="text-indigo-600 dark:text-indigo-400">1)</span> أقسام التقرير</p>
       <div className="flex flex-wrap gap-2">
         {SECTION_OPTIONS.map(s => (
           <button key={s.key} type="button" onClick={() => toggleSection(s.key)}
@@ -330,6 +358,7 @@ export default function ReportBuilder({ currentSiteId }) {
         <button type="button" onClick={() => setSections([])} className="px-3 py-1.5 rounded-lg text-xs border text-gray-500">مسح</button>
       </div>
 
+      <p className="text-xs font-black text-gray-800 dark:text-gray-100"><span className="text-indigo-600 dark:text-indigo-400">2)</span> الفلاتر والفترة الزمنية</p>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-bold text-gray-600 dark:text-gray-300">الفترة الزمنية:</span>
         {PERIOD_OPTIONS.map((p) => (
@@ -392,6 +421,7 @@ export default function ReportBuilder({ currentSiteId }) {
         </label>
       </div>
 
+      <p className="text-xs font-black text-gray-800 dark:text-gray-100"><span className="text-indigo-600 dark:text-indigo-400">3)</span> القوالب والملاحظات</p>
       <div className="flex flex-wrap gap-2 items-end border-t border-gray-100 dark:border-gray-800 pt-3">
         <label className="text-xs flex-1 min-w-[220px]"><span className="block mb-1 text-gray-600 dark:text-gray-300">اسم القالب</span>
           <input value={presetName} onChange={e=>setPresetName(e.target.value)} placeholder="مثال: تقرير يومي للأجهزة" className="w-full px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm" />
@@ -428,13 +458,23 @@ export default function ReportBuilder({ currentSiteId }) {
               <span key={label} className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">{label}: {value}</span>
             ))}
           </div>
+          {resultKpis.length > 0 && (
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+              {resultKpis.map(([label, value]) => (
+                <div key={label} className="rounded-2xl border border-indigo-100 dark:border-indigo-500/20 bg-gradient-to-b from-white to-indigo-50/50 dark:from-gray-800 dark:to-indigo-500/5 p-4 text-center">
+                  <div className="text-2xl font-black text-indigo-600 dark:text-indigo-300 tnum">{formatCount(value)}</div>
+                  <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mt-1">{label}</div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             {summaries.map(([key,val]) => {
               const label = SECTION_OPTIONS.find(s=>s.key===key)?.label || key
               const summary = val.summary || {}
               const Icon = SECTION_ICONS[key] || Sparkles
               return (
-                <div key={key} className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 bg-gray-50/60 dark:bg-gray-800/40">
+                <div key={key} style={{ borderTop: `3px solid ${SECTION_ACCENT[key] || '#1976D2'}` }} className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 bg-gray-50/60 dark:bg-gray-800/40">
                   <div className="flex items-center gap-2 font-bold text-sm text-gray-900 dark:text-white mb-3">
                     <span className="p-1.5 rounded-lg" style={{ color: SECTION_ACCENT[key] || '#1976D2', backgroundColor: `${SECTION_ACCENT[key] || '#1976D2'}1A` }} aria-hidden="true"><Icon size={15} /></span>
                     {label}
@@ -460,9 +500,9 @@ export default function ReportBuilder({ currentSiteId }) {
                   <span className="text-xs text-gray-500">{formatCount((val.rows || []).length)} سجل (عرض أول 20)</span>
                 </div>
                 {rows.length === 0 ? <div className="p-4 text-sm text-gray-500">لا توجد بيانات</div> : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
                     <table className="w-full text-xs text-right min-w-[700px]">
-                      <thead><tr className="border-b border-gray-100 dark:border-gray-700"><th className="px-2 py-2 text-gray-500">#</th>{cols.map(c=><th key={c} className="px-2 py-2 text-gray-500 whitespace-nowrap">{columnLabel(key, c)}</th>)}</tr></thead>
+                      <thead><tr className="border-b border-gray-100 dark:border-gray-700"><th className="px-2 py-2 text-gray-500">#</th>{cols.map(c=><th key={c} className="px-2 py-2 text-gray-500 whitespace-nowrap sticky top-0 bg-gray-50 dark:bg-gray-800 z-10">{columnLabel(key, c)}</th>)}</tr></thead>
                       <tbody>{rows.map((r,i)=><tr key={i} className="border-b border-gray-50 dark:border-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-700/30"><td className="px-2 py-2 text-gray-400 tnum">{i + 1}</td>{cols.map(c=><td key={c} className="px-2 py-2 text-gray-700 dark:text-gray-300">{renderCell(key, c, r[c])}</td>)}</tr>)}</tbody>
                     </table>
                   </div>
