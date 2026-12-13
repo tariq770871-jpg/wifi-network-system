@@ -8,7 +8,7 @@ const { query } = require('../../shared/db');
  * - scheduled-reports.service (تشغيل مجدول حقيقي على الخادم)
  */
 
-const REPORT_SECTIONS = ['devices', 'tickets', 'disconnects', 'sites', 'routes', 'branches', 'users', 'map_points', 'audit_logs', 'discovery', 'tracking', 'signal'];
+const REPORT_SECTIONS = ['devices', 'tickets', 'disconnects', 'network_snapshot', 'sites', 'routes', 'branches', 'users', 'map_points', 'audit_logs', 'discovery', 'tracking', 'signal'];
 
 // نطاقات الحالات منفصلة لكل قسم: حالة واحدة من الواجهة تنطبق فقط على القسم الذي تعنيه
 // (كان 'pending' يُفرغ الأجهزة و'online' يُفرغ البلاغات لاشتراك الحقل نفسه)
@@ -296,6 +296,129 @@ async function buildReportData(options = {}) {
                 weakest_dbm: rows.length ? Math.min(...rows.map((r) => Number(r.weakest_dbm))) : null,
             },
             rows,
+        };
+    }
+
+    // ===== تقرير الشبكات اللحظي — لقطة وقت الإنشاء + نص تلقائي لكل شبكة =====
+    if (sections.includes('network_snapshot')) {
+        const params = [];
+        let siteP = null; let routeP = null; let branchP = null;
+        if (siteId) { params.push(siteId); siteP = `$${params.length}`; }
+        if (routeId) { params.push(routeId); routeP = `$${params.length}`; }
+        if (branchId) { params.push(branchId); branchP = `$${params.length}`; }
+        const siteScope = siteP ? `s.id = ${siteP}`
+            : routeP ? `s.id = (SELECT site_id FROM network_routes WHERE id = ${routeP})`
+            : branchP ? `s.id = (SELECT r.site_id FROM network_branches b JOIN network_routes r ON r.id = b.route_id WHERE b.id = ${branchP})`
+            : '1=1';
+        const devScopeParts = [];
+        if (routeP) devScopeParts.push(`d.route_id = ${routeP}`);
+        if (branchP) devScopeParts.push(`d.branch_id = ${branchP}`);
+        const devScope = devScopeParts.length ? ` AND ${devScopeParts.join(' AND ')}` : '';
+        const routesScope = routeP ? ` AND r.id = ${routeP}` : '';
+        const branchesScope = `${routeP ? ` AND b.route_id = ${routeP}` : ''}${branchP ? ` AND b.id = ${branchP}` : ''}`;
+        const baseDev = `d.deleted_at IS NULL AND d.in_review = false AND d.approval_status <> 'pending'${devScope}`;
+
+        const siteRows = (await query(`
+            WITH norm AS (
+                SELECT dd.id,
+                    CASE WHEN dd.mac_address IS NOT NULL AND BTRIM(dd.mac_address) <> '' THEN LOWER(REPLACE(REPLACE(BTRIM(dd.mac_address), ':', ''), '-', '')) END AS mac_key,
+                    CASE WHEN dd.ip_address IS NOT NULL AND BTRIM(dd.ip_address) <> '' THEN BTRIM(dd.ip_address) END AS ip_key,
+                    CASE WHEN dd.serial_number IS NOT NULL AND BTRIM(dd.serial_number) <> '' THEN LOWER(BTRIM(dd.serial_number)) END AS serial_key
+                FROM devices dd
+            ),
+            dup_ids AS (
+                SELECT id FROM norm WHERE mac_key IS NOT NULL AND mac_key IN (SELECT mac_key FROM norm WHERE mac_key IS NOT NULL GROUP BY mac_key HAVING COUNT(*) > 1)
+                UNION
+                SELECT id FROM norm WHERE ip_key IS NOT NULL AND ip_key IN (SELECT ip_key FROM norm WHERE ip_key IS NOT NULL GROUP BY ip_key HAVING COUNT(*) > 1)
+                UNION
+                SELECT id FROM norm WHERE serial_key IS NOT NULL AND serial_key IN (SELECT serial_key FROM norm WHERE serial_key IS NOT NULL GROUP BY serial_key HAVING COUNT(*) > 1)
+            )
+            SELECT s.id AS site_id, s.name AS site_name, s.is_active,
+                (SELECT COUNT(*)::int FROM network_routes r WHERE r.site_id = s.id${routesScope}) AS routes_total,
+                (SELECT COUNT(*)::int FROM network_routes r WHERE r.site_id = s.id AND r.status = 'healthy'${routesScope}) AS routes_healthy,
+                (SELECT COUNT(*)::int FROM network_routes r WHERE r.site_id = s.id AND r.status = 'partial_outage'${routesScope}) AS routes_partial,
+                (SELECT COUNT(*)::int FROM network_routes r WHERE r.site_id = s.id AND r.status = 'full_outage'${routesScope}) AS routes_outage,
+                (SELECT COUNT(*)::int FROM network_branches b JOIN network_routes r2 ON r2.id = b.route_id WHERE r2.site_id = s.id${branchesScope}) AS branches_count,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND ${baseDev}) AS devices_total,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND ${baseDev} AND d.status = 'online') AS devices_online,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND ${baseDev} AND d.status = 'offline') AS devices_offline,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND ${baseDev} AND d.id IN (SELECT id FROM dup_ids)) AS duplicates,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND d.deleted_at IS NULL AND d.in_review = true${devScope}) AS in_review_count,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND d.deleted_at IS NULL AND d.in_review = false AND d.approval_status = 'pending'${devScope}) AS pending_count,
+                (SELECT COUNT(*)::int FROM devices d WHERE d.site_id = s.id AND ${baseDev} AND d.location_lat IS NOT NULL AND d.location_lng IS NOT NULL) AS with_location
+            FROM sites s
+            WHERE ${siteScope}
+            ORDER BY s.name ASC`, params)).rows;
+
+        const linkedBySite = new Map();
+        const linkedRows = (await query(
+            `SELECT site_id, status, ip_address FROM devices
+             WHERE is_mikrotik_linked = true AND deleted_at IS NULL AND site_id IS NOT NULL ORDER BY id`
+        )).rows;
+        for (const lr of linkedRows) {
+            if (!linkedBySite.has(lr.site_id)) linkedBySite.set(lr.site_id, []);
+            linkedBySite.get(lr.site_id).push(lr);
+        }
+        const siteRouters = (await query(
+            `SELECT id, mikrotik_host FROM sites WHERE mikrotik_enabled = true AND mikrotik_host IS NOT NULL AND mikrotik_host <> ''`
+        )).rows;
+        const siteRouterHost = new Map(siteRouters.map((s) => [s.id, s.mikrotik_host]));
+        const lastSyncRow = (await query(
+            `SELECT finished_at, started_at, status FROM discovery_sync_log ORDER BY started_at DESC LIMIT 1`
+        )).rows[0] || null;
+        const lastSyncAt = lastSyncRow ? (lastSyncRow.finished_at || lastSyncRow.started_at) : null;
+        const lastSyncRecent = Boolean(lastSyncAt && ['success', 'partial'].includes(lastSyncRow.status)
+            && (Date.now() - new Date(lastSyncAt).getTime() < 15 * 60 * 1000));
+
+        const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
+        const rows = siteRows.map((s) => {
+            const routesTotal = Number(s.routes_total || 0);
+            const healthPct = routesTotal ? Math.round((Number(s.routes_healthy || 0) / routesTotal) * 100) : 0;
+            const linked = linkedBySite.get(s.site_id) || [];
+            let routerStatus; let routerHost = null;
+            if (linked.length) {
+                routerStatus = linked.some((d) => d.status === 'online') ? 'متصل' : 'غير متصل';
+                routerHost = linked[0].ip_address;
+            } else if (siteRouterHost.has(s.site_id)) {
+                routerStatus = lastSyncRecent ? 'متصل' : 'غير متصل';
+                routerHost = siteRouterHost.get(s.site_id);
+            } else {
+                routerStatus = 'بدون راوتر مربوط';
+            }
+            const totalDev = Number(s.devices_total || 0);
+            const onlinePct = totalDev ? Math.round((Number(s.devices_online || 0) / totalDev) * 100) : 0;
+            const narrative = `شبكة «${s.site_name}»: حالة اتصال الراوتر ${routerStatus}${routerHost ? ` (${routerHost})` : ''}، وآخر مزامنة ${lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar-EG') : 'لا توجد'}. `
+                + `تضم ${fmtNum(routesTotal)} مسارات (سليمة ${fmtNum(s.routes_healthy)} بنسبة ${healthPct}%`
+                + `${Number(s.routes_partial) ? `، انقطاع جزئي ${fmtNum(s.routes_partial)}` : ''}`
+                + `${Number(s.routes_outage) ? `، انقطاع كامل ${fmtNum(s.routes_outage)}` : ''}) و${fmtNum(s.branches_count)} فروعاً. `
+                + `الأجهزة المسجلة ${fmtNum(totalDev)} منها متصل الآن ${fmtNum(s.devices_online)} (${onlinePct}%) ومنقطع ${fmtNum(s.devices_offline)}، `
+                + `وتوجد ${fmtNum(s.duplicates)} مكررة و${fmtNum(s.in_review_count)} قيد المراجعة و${fmtNum(s.pending_count)} بانتظار الموافقة.`;
+            return {
+                ...s,
+                route_health_pct: healthPct,
+                router_status: routerStatus,
+                router_host: routerHost,
+                last_sync_at: lastSyncAt,
+                narrative,
+            };
+        });
+
+        const sumKey = (k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+        out.sections.network_snapshot = {
+            summary: {
+                sites_count: rows.length,
+                routes_total: sumKey('routes_total'),
+                healthy_routes: sumKey('routes_healthy'),
+                branches_total: sumKey('branches_count'),
+                devices_total: sumKey('devices_total'),
+                devices_online: sumKey('devices_online'),
+                devices_offline: sumKey('devices_offline'),
+                duplicates_total: sumKey('duplicates'),
+                in_review_total: sumKey('in_review_count'),
+                pending_total: sumKey('pending_count'),
+            },
+            rows,
+            narratives: rows.map((r) => r.narrative),
         };
     }
 

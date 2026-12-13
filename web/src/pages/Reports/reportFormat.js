@@ -4,6 +4,7 @@ export const SECTION_OPTIONS = [
   { key: 'devices', label: 'الأجهزة' },
   { key: 'tickets', label: 'البلاغات' },
   { key: 'disconnects', label: 'الأجهزة كثيرة الانقطاع' },
+  { key: 'network_snapshot', label: 'تقرير الشبكات اللحظي' },
   { key: 'sites', label: 'الشبكات/المواقع' },
   { key: 'routes', label: 'المسارات' },
   { key: 'branches', label: 'الفروع' },
@@ -59,6 +60,13 @@ const COLUMN_LABELS = {
     ssid: 'SSID', readings_count: 'القراءات', avg_dbm: 'متوسط dBm', weakest_dbm: 'أضعف dBm',
     strongest_dbm: 'أقوى dBm', last_at: 'آخر قياس',
   },
+  network_snapshot: {
+    site_name: 'الشبكة', router_status: 'حالة اتصال الراوتر', router_host: 'رابط الراوتر', last_sync_at: 'آخر مزامنة',
+    routes_total: 'المسارات', route_health_pct: 'صحة المسارات %', routes_healthy: 'مسارات سليمة',
+    routes_partial: 'انقطاع جزئي', routes_outage: 'انقطاع كامل', branches_count: 'الفروع',
+    devices_total: 'أجهزة مسجلة', devices_online: 'متصل الآن', devices_offline: 'منقطع الآن',
+    duplicates: 'مكررة', in_review_count: 'قيد المراجعة', pending_count: 'بانتظار الموافقة', with_location: 'بها موقع',
+  },
 }
 
 // أعمدة العرض بالترتيب المقصود لكل قسم (تُستكمل بباقي الأعمدة الموجودة في الصفوف)
@@ -75,6 +83,7 @@ const PREFERRED_COLUMNS = {
   discovery: ['started_at', 'status', 'trigger_type', 'routers_ok', 'routers_failed', 'seen_count', 'new_count', 'offline_count', 'finished_at', 'error'],
   tracking: ['full_name', 'username', 'points_count', 'last_at', 'last_battery', 'last_signal_dbm'],
   signal: ['ssid', 'avg_dbm', 'weakest_dbm', 'strongest_dbm', 'readings_count', 'last_at'],
+  network_snapshot: ['site_name', 'router_status', 'routes_total', 'route_health_pct', 'branches_count', 'devices_total', 'devices_online', 'devices_offline', 'duplicates', 'in_review_count', 'pending_count', 'last_sync_at'],
 }
 
 export const SUMMARY_LABELS = {
@@ -87,6 +96,9 @@ export const SUMMARY_LABELS = {
   new_total: 'إجمالي الجديد', offline_total: 'إجمالي المنقطع', success: 'ناجحة', failed: 'فاشلة',
   total_points: 'إجمالي النقاط', active_techs: 'فنيون نشطون',
   total_readings: 'إجمالي القراءات', networks: 'شبكات', weakest_dbm: 'أضعف إشارة dBm',
+  sites_count: 'الشبكات', routes_total: 'المسارات', healthy_routes: 'مسارات سليمة', branches_total: 'الفروع',
+  devices_total: 'أجهزة مسجلة', devices_online: 'متصل الآن', devices_offline: 'منقطع الآن',
+  duplicates_total: 'مكررة', in_review_total: 'قيد المراجعة', pending_total: 'بانتظار الموافقة',
 }
 
 const STATUS_LABELS = {

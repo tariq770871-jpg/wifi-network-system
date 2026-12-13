@@ -4,19 +4,19 @@ import api from '../../services/api'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
-import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin, Unplug, ScrollText, Navigation, Wifi } from 'lucide-react'
+import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin, Unplug, ScrollText, Navigation, Wifi, Radar } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { SECTION_OPTIONS, SUMMARY_LABELS, STATUS_TEXT, columnLabel, sectionColumns, formatCell, formatCount } from './reportFormat'
 
 const SECTION_ICONS = {
-  devices: Router, tickets: Ticket, disconnects: Unplug, sites: Network, routes: GitBranch,
+  devices: Router, tickets: Ticket, disconnects: Unplug, network_snapshot: Radar, sites: Network, routes: GitBranch,
   branches: Workflow, users: Users, map_points: MapPin, audit_logs: ScrollText,
   discovery: RefreshCw, tracking: Navigation, signal: Wifi,
 }
 
 // لون مميز لكل قسم — قالب خاص به في الشاشة والطباعة معاً
 const SECTION_ACCENT = {
-  devices: '#1976D2', tickets: '#7C3AED', disconnects: '#DC2626', sites: '#0891B2',
+  devices: '#1976D2', tickets: '#7C3AED', disconnects: '#DC2626', network_snapshot: '#0F766E', sites: '#0891B2',
   routes: '#4F46E5', branches: '#059669', users: '#475569', map_points: '#D97706',
   audit_logs: '#475569', discovery: '#2563EB', tracking: '#65A30D', signal: '#9333EA',
 }
@@ -119,7 +119,7 @@ export default function ReportBuilder({ currentSiteId }) {
   // NOTE: سقف المواقع في API هو 500 — طلب واحد يجلب كل المواقع لمنشئ التقارير (كان السقف 100)
   const { data: sitesData } = useQuery({ queryKey: ['sites-for-reports'], queryFn: () => sitesApi.getAll({ page:1, limit:500 }).then(r=>r.data) })
   const sites = Array.isArray(sitesData?.items) ? sitesData.items : (Array.isArray(sitesData) ? sitesData : (sitesData?.data?.items || sitesData?.data || []))
-  const [sections, setSections] = useState(['devices', 'tickets', 'disconnects', 'routes', 'branches'])
+  const [sections, setSections] = useState(['devices', 'tickets', 'disconnects', 'network_snapshot', 'routes', 'branches'])
   const [siteId, setSiteId] = useState(currentSiteId || '')
   const [routeId, setRouteId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -285,8 +285,10 @@ export default function ReportBuilder({ currentSiteId }) {
       const rows = val.rows || []
       const cols = sectionColumns(key, rows, 10)
       const summary = val.summary ? `<div class="summary">${Object.entries(val.summary).map(([k, v]) => `<div class="sum-box"><span>${esc(SUMMARY_LABELS[k] || k)}</span><b>${esc(formatCount(v))}</b></div>`).join('')}</div>` : ''
+      const narrativesHtml = (key === 'network_snapshot' && val.narratives?.length)
+        ? `<div class="narr">${val.narratives.map((n) => `<p>${esc(n)}</p>`).join('')}</div>` : ''
       const table = rows.length ? `<table><thead><tr><th>#</th>${cols.map(c => `<th style="background:${accent}">${esc(columnLabel(key, c))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${esc(formatCell(key, c, r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">لا توجد بيانات في هذا القسم</div>'
-      return `<section><h2 style="border-bottom-color:${accent}">${esc(label)} <span class="count" style="color:${accent};background:${accent}1A">${formatCount(rows.length)} سجل</span></h2>${summary}${table}</section>`
+      return `<section><h2 style="border-bottom-color:${accent}">${esc(label)} <span class="count" style="color:${accent};background:${accent}1A">${formatCount(rows.length)} سجل</span></h2>${summary}${narrativesHtml}${table}</section>`
     }).join('')
     const secsList = Object.entries(result.sections || {})
     const kpiParts = [
@@ -298,7 +300,7 @@ export default function ReportBuilder({ currentSiteId }) {
     const devSum = result.sections?.devices?.summary
     if (devSum) kpiParts.push(['إجمالي الأجهزة', formatCount(devSum.total)], ['متصل', formatCount(devSum.online)])
     const kpiHtml = `<div class="kpis">${kpiParts.map(([l, v]) => `<div class="kpi"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>`
-    const css = `@page{size:A4 landscape;margin:12mm}.head{display:flex;align-items:center;gap:12px}.head img{width:46px;height:46px}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.kpis{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.kpi{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 16px;text-align:center;min-width:120px}.kpi span{display:block;color:#475569;font-size:11px}.kpi b{font-size:18px;color:#1d4ed8}.tools{margin:0 0 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tools button{padding:8px 16px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;cursor:pointer;border-radius:8px;font-size:12px;font-weight:bold}.tools button:last-of-type{background:#fff;color:#1d4ed8}.tools span{font-size:12px;color:#555}@media print{.tools{display:none!important}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}.sign{display:flex;justify-content:space-between;margin-top:36px;font-size:12px;color:#334155}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
+    const css = `@page{size:A4 landscape;margin:12mm}.head{display:flex;align-items:center;gap:12px}.head img{width:46px;height:46px}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.kpis{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.kpi{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 16px;text-align:center;min-width:120px}.kpi span{display:block;color:#475569;font-size:11px}.kpi b{font-size:18px;color:#1d4ed8}.tools{margin:0 0 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tools button{padding:8px 16px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;cursor:pointer;border-radius:8px;font-size:12px;font-weight:bold}.tools button:last-of-type{background:#fff;color:#1d4ed8}.tools span{font-size:12px;color:#555}@media print{.tools{display:none!important}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}.sign{display:flex;justify-content:space-between;margin-top:36px;font-size:12px;color:#334155}.narr{background:#f0fdfa;border:1px solid #ccfbf1;border-radius:10px;padding:10px 14px;margin:0 0 12px}.narr p{margin:0 0 6px;font-size:12px;line-height:1.9}.narr p:last-child{margin-bottom:0}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
     win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><div class="tools"><button onclick="window.print()">حفظ كـ PDF / طباعة</button><button onclick="window.close()">إغلاق</button><span>اختر «Save as PDF» من نافذة الطباعة لحفظ الملف أو مشاركته.</span></div><div class="head"><img src="/logo.svg" alt=""/><div><h1>تقرير النظام</h1><div class="meta">نظام إدارة شبكات WiFi — تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}${preparedBy ? ` — أعدّه: ${esc(preparedBy)}` : ''}</div></div></div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${kpiHtml}${body}<div class="sign"><span>توقيع المُعدّ: ____________________</span><span>التاريخ: ____________________</span></div><footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi — ${esc(new Date().toLocaleDateString('ar-EG'))}</footer></body></html>`)
     win.document.close(); win.focus(); win.print()
   }
@@ -499,6 +501,13 @@ export default function ReportBuilder({ currentSiteId }) {
                   <span>{label}</span>
                   <span className="text-xs text-gray-500">{formatCount((val.rows || []).length)} سجل (عرض أول 20)</span>
                 </div>
+                {key === 'network_snapshot' && val.narratives?.length > 0 && (
+                  <div className="px-4 py-3 space-y-1.5 bg-teal-50/60 dark:bg-teal-500/5 border-b border-gray-100 dark:border-gray-700/50">
+                    {val.narratives.map((n, i) => (
+                      <p key={i} className="text-xs leading-relaxed text-gray-700 dark:text-gray-200">{n}</p>
+                    ))}
+                  </div>
+                )}
                 {rows.length === 0 ? <div className="p-4 text-sm text-gray-500">لا توجد بيانات</div> : (
                   <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
                     <table className="w-full text-xs text-right min-w-[700px]">
