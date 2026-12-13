@@ -91,4 +91,24 @@ const SORT_OPTIONS = [
 
 // FEATURE: فتح واجهة الجهاز في المتصفح (للإدارة/الدعم فقط) — لا يظهر للفني
 
-export { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, DEVICE_FILTER_OPTIONS, INTERVAL_FALLBACK, SORT_FIELD_LABELS, SORT_OPTIONS, NewBadge, PendingBadge }
+// السطر الفرعي تحت اسم الجهاز في القوائم/البطاقات: عميل المنزلي، ثم تركيب الخارجي، وإلا النوع/الموديل
+function DeviceSubline({ d }) {
+  if (d.is_home_device) {
+    const customer = [d.customer_name, d.customer_phone].filter(Boolean).join(' • ')
+    if (customer) {
+      return <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate" title="بيانات العميل (جهاز منزلي)">{customer}</div>
+    }
+  }
+  if (d.is_external_device === true) {
+    const inst = [
+      d.installed_at ? `رُكّب ${new Date(d.installed_at).toLocaleDateString('ar-EG')}` : null,
+      d.installed_by_name || null,
+    ].filter(Boolean).join(' • ')
+    if (inst) {
+      return <div className="text-[10px] font-semibold text-orange-600 dark:text-orange-400 truncate" title="بيانات التركيب (جهاز خارجي)">{inst}</div>
+    }
+  }
+  return <div className="text-[10px] text-gray-400 dark:text-gray-500">{TYPE_LABELS[d.device_type]}{d.model ? ` · ${d.model}` : ''}</div>
+}
+
+export { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, DEVICE_FILTER_OPTIONS, INTERVAL_FALLBACK, SORT_FIELD_LABELS, SORT_OPTIONS, NewBadge, PendingBadge, DeviceSubline }

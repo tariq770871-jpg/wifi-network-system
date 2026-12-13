@@ -291,6 +291,7 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
           {isAdmin && d.approval_status !== 'pending' && (
             <div className="flex gap-2 flex-wrap pt-2 border-t border-gray-100 dark:border-gray-700/50">
               {/* FEATURE: قسم الصيانة — كل إجراءات المرشح/الإتمام/التصنيف المنزلي في مكان واحد */}
+              <div className="w-full text-xs font-bold text-gray-500 dark:text-gray-400">إجراءات الجهاز</div>
               {(d.maintenance_candidate || d.maintenance_at) && (
                 <div className="w-full flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400">
                   <Wrench size={13} /> قسم الصيانة
@@ -356,12 +357,14 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
                   <MapPin size={14} /> {d.is_external_device === true ? 'إزالة الخارجي' : 'تعيين خارجي'}
                 </button>
               )}
-              <button onClick={onEdit} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium bg-primary text-white hover:opacity-90 transition-opacity">
-                <Pencil size={14} /> تعديل
-              </button>
-              <button onClick={onDelete} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium text-red-500 border border-red-200 dark:border-red-500/30 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors">
-                <Trash2 size={14} /> حذف
-              </button>
+              <div className="w-full flex gap-2 pt-1">
+                <button onClick={onEdit} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium bg-primary text-white shadow-sm hover:opacity-90 active:scale-[0.98] transition">
+                  <Pencil size={14} /> تعديل
+                </button>
+                <button onClick={onDelete} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium text-red-500 border border-red-200 dark:border-red-500/30 shadow-sm hover:bg-red-50 dark:hover:bg-red-500/10 active:scale-[0.98] transition">
+                  <Trash2 size={14} /> حذف
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -42,7 +42,7 @@ function SortableHeader({ field, label, sort, onSort }) {
 
 /** إجراءات الجهاز مشتركة بين البطاقات والقوائم */
 function DeviceActions({ d, isAdmin, canReview, onEdit, onDelete, onConfirm, onIgnore, onSetHome, onResume, onApprove, onReject, onPing, approvePending, rejectPending, ignorePending, homePending, resumePending, inTable = false }) {
-  const btnCls = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors'
+  const btnCls = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-all shadow-sm active:scale-[0.97]'
   return (
     <div
       className={`flex items-center gap-1.5 flex-wrap ${inTable ? '' : 'mt-3 pt-3 border-t border-gray-100 dark:border-gray-700/50'}`}

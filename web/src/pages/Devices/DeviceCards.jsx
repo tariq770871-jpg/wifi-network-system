@@ -1,6 +1,6 @@
 import { Router, GitBranch, Hash, UserRound, Wifi, Radio, Inbox, MapPin, ClipboardList } from 'lucide-react'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
-import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, NewBadge, PendingBadge } from './DeviceBadges'
+import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, NewBadge, PendingBadge, DeviceSubline } from './DeviceBadges'
 import { DeviceActions } from './DeviceActions'
 
 export default function DeviceCards({ devices, selectedIds, toggleSelected, openDeviceDetails, isAdmin, canReview, openEditForm, handlePingDevice, requestDelete, handleConfirm, handleIgnore, handleSetHome, handleResume, handleApprove, handleReject, approveMutation, rejectMutation, ignoreMutation, homeMutation, resumeMutation }) {
@@ -26,7 +26,7 @@ export default function DeviceCards({ devices, selectedIds, toggleSelected, open
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-bold text-sm text-gray-900 dark:text-white truncate">{d.name}</h3>
-                    <p className="text-xs text-gray-400 dark:text-gray-500">{TYPE_LABELS[d.device_type]}{d.model ? ` · ${d.model}` : ''}</p>
+                    <DeviceSubline d={d} />
                     {d.site_name && (
                       <p className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">{d.site_name}</p>
                     )}

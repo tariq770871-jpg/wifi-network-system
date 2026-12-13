@@ -1,5 +1,5 @@
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
-import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, DISCOVERY_BADGES, NewBadge, PendingBadge } from './DeviceBadges'
+import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, DISCOVERY_BADGES, NewBadge, PendingBadge, DeviceSubline } from './DeviceBadges'
 import { SortableHeader, DeviceActions } from './DeviceActions'
 
 export default function DeviceTable({ devices, sort, handleSort, allSelected, selectedIds, setSelectedIds, toggleSelected, openDeviceDetails, isAdmin, canReview, openEditForm, handlePingDevice, requestDelete, handleConfirm, handleIgnore, handleSetHome, handleResume, handleApprove, handleReject, approveMutation, rejectMutation, ignoreMutation, homeMutation, resumeMutation }) {
@@ -38,7 +38,7 @@ export default function DeviceTable({ devices, sort, handleSort, allSelected, se
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="font-bold text-gray-900 dark:text-white">{d.name}</div>
-                    <div className="text-[10px] text-gray-400 dark:text-gray-500">{TYPE_LABELS[d.device_type]}{d.model ? ` · ${d.model}` : ''}</div>
+                    <DeviceSubline d={d} />
                   </td>
                   <td className="px-3 py-2.5">
                     <StatusBadge size="sm" tone={toneForStatus(d.status)}>{STATUS_LABELS[d.status]}</StatusBadge>
