@@ -5,6 +5,7 @@ export const reportsApi = {
   getTechnicians: (params) => api.get('/reports/technicians', { params }),
   getTechnicianWorkload: (params) => api.get('/reports/technician-workload', { params }),
   getBuilder: (params) => api.get('/reports/builder', { params }),
+  getDisconnectTimeline: (params) => api.get('/reports/disconnect-timeline', { params }),
   // التقارير المجدولة (توليد خادمي دوري)
   listScheduled: () => api.get('/reports/scheduled'),
   createScheduled: (data) => api.post('/reports/scheduled', data),

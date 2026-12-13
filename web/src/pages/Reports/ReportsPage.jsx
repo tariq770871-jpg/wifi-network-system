@@ -4,7 +4,7 @@ import { reportsApi } from '../../services/reports.service'
 import { sitesApi } from '../../services/sites.service'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
-import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Inbox, Sparkles, CalendarClock } from 'lucide-react'
+import { Users, Ticket, TrendingUp, Award, BarChart3, PieChart as PieIcon, Inbox, Sparkles, CalendarClock, Unplug } from 'lucide-react'
 import StatCard from '../../components/StatCard'
 import ReportBuilder from './ReportBuilder'
 import ScheduledReports from './ScheduledReports'
@@ -50,6 +50,15 @@ export default function ReportsPage() {
     { key: 'scheduled', label: 'التقارير المجدولة', icon: CalendarClock },
     { key: 'stats', label: 'الإحصائيات والرسوم', icon: BarChart3 },
   ]
+
+  const [timelineDays, setTimelineDays] = useState(30)
+  const { data: timelineRaw } = useQuery({
+    queryKey: ['disconnect-timeline', timelineDays],
+    queryFn: () => reportsApi.getDisconnectTimeline({ days: timelineDays }),
+    enabled: activeTab === 'stats',
+  })
+  const timeline = timelineRaw?.data?.series || []
+  const timelineHasData = timeline.some((d) => (d.offline_events || 0) > 0 || (d.online_events || 0) > 0)
 
   const totalTickets = tickets.reduce((sum, t) => sum + parseInt(t.count || 0), 0)
   const pieData = tickets.map(t => ({
@@ -208,6 +217,59 @@ export default function ReportsPage() {
             </>
           )}
         </div>
+      </div>
+
+      {/* Disconnect Timeline */}
+      <div className="card p-6 animate-fade-in [animation-delay:250ms]">
+        <div className="flex items-center gap-3 mb-6 flex-wrap">
+          <div className="gradient-red p-2 rounded-lg text-white">
+            <Unplug size={18} />
+          </div>
+          <h2 className="text-base font-bold text-gray-900 dark:text-white">الرسم الزمني للانقطاعات</h2>
+          <div className="flex gap-1.5 mr-auto">
+            {[{ v: 7, l: 'آخر 7 أيام' }, { v: 30, l: 'آخر 30 يوم' }, { v: 90, l: 'آخر 90 يوم' }].map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                onClick={() => setTimelineDays(o.v)}
+                aria-pressed={timelineDays === o.v}
+                className={timelineDays === o.v
+                  ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white'
+                  : 'px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}
+              >
+                {o.l}
+              </button>
+            ))}
+          </div>
+        </div>
+        {!timelineHasData ? (
+          <div className="h-[260px] flex flex-col items-center justify-center gap-2">
+            <Inbox size={32} className="text-gray-300 dark:text-gray-600" />
+            <p className="text-sm text-gray-400 dark:text-gray-500">لا أحداث انقطاع مسجلة في هذه الفترة بعد</p>
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height={280}>
+            <BarChart data={timeline}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+              <XAxis
+                dataKey="date"
+                tickFormatter={(v) => v ? new Date(v).toLocaleDateString('ar-SA', { day: 'numeric', month: 'short' }) : ''}
+                axisLine={false}
+                tickLine={false}
+                fontSize={12}
+              />
+              <YAxis allowDecimals={false} axisLine={false} tickLine={false} fontSize={12} />
+              <Tooltip
+                formatter={(value, name) => [value, name]}
+                labelFormatter={(label) => label ? new Date(label).toLocaleDateString('ar-SA') : ''}
+                contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+              />
+              <Legend />
+              <Bar dataKey="offline_events" name="انقطاعات" fill="#DC2626" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="online_events" name="عودات" fill="#059669" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
       </div>
 
       {/* Technicians Performance Table */}

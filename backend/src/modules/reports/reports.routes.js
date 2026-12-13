@@ -25,6 +25,9 @@ router.get('/builder', [
     dateCheck('from', 'تاريخ من'),
     dateCheck('to', 'تاريخ إلى'),
 ], validateRequest, authenticate, authorize('admin', 'support'), reports.buildReport);
+router.get('/disconnect-timeline', [
+    query('days').optional().isInt({ min: 1, max: 90 }).withMessage('عدد الأيام يجب أن يكون بين 1 و90'),
+], validateRequest, authenticate, authorize('admin', 'support'), reports.getDisconnectTimeline);
 
 // التقارير المجدولة — توليد خادمي دوري + نتيجة محفوظة (admin/support كمنشئ التقارير)
 const scheduledGuards = [authenticate, authorize('admin', 'support')];

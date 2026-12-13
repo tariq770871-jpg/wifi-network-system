@@ -377,5 +377,24 @@ const getScheduledResult = async (req, res) => {
     }
 };
 
-module.exports = { getDashboardStats, getTechnicianPerformance, getTechnicianWorkload, buildReport, listScheduled, createScheduled, updateScheduled, deleteScheduled, runScheduledNow, getScheduledResult };
+const getDisconnectTimeline = async (req, res) => {
+    try {
+        const days = Math.min(90, Math.max(1, parseInt(req.query.days, 10) || 30));
+        const rows = (await query(`
+            WITH series AS (
+                SELECT generate_series((CURRENT_DATE - ($1::int - 1)), CURRENT_DATE, INTERVAL '1 day')::date AS day
+            )
+            SELECT s.day::text AS date,
+                (SELECT COUNT(*)::int FROM device_disconnect_events e WHERE e.event_type = 'offline' AND e.occurred_at >= s.day AND e.occurred_at < s.day + INTERVAL '1 day') AS offline_events,
+                (SELECT COUNT(*)::int FROM device_disconnect_events e WHERE e.event_type = 'online' AND e.occurred_at >= s.day AND e.occurred_at < s.day + INTERVAL '1 day') AS online_events,
+                (SELECT COUNT(DISTINCT e.device_id)::int FROM device_disconnect_events e WHERE e.event_type = 'offline' AND e.occurred_at >= s.day AND e.occurred_at < s.day + INTERVAL '1 day') AS affected_devices
+            FROM series s
+            ORDER BY s.day ASC`, [days])).rows;
+        success(res, { days, series: rows });
+    } catch (err) {
+        error(res, err.message, 500);
+    }
+};
+
+module.exports = { getDashboardStats, getTechnicianPerformance, getTechnicianWorkload, getDisconnectTimeline, buildReport, listScheduled, createScheduled, updateScheduled, deleteScheduled, runScheduledNow, getScheduledResult };
 

@@ -1,3 +1,5 @@
+const request = require('supertest');
+const { app } = require('../src/app');
 const { query } = require('../src/shared/db');
 const { buildReportData } = require('../src/modules/reports/reports.service');
 const { createAuthenticatedUser } = require('./helpers/auth');
@@ -155,4 +157,52 @@ describe('Disconnect report + universal sections', () => {
             if (siteId) await query('DELETE FROM sites WHERE id = $1', [siteId]).catch(() => {});
         }
     }, 90000);
+
+    test('disconnect timeline endpoint buckets events per day within range', async () => {
+        const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tl' });
+        const stamp = Date.now();
+        const H = 3600 * 1000;
+        const now = Date.now();
+        const iso = (ms) => new Date(ms).toISOString();
+        let deviceId;
+        try {
+            const dev = await query(
+                `INSERT INTO devices (name, status, mac_address, ip_address, first_seen_at, last_seen)
+                 VALUES ($1, 'online', $2, $3, $4, $5) RETURNING id`,
+                [`tl-dev-${stamp}`,
+                 (stamp * 10 + 9).toString(16).padStart(12, '0').slice(-12).toUpperCase().match(/.{2}/g).join(':'),
+                 `10.95.${stamp % 200}.9`, iso(now - 30 * 24 * H), iso(now - 10 * 60000)]
+            );
+            deviceId = dev.rows[0].id;
+            const ev = async (type, atMs) => query(
+                `INSERT INTO device_disconnect_events (device_id, event_type, occurred_at, source) VALUES ($1,$2,$3,'test-timeline')`,
+                [deviceId, type, iso(atMs)]
+            );
+            await ev('offline', now - 2 * 24 * H);
+            await ev('online', now - 2 * 24 * H + H);
+            await ev('offline', now - 20 * 60000);
+            await ev('offline', now - 20 * 24 * H); // خارج نطاق 7 أيام
+
+            const res = await request(app)
+                .get('/api/reports/disconnect-timeline?days=7')
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(res.status).toBe(200);
+            const series = res.body.data.series;
+            expect(series).toHaveLength(7);
+            const totalOffline = series.reduce((a, d) => a + d.offline_events, 0);
+            expect(totalOffline).toBeGreaterThanOrEqual(2);
+            const twoDaysAgo = iso(now - 2 * 24 * H).slice(0, 10);
+            const bucket = series.find((d) => d.date === twoDaysAgo);
+            expect(bucket).toBeTruthy();
+            expect(bucket.offline_events).toBeGreaterThanOrEqual(1);
+            expect(bucket.online_events).toBeGreaterThanOrEqual(1);
+
+            const bad = await request(app)
+                .get('/api/reports/disconnect-timeline?days=999')
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(bad.status).toBe(400);
+        } finally {
+            if (deviceId) await query('DELETE FROM devices WHERE id = $1', [deviceId]).catch(() => {});
+        }
+    }, 60000);
 });
