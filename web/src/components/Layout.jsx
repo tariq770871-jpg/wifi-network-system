@@ -21,6 +21,7 @@ import { ConnectionBadge, ConnectionBanner } from './ConnectionStatus'
 import GlobalSearch from './GlobalSearch'
 // FEATURE: مؤشر مزامنة مدمج (التفاصيل عند التحويم فقط)
 import SyncIndicator from './SyncIndicator'
+import { formatTime } from '../utils/formatDate'
 
 const THEME_KEY = 'theme'
 const NOTIF_KEY = 'wifi_notifications'
@@ -257,7 +258,7 @@ export default function Layout() {
   }
 
   const addNotification = useCallback((message, link = null) => {
-    setNotifications(prev => [{ id: Date.now() + Math.random(), text: message, read: false, link, time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' }) }, ...prev].slice(0, 50))
+    setNotifications(prev => [{ id: Date.now() + Math.random(), text: message, read: false, link, time: formatTime(new Date()) }, ...prev].slice(0, 50))
   }, [])
 
   // صندوق الإشعارات يبقى بعد تحديث الصفحة — نفس فكرة اختيار الشبكة المحفوظ
@@ -593,14 +594,14 @@ export default function Layout() {
                 <Menu size={20} />
               </button>
             )}
-            <h2 className="text-sm sm:text-base font-bold text-gray-900 dark:text-white truncate min-w-0">
-              {currentPage?.label || 'الرئيسية'}
-            </h2>
+            <span aria-hidden="true" className="hidden sm:block text-sm sm:text-base font-bold text-gray-900 dark:text-white truncate min-w-0">
+              {currentPage ? t(currentPage.labelKey) : t('nav.home')}
+            </span>
             {/* FEATURE: مبدّل الشبكات — يفلتر البلاغات والأجهزة في كل الصفحات */}
             <div className="shrink-0"><SiteSwitcher /></div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             {/* FEATURE: بحث عام سريع — جهاز/مستخدم/شبكة/بلاغ من مكان واحد */}
             <GlobalSearch />
             {/* FEATURE: حالة الاتصال — متصل / بطيء / غير متصل */}
@@ -635,7 +636,7 @@ export default function Layout() {
             </div>
 
             {/* User avatar (header) */}
-            <div className="flex items-center gap-2.5 pr-2 border-r border-gray-200 dark:border-gray-700 mr-1">
+            <div className="hidden sm:flex items-center gap-2.5 pr-2 border-r border-gray-200 dark:border-gray-700 mr-1">
               <div className="w-8 h-8 rounded-lg gradient-primary text-white flex items-center justify-center text-xs font-bold shadow-sm">
                 {user?.full_name?.[0] || 'U'}
               </div>

@@ -8,6 +8,7 @@ import { useSiteStore } from '../../hooks/useSiteStore'
 import { STALE } from '../../lib/queryTimes'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TableSkeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
 import { Search, Filter, Ticket, Inbox, Loader2, UserPlus, UserCheck, Plus, X, Play, CheckCircle2, AlertCircle, Network } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -386,13 +387,11 @@ export default function TicketsPage() {
         {isLoading ? (
           <TableSkeleton rows={6} />
         ) : filteredTickets.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">
-              <Inbox size={28} className="text-gray-400 dark:text-gray-500" />
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 font-medium">لا توجد بلاغات</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500">لم يتم العثور على بلاغات مطابقة</p>
-          </div>
+          <EmptyState
+            icon={Inbox}
+            title="لا توجد بلاغات"
+            description="لم يتم العثور على بلاغات مطابقة"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px]">

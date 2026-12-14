@@ -1,5 +1,7 @@
 // طبقة عرض التقارير — ترجمة وتنسيق وترتيب أعمدة (لا منطق بيانات)
 // تُستعمل في المنشئ (عرض الشاشة + CSV + الطباعة) والتقارير المجدولة
+import { formatDateTime } from '../../utils/formatDate'
+
 export const SECTION_OPTIONS = [
   { key: 'devices', label: 'الأجهزة' },
   { key: 'tickets', label: 'البلاغات' },
@@ -143,7 +145,7 @@ export function formatCell(section, key, value) {
   if (key === 'trigger_type') return value === 'auto' ? 'تلقائي' : value === 'manual' ? 'يدوي' : String(value)
   if (/(_at|since)$/.test(key) || key === 'date') {
     const d = new Date(value)
-    if (!Number.isNaN(d.getTime())) return d.toLocaleString('ar-EG')
+    if (!Number.isNaN(d.getTime())) return formatDateTime(d)
   }
   if (typeof value === 'number') return value.toLocaleString('en-US')
   return String(value)

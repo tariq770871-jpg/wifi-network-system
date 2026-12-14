@@ -9,6 +9,7 @@ import StatCard from '../../components/StatCard'
 import ReportBuilder from './ReportBuilder'
 import ScheduledReports from './ScheduledReports'
 import { Skeleton, TableSkeleton } from '../../components/Skeleton'
+import { formatDate, formatDateTime, formatDayMonth } from '../../utils/formatDate'
 
 const COLORS = ['#4CAF50', '#FF9800', '#2196F3', '#9C27B0', '#F44336']
 
@@ -147,7 +148,7 @@ export default function ReportsPage() {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tickFormatter={(date) => date ? new Date(date).toLocaleDateString('ar-SA', { day: 'numeric', month: 'short' }) : ''}
+                  tickFormatter={(date) => date ? formatDayMonth(date) : ''}
                   axisLine={false}
                   tickLine={false}
                   fontSize={12}
@@ -155,7 +156,7 @@ export default function ReportsPage() {
                 <YAxis axisLine={false} tickLine={false} fontSize={12} />
                 <Tooltip
                   formatter={(value) => [value, 'عدد البلاغات']}
-                  labelFormatter={(label) => label ? new Date(label).toLocaleDateString('ar-SA') : ''}
+                  labelFormatter={(label) => label ? formatDate(label) : ''}
                   contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                 />
                 <Bar dataKey="count" fill="#1976D2" radius={[6, 6, 0, 0]} />
@@ -253,7 +254,7 @@ export default function ReportsPage() {
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis
                 dataKey="date"
-                tickFormatter={(v) => v ? new Date(v).toLocaleDateString('ar-SA', { day: 'numeric', month: 'short' }) : ''}
+                tickFormatter={(v) => v ? formatDayMonth(v) : ''}
                 axisLine={false}
                 tickLine={false}
                 fontSize={12}
@@ -261,7 +262,7 @@ export default function ReportsPage() {
               <YAxis allowDecimals={false} axisLine={false} tickLine={false} fontSize={12} />
               <Tooltip
                 formatter={(value, name) => [value, name]}
-                labelFormatter={(label) => label ? new Date(label).toLocaleDateString('ar-SA') : ''}
+                labelFormatter={(label) => label ? formatDate(label) : ''}
                 contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
               />
               <Legend />
@@ -383,7 +384,7 @@ export default function ReportsPage() {
                 <div key={d.id} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{d.name || ('جهاز #' + d.id)}{d.device_number ? (' — ' + d.device_number) : ''}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{d.site_name || 'بدون شبكة'} {d.last_seen ? ('• آخر ظهور: ' + new Date(d.last_seen).toLocaleString('ar-EG')) : ''}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{d.site_name || 'بدون شبكة'} {d.last_seen ? ('• آخر ظهور: ' + formatDateTime(d.last_seen)) : ''}</p>
                   </div>
                   <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-full ${d.maintenance_at ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'}`}>{d.maintenance_at ? 'قيد الصيانة' : 'أوفلاين'}</span>
                 </div>

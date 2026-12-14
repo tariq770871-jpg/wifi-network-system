@@ -2,6 +2,7 @@ import { Router, GitBranch, Hash, UserRound, Wifi, Radio, Inbox, MapPin, Clipboa
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, NewBadge, PendingBadge, DeviceSubline } from './DeviceBadges'
 import { DeviceActions } from './DeviceActions'
+import { formatDate } from '../../utils/formatDate'
 
 export default function DeviceCards({ devices, selectedIds, toggleSelected, openDeviceDetails, isAdmin, canReview, openEditForm, handlePingDevice, requestDelete, handleConfirm, handleIgnore, handleSetHome, handleResume, handleApprove, handleReject, approveMutation, rejectMutation, ignoreMutation, homeMutation, resumeMutation }) {
   return (
@@ -102,7 +103,7 @@ export default function DeviceCards({ devices, selectedIds, toggleSelected, open
                   </div>
                 )}
                 {d.installed_at && (
-                  <div className="flex items-center gap-1.5"><ClipboardList size={11} /> رُكّب في {new Date(d.installed_at).toLocaleDateString('ar-SA')}</div>
+                  <div className="flex items-center gap-1.5"><ClipboardList size={11} /> رُكّب في {formatDate(d.installed_at)}</div>
                 )}
               </div>
 

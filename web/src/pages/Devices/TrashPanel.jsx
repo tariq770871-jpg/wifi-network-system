@@ -3,7 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
 import { RotateCcw, Trash2, RefreshCw, AlertTriangle } from 'lucide-react'
 import { TableSkeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
 import toast from 'react-hot-toast'
+import { formatDateTime } from '../../utils/formatDate'
 
 export default function TrashPanel() {
   const qc = useQueryClient()
@@ -92,10 +94,11 @@ export default function TrashPanel() {
             <button type="button" onClick={() => refetch()} className="mt-3 px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700">إعادة المحاولة</button>
           </div>
         ) : rows.length === 0 ? (
-          <div className="p-10 text-center text-gray-500 dark:text-gray-400">
-            <AlertTriangle size={28} className="mx-auto mb-2 opacity-50" />
-            لا توجد أجهزة في سلة المهملات
-          </div>
+          <EmptyState
+            icon={Trash2}
+            title="لا توجد أجهزة في سلة المهملات"
+            description="الأجهزة المحذوفة تظهر هنا ويمكن استعادتها"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-xs text-right">
@@ -118,7 +121,7 @@ export default function TrashPanel() {
                     <td className="px-3 py-2 font-mono text-gray-700 dark:text-gray-300">{d.ip_address || '—'}</td>
                     <td className="px-3 py-2 text-gray-700 dark:text-gray-300">{d.customer_name || '—'}</td>
                     <td className="px-3 py-2 text-gray-700 dark:text-gray-300">{d.customer_phone || '—'}</td>
-                    <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.deleted_at ? new Date(d.deleted_at).toLocaleString('ar-EG') : '—'}</td>
+                    <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.deleted_at ? formatDateTime(d.deleted_at) : '—'}</td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
                         <button

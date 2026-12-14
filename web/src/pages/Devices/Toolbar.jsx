@@ -2,6 +2,7 @@ import { CalendarCheck, Bell, RefreshCw, Download, FileText, ChevronDown, Plus, 
 import toast from 'react-hot-toast'
 import { downloadCSV } from '../../utils/csv'
 import { TYPE_LABELS, STATUS_LABELS, SOURCE_BADGES, DISCOVERY_BADGES, INTERVAL_FALLBACK } from './DeviceBadges'
+import { formatDateTime } from '../../utils/formatDate'
 
 export default function Toolbar({ disc, isAdmin, settingsMutation, onlineCount, offlineCount, deviceFilter, setDeviceFilter, monthlyInstallsCount, canReview, pendingApprovalCount, syncMutation, devices, selectedIds, pdfMenuOpen, setPdfMenuOpen, setSelectMenuOpen, setBulkMenuOpen, exportDevicesPdf, exportAllPdfPending, user, setFormTarget }) {
   return (
@@ -16,7 +17,7 @@ export default function Toolbar({ disc, isAdmin, settingsMutation, onlineCount, 
             <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
               {disc.sync_running
                 ? 'جلب تلقائي جارٍ من MikroTik...'
-                : `آخر جلب من MikroTik: ${new Date(disc.last_sync.finished_at).toLocaleString('ar-EG')}`}
+                : `آخر جلب من MikroTik: ${formatDateTime(disc.last_sync.finished_at)}`}
               {!disc.sync_running && disc.last_sync.seen_count != null ? ` — ${disc.last_sync.seen_count} جهاز ظاهر` : ''}
               {disc.interval && disc.interval !== 'off'
                 ? ` — ${disc.interval_options?.find((o) => o.value === disc.interval)?.label || `تلقائي كل ${disc.interval_seconds || disc.interval_minutes} ${disc.interval_seconds ? 'ثانية' : 'دقيقة'}`}`

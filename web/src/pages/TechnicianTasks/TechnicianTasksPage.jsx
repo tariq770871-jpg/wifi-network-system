@@ -10,6 +10,7 @@ import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { CardsSkeleton } from '../../components/Skeleton'
 import { ClipboardList, Wrench, Inbox, UserRound, Plus, Phone } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { formatDate } from '../../utils/formatDate'
 
 const STATUS_LABELS = {
   pending: 'قيد الانتظار',
@@ -223,7 +224,7 @@ export default function TechnicianTasksPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-gray-900 dark:text-white truncate">{d.name}</span>
-                      <span className="text-[11px] text-gray-400 tnum">{d.maintenance_at ? new Date(d.maintenance_at).toLocaleDateString('ar-SA') : ''}</span>
+                      <span className="text-[11px] text-gray-400 tnum">{d.maintenance_at ? formatDate(d.maintenance_at) : ''}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-1 text-[11px] text-gray-500 dark:text-gray-400 flex-wrap">
                       {d.site_name && <span>{d.site_name}</span>}

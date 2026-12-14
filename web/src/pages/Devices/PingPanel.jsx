@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { devicesApi } from '../../services/devices.service'
 import toast from 'react-hot-toast'
+import { formatTime } from '../../utils/formatDate'
 
 // FEATURE: تبويب النبض/Ping — تنفيذ نبض من الراوتر (Winbox-like)
 // يدعم: ping يدوي/جهاز + اختيار راوتر + مدة/دقة + مراقبة مستمرة (سجل/إيقاف يدوي)
@@ -248,7 +249,7 @@ export default function PingPanel() {
               <div className="text-xs text-gray-500 dark:text-gray-400">لا يوجد سجل بعد.</div>
             ) : monitorLog.map((e, i) => (
               <div key={i} className={`text-xs font-mono ${e.kind === 'bad' ? 'text-red-600 dark:text-red-400' : e.kind === 'ok' ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-300'}`}>
-                [{new Date(e.ts).toLocaleTimeString('ar-EG')}] {e.text}
+                [{formatTime(e.ts)}] {e.text}
               </div>
             ))}
           </div>

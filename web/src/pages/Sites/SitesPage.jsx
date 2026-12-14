@@ -5,6 +5,7 @@ import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import EmptyState from '../../components/EmptyState'
 import { ListSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
 import { Network, Plus, Pencil, Trash2, X, Loader2, Inbox, Ticket, Router, MapPin, Eye, Radio } from 'lucide-react'
@@ -309,14 +310,12 @@ export default function SitesPage() {
       {isLoading ? (
         <ListSkeleton rows={5} />
       ) : sites.length === 0 ? (
-        <div className="card p-12 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center mx-auto mb-3">
-            <Inbox size={28} className="text-gray-400 dark:text-gray-500" />
-          </div>
-          <p className="text-gray-600 dark:text-gray-400 font-medium">لا توجد شبكات بعد</p>
-          <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
-            {isAdmin ? 'أضف أول شبكة لتتمكن من تجميع البلاغات والأجهزة حسب الموقع' : 'لم ينشئ المدير أي شبكات بعد'}
-          </p>
+        <div className="card">
+          <EmptyState
+            icon={Inbox}
+            title="لا توجد شبكات بعد"
+            description={isAdmin ? 'أضف أول شبكة لتتمكن من تجميع البلاغات والأجهزة حسب الموقع' : 'لم ينشئ المدير أي شبكات بعد'}
+          />
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

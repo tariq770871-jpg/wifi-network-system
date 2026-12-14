@@ -5,7 +5,9 @@ import { sitesApi } from '../../services/sites.service'
 import { networkRoutesApi } from '../../services/network-routes.service'
 import { RefreshCw, AlertTriangle, ClipboardCheck, LogOut, Link2, X, Trash2 } from 'lucide-react'
 import { TableSkeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
 import toast from 'react-hot-toast'
+import { formatDateTime } from '../../utils/formatDate'
 
 const statusLabel = (s) => {
   if (s === 'online') return 'متصل'
@@ -147,10 +149,11 @@ export default function ReviewPanel({ canDelete = false }) {
             <button type="button" onClick={() => refetch()} className="mt-3 px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700">إعادة المحاولة</button>
           </div>
         ) : rows.length === 0 ? (
-          <div className="p-10 text-center text-gray-500 dark:text-gray-400">
-            <AlertTriangle size={28} className="mx-auto mb-2 opacity-50" />
-            لا توجد أجهزة في المراجعة
-          </div>
+          <EmptyState
+            icon={ClipboardCheck}
+            title="لا توجد أجهزة في المراجعة"
+            description="كل الأجهزة المكتشفة تمت مراجعتها"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-xs text-right">
@@ -179,7 +182,7 @@ export default function ReviewPanel({ canDelete = false }) {
                       </span>
                     </td>
                     <td className="px-3 py-2 text-gray-700 dark:text-gray-300">{d.discovered_from || d.source_router || '—'}</td>
-                    <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'}</td>
+                    <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.last_seen ? formatDateTime(d.last_seen) : '—'}</td>
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{d.site_name || d.route_name || '—'}</td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-1.5 flex-wrap">

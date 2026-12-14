@@ -1,3 +1,5 @@
+import { formatDate } from '../../utils/formatDate'
+
 const TYPE_LABELS = {
   router: 'راوتر', switch: 'سويتش', access_point: 'نقطة وصول', antenna: 'هوائي', other: 'أخرى',
 }
@@ -16,7 +18,7 @@ const SOURCE_BADGES = {
 // FEATURE: شارة «جديد» تظهر من أول ظهور للجهاز وتبقى 7 أيام (تحسبها قاعدة البيانات)
 function NewBadge({ until, compact = false }) {
   const title = until
-    ? `ظهر الجهاز أول مرة — تبقى شارة «جديد» حتى ${new Date(until).toLocaleDateString('ar-EG')}`
+    ? `ظهر الجهاز أول مرة — تبقى شارة «جديد» حتى ${formatDate(until)}`
     : 'ظهر الجهاز أول مرة — شارة «جديد» لمدة 7 أيام'
   return (
     <span
@@ -101,7 +103,7 @@ function DeviceSubline({ d }) {
   }
   if (d.is_external_device === true) {
     const inst = [
-      d.installed_at ? `رُكّب ${new Date(d.installed_at).toLocaleDateString('ar-EG')}` : null,
+      d.installed_at ? `رُكّب ${formatDate(d.installed_at)}` : null,
       d.installed_by_name || null,
     ].filter(Boolean).join(' • ')
     if (inst) {

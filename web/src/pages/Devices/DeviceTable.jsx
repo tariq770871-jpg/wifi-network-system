@@ -1,6 +1,7 @@
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, DISCOVERY_BADGES, NewBadge, PendingBadge, DeviceSubline } from './DeviceBadges'
 import { SortableHeader, DeviceActions } from './DeviceActions'
+import { formatDateTime } from '../../utils/formatDate'
 
 export default function DeviceTable({ devices, sort, handleSort, allSelected, selectedIds, setSelectedIds, toggleSelected, openDeviceDetails, isAdmin, canReview, openEditForm, handlePingDevice, requestDelete, handleConfirm, handleIgnore, handleSetHome, handleResume, handleApprove, handleReject, approveMutation, rejectMutation, ignoreMutation, homeMutation, resumeMutation }) {
   return (
@@ -47,7 +48,7 @@ export default function DeviceTable({ devices, sort, handleSort, allSelected, se
                   <td className="px-3 py-2.5 font-mono tnum text-gray-500 dark:text-gray-400" dir="ltr">{d.mac_address || '—'}</td>
                   <td className="px-3 py-2.5">{d.site_name || '—'}</td>
                   <td className="px-3 py-2.5">{DISCOVERY_BADGES[d.discovery_source]?.label || d.discovery_source || '—'}</td>
-                  <td className="px-3 py-2.5">{d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'}</td>
+                  <td className="px-3 py-2.5">{d.last_seen ? formatDateTime(d.last_seen) : '—'}</td>
                   <td className="px-3 py-2.5">{d.route_name || '—'}</td>
                   <td className="px-3 py-2.5">
                     <div className="flex flex-wrap gap-1">

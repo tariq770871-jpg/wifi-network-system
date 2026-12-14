@@ -10,6 +10,8 @@ import L from '../../lib/leaflet-setup'
 import toast from 'react-hot-toast'
 import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
 import { Skeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
+import { formatTime } from '../../utils/formatDate'
 
 // رسائل أخطاء الموقع الجغرافي من المتصفح (codes من GeolocationPositionError)
 const GEO_ERROR_MESSAGES = {
@@ -250,10 +252,7 @@ export default function TrackingPage() {
             </div>
             <div className="overflow-y-auto max-h-[calc(100%-56px)]">
               {technicians.length === 0 ? (
-                <div className="p-8 text-center">
-                  <WifiOff size={28} className="text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-                  <p className="text-sm text-gray-400 dark:text-gray-500">لا يوجد فنين متصلين</p>
-                </div>
+                <EmptyState icon={WifiOff} title="لا يوجد فنيين متصلين" description="سيظهر الفنيون هنا عند بدء التتبع" />
               ) : (
                 technicians.map((tech, idx) => (
                   <div
@@ -332,7 +331,7 @@ export default function TrackingPage() {
                 {lastSavedAt && (
                   <div className="flex items-center gap-2 text-emerald-600/80 dark:text-emerald-400/80 text-[11px] mt-1.5">
                     <Clock size={11} />
-                    آخر حفظ ناجح: {lastSavedAt.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    آخر حفظ ناجح: {formatTime(lastSavedAt, 'ar', { second: '2-digit' })}
                   </div>
                 )}
               </div>
@@ -387,7 +386,7 @@ export default function TrackingPage() {
                     <div dir="rtl" className="text-right leading-tight">
                       <div className="font-bold text-xs text-gray-900 dark:text-gray-100">{tech.full_name || tech.username || 'فني'}</div>
                       <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                        آخر تحديث: {tech.last_update ? new Date(tech.last_update).toLocaleTimeString('ar-SA') : '-'}
+                        آخر تحديث: {tech.last_update ? formatTime(tech.last_update) : '-'}
                       </div>
                     </div>
                   </Tooltip>
@@ -398,7 +397,7 @@ export default function TrackingPage() {
                       <div className="mt-2 text-xs text-gray-500 space-y-1">
                         <div className="flex items-center gap-1.5"><Battery size={11} /> البطارية: {tech.battery}%</div>
                         <div className="flex items-center gap-1.5"><Navigation size={11} /> الإشارة: {tech.signal_dbm} dBm</div>
-                        <div className="flex items-center gap-1.5"><MapPin size={11} /> آخر تحديث: {tech.last_update ? new Date(tech.last_update).toLocaleTimeString('ar-SA') : '-'}</div>
+                        <div className="flex items-center gap-1.5"><MapPin size={11} /> آخر تحديث: {tech.last_update ? formatTime(tech.last_update) : '-'}</div>
                       </div>
                     </div>
                   </Popup>

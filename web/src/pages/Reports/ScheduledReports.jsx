@@ -4,9 +4,11 @@ import { reportsApi } from '../../services/reports.service'
 import { sitesApi } from '../../services/sites.service'
 import StatusBadge from '../../components/StatusBadge'
 import { ListSkeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
 import { CalendarClock, Play, Download, Trash2, Clock3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { SECTION_OPTIONS } from './reportFormat'
+import { formatDateTime } from '../../utils/formatDate'
 
 const INTERVAL_OPTIONS = [
   { value: 1, label: 'كل ساعة' },
@@ -18,7 +20,7 @@ const intervalLabel = (hours) =>
   INTERVAL_OPTIONS.find((o) => o.value === Number(hours))?.label || `كل ${hours} ساعة`
 
 const formatDate = (value) =>
-  value ? new Date(value).toLocaleString('ar-EG') : '—'
+  value ? formatDateTime(value) : '—'
 
 export default function ScheduledReports() {
   const queryClient = useQueryClient()
@@ -171,7 +173,7 @@ export default function ScheduledReports() {
       {isLoading ? (
         <ListSkeleton rows={3} />
       ) : reports.length === 0 ? (
-        <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-6">لا توجد تقارير مجدولة بعد — أنشئ أول تقرير من الأعلى</p>
+        <EmptyState icon={CalendarClock} title="لا توجد تقارير مجدولة بعد" description="أنشئ أول تقرير من الأعلى" />
       ) : (
         <div className="space-y-2">
           {reports.map((r) => (

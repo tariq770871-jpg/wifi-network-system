@@ -84,7 +84,7 @@ function App() {
   return (
     <ErrorBoundary>
       <LangProvider>
-        <Toaster position="top-left" toastOptions={{ duration: 3000 }} />
+        <Toaster position="top-left" containerStyle={{ top: 76 }} toastOptions={{ duration: 3000 }} />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

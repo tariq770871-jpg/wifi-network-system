@@ -3,6 +3,7 @@ import { MapContainer, Marker, Popup, CircleMarker, useMap, useMapEvents } from 
 import { Check, X, Pencil, Trash2, Router, Loader2 } from 'lucide-react'
 import { LocateControl, LayerToggle, FullscreenControl, AddDeviceControl, MapViewportSaver } from '../../components/MapControls'
 import { DEVICE_STATUS, TYPE_LABELS, SOURCE_LABELS, deviceIcon, approvedPointIcon, pendingPointIcon, suggestionPointIcon, newPointIcon } from './mapPointIcons'
+import { formatDate } from '../../utils/formatDate'
 
 /** يلتقط النقر على الخريطة أثناء وضع الإضافة */
 function MapClickCatcher({ active, onSelect }) {
@@ -50,7 +51,7 @@ function DeviceMarker({ device: d, focused, canEdit, onEdit, onDelete }) {
             {/* FEATURE: شارة «جديد» من أول ظهور وتبقى 7 أيام */}
             {d.is_new && (
               <span
-                title={d.new_until ? `جديد حتى ${new Date(d.new_until).toLocaleDateString('ar-EG')}` : 'جديد — أول ظهور خلال 7 أيام'}
+                title={d.new_until ? `جديد حتى ${formatDate(d.new_until)}` : 'جديد — أول ظهور خلال 7 أيام'}
                 className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-blue-600 text-white"
               >
                 جديد

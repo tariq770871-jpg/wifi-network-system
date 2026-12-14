@@ -2,6 +2,8 @@
  * تصدير تقرير أجهزة كـ PDF (عبر نافذة طباعة المتصفح) — بدون مكتبات خارجية.
  * يمكن حفظه كـ PDF من نافذة الطباعة (Save as PDF).
  */
+import { formatDate, formatDateTime } from './formatDate'
+
 const esc = (v) => {
   if (v === null || v === undefined) return '';
   return String(v)
@@ -69,7 +71,7 @@ export function downloadDevicesPDF({ title = 'تقرير الأجهزة', device
   <div class="header">
     <div>
       <h1>${esc(title)}</h1>
-      <div class="sub">تاريخ التصدير: ${esc(new Date().toLocaleString('ar-EG'))}</div>
+      <div class="sub">تاريخ التصدير: ${esc(formatDateTime(new Date()))}</div>
     </div>
     <div class="sub">عدد الأجهزة: <b>${devices.length}</b></div>
   </div>
@@ -94,7 +96,7 @@ export function downloadDevicesPDF({ title = 'تقرير الأجهزة', device
   </table>
   <div class="footer">
     <span>تم إنشاء التقرير من نظام إدارة الشبكة</span>
-    <span>${esc(new Date().toLocaleDateString('ar-EG'))}</span>
+    <span>${esc(formatDate(new Date()))}</span>
   </div>
 </body>
 </html>`;
@@ -141,7 +143,7 @@ export function downloadDevicePDF({ device, meta = [] } = {}) {
   </div>
   <div class="header">
     <h1>بيانات الجهاز: ${esc(d.name || '')}</h1>
-    <div class="sub">تاريخ التصدير: ${esc(new Date().toLocaleString('ar-EG'))}</div>
+    <div class="sub">تاريخ التصدير: ${esc(formatDateTime(new Date()))}</div>
   </div>
   <table><tbody>${rows}</tbody></table>
   ${(d.device_photo_data || d.customer_id_photo_data) ? `

@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { auditApi } from '../../services/audit.service'
 import StatusBadge from '../../components/StatusBadge'
 import { TableSkeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
+import { formatDateTime } from '../../utils/formatDate'
 import {
   Search, Inbox, ScrollText, ChevronLeft, ChevronRight,
   ChevronDown, ChevronUp, RefreshCw, Shield, ShieldCheck, Wrench, UserX
@@ -77,16 +79,10 @@ function toneForStatusCode(status) {
 }
 
 function formatTime(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '-'
-  return date.toLocaleString('en-GB', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  })
+  return formatDateTime(value, 'ar', { second: '2-digit', hour12: false })
 }
 
-const inputClass = "input-field w-full border border-gray-200 dark:border-gray-600 rounded-xl px-4 py-2.5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-gray-400 dark:placeholder:text-gray-500"
+const inputClass = "ui-input"
 const thClass = "px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap"
 const tdClass = "px-5 py-4"
 
@@ -196,13 +192,11 @@ export default function AuditLogsPage() {
         {isLoading ? (
           <TableSkeleton rows={6} />
         ) : logs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">
-              <Inbox size={28} className="text-gray-400 dark:text-gray-500" />
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 font-medium">لا توجد سجلات مطابقة</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500">جرّب توسيع الفلاتر أو تغييرها</p>
-          </div>
+          <EmptyState
+            icon={Inbox}
+            title="لا توجد سجلات مطابقة"
+            description="جرّب توسيع الفلاتر أو تغييرها"
+          />
         ) : (
           <>
             <div className="overflow-x-auto">

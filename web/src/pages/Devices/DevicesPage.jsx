@@ -12,12 +12,14 @@ import PingPanel from './PingPanel'
 import ReviewPanel from './ReviewPanel'
 import TrashPanel from './TrashPanel'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import EmptyState from '../../components/EmptyState'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, DEVICE_FILTER_OPTIONS, INTERVAL_FALLBACK, SORT_OPTIONS, NewBadge, PendingBadge } from './DeviceBadges'
 import { SortableHeader, DeviceActions, getInitialViewMode, VIEW_MODE_KEY } from './DeviceActions'
 import DeviceDetails from './DeviceDetails'
 import DeviceCards from './DeviceCards'
 import DeviceTable from './DeviceTable'
+import { formatDate, formatDateTime } from '../../utils/formatDate'
 import Toolbar from './Toolbar'
 import FiltersBar from './FiltersBar'
 import BulkActions from './BulkActions'
@@ -831,12 +833,12 @@ export default function DevicesPage() {
 
       {/* Empty */}
       {!isLoading && devices.length === 0 && (
-        <div className="card p-12 text-center">
-          <Inbox size={36} className="text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-          <p className="text-gray-500 dark:text-gray-400 font-medium">لا توجد أجهزة مطابقة</p>
-          <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
-            {search || activeFilters ? 'جرّب تعديل البحث أو التصفية' : 'ابدأ بإضافة أول جهاز للشبكة'}
-          </p>
+        <div className="card">
+          <EmptyState
+            icon={Inbox}
+            title="لا توجد أجهزة مطابقة"
+            description={search || activeFilters ? 'جرّب تعديل البحث أو التصفية' : 'ابدأ بإضافة أول جهاز للشبكة'}
+          />
         </div>
       )}
 
@@ -922,7 +924,7 @@ export default function DevicesPage() {
               ['الموافقة', d.approval_status === 'pending' ? 'بانتظار الموافقة' : 'موافق عليه'], ['الصيانة', d.maintenance_at ? 'قيد الصيانة' : 'لا'],
               ['تصنيف منزلي', d.is_home_device ? 'منزلي' : 'لا'], ['تصنيف خارجي', d.is_external_device ? 'خارجي' : 'لا'],
               ['خط العرض', d.location_lat ?? '-'], ['خط الطول', d.location_lng ?? '-'], ['مصدر الإحداثيات', SOURCE_BADGES[d.coordinate_source]?.label || d.coordinate_source || '-'],
-              ['العنوان', d.location_address || '-'], ['تاريخ التركيب', d.installed_at || '-'], ['أول ظهور', d.first_seen_at ? new Date(d.first_seen_at).toLocaleString('ar-SA') : (d.neighbor_matched_at ? new Date(d.neighbor_matched_at).toLocaleString('ar-SA') : (d.created_at ? new Date(d.created_at).toLocaleString('ar-SA') : '-'))], ['آخر ظهور', d.last_seen ? new Date(d.last_seen).toLocaleString('ar-SA') : '-'],
+              ['العنوان', d.location_address || '-'], ['تاريخ التركيب', d.installed_at ? formatDate(d.installed_at) : '-'], ['أول ظهور', d.first_seen_at ? formatDateTime(d.first_seen_at) : (d.neighbor_matched_at ? formatDateTime(d.neighbor_matched_at) : (d.created_at ? formatDateTime(d.created_at) : '-'))], ['آخر ظهور', d.last_seen ? formatDateTime(d.last_seen) : '-'],
             ];
             const ok = downloadDevicePDF({ device: d, meta: rows.map(([label, value]) => ({ label, value })) });
             if (!ok) toast.error('تعذر فتح نافذة التصدير (تحقق من مانع النوافذ المنبثقة)');

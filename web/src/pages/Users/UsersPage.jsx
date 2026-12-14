@@ -10,6 +10,7 @@ import {
   Shield, ShieldCheck, Wrench, Loader2, Users, Inbox, KeyRound, Trash2
 } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import EmptyState from '../../components/EmptyState'
 import toast from 'react-hot-toast'
 
 const roleIcons = { admin: Shield, support: ShieldCheck, technician: Wrench }
@@ -144,7 +145,7 @@ export default function UsersPage() {
     setAddForm({ username: '', password: '', full_name: '', role: 'technician', phone: '', email: '' })
   }
 
-  const inputClass = "input-field w-full border border-gray-200 dark:border-gray-600 rounded-xl px-4 py-2.5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-gray-400 dark:placeholder:text-gray-500"
+  const inputClass = "ui-input"
 
   const isSelf = (u) => currentUser?.id != null && Number(u.id) === Number(currentUser.id)
 
@@ -213,13 +214,11 @@ export default function UsersPage() {
         {isLoading ? (
           <TableSkeleton rows={6} />
         ) : users.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">
-              <Inbox size={28} className="text-gray-400 dark:text-gray-500" />
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 font-medium">لا يوجد مستخدمين</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500">أضف مستخدم جديد للبدء</p>
-          </div>
+          <EmptyState
+            icon={Inbox}
+            title="لا يوجد مستخدمين"
+            description="أضف مستخدم جديد للبدء"
+          />
         ) : (
           <>
           {/* بطاقات الموبايل (<md) — نفس البيانات والإجراءات */}

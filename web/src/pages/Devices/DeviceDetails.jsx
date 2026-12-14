@@ -8,6 +8,7 @@ import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TYPE_LABELS, STATUS_LABELS, externalLabel, externalCls, SOURCE_BADGES, DISCOVERY_BADGES, NewBadge, PendingBadge } from './DeviceBadges'
 import { openDeviceInBrowser } from './DeviceActions'
 import { GitBranch, Bell, ExternalLink, Activity, Satellite, MapPin, FileText, CheckCircle2, Ban, Wrench, Home, Pencil, Trash2 } from 'lucide-react'
+import { formatDate, formatDateTime } from '../../utils/formatDate'
 /** FEATURE: المسارات المرتبطة بالجهاز — العتبة، حالة التأكيد وسجل التنبيهات */
 function DeviceRoutePanel({ device }) {
   const [openAlerts, setOpenAlerts] = useState(null)
@@ -110,16 +111,16 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
     ['الصيانة', d.maintenance_at ? 'قيد الصيانة' : 'لا'],
     ['تصنيف منزلي', d.is_home_device ? 'نعم (مستثنى من الصيانة الميدانية)' : 'لا'],
     ['تصنيف الجهاز', externalLabel(d.is_external_device)],
-    ['تاريخ التركيب', d.installed_at ? new Date(d.installed_at).toLocaleDateString('ar-SA') : '—'],
+    ['تاريخ التركيب', d.installed_at ? formatDate(d.installed_at) : '—'],
     ['الفني المركّب', d.installed_by_name || '—'],
     ['مصدر الإحداثية', SOURCE_BADGES[d.coordinate_source]?.label || '—'],
     ['العنوان', d.location_address || '—'],
     ['حالة المطابقة', d.neighbor_matched_at ? 'مُطابق مع MikroTik Neighbors' : (d.is_pre_provisioned ? 'محضّر — بانتظار أول ظهور في Neighbors' : '—')],
     ['دقة الموقع', d.gps_accuracy != null ? `±${Math.round(d.gps_accuracy)} متر` : '—'],
     ['آخر SSID', d.last_ssid || '—'],
-    ['أول ظهور', d.first_seen_at ? new Date(d.first_seen_at).toLocaleString('ar-EG') : (d.neighbor_matched_at ? new Date(d.neighbor_matched_at).toLocaleString('ar-EG') : (d.created_at ? new Date(d.created_at).toLocaleString('ar-EG') : '—'))],
-        ['آخر ظهور', d.last_seen ? new Date(d.last_seen).toLocaleString('ar-EG') : '—'],
-    ['آخر تحديث اكتشاف', d.discovery_updated_at ? new Date(d.discovery_updated_at).toLocaleString('ar-EG') : '—'],
+    ['أول ظهور', d.first_seen_at ? formatDateTime(d.first_seen_at) : (d.neighbor_matched_at ? formatDateTime(d.neighbor_matched_at) : (d.created_at ? formatDateTime(d.created_at) : '—'))],
+    ['آخر ظهور', d.last_seen ? formatDateTime(d.last_seen) : '—'],
+    ['آخر تحديث اكتشاف', d.discovery_updated_at ? formatDateTime(d.discovery_updated_at) : '—'],
     ['ملاحظات', d.notes || '—'],
   ]
 

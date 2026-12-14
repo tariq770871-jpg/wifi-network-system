@@ -7,6 +7,7 @@ import { useAuthStore } from '../../hooks/useAuth'
 import { FileDown, Printer, Save, Trash2, Play, Sparkles, RefreshCw, Router, Ticket, Network, GitBranch, Workflow, Users, MapPin, Unplug, ScrollText, Navigation, Wifi, Radar } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { SECTION_OPTIONS, SUMMARY_LABELS, STATUS_TEXT, columnLabel, sectionColumns, formatCell, formatCount } from './reportFormat'
+import { formatDate, formatDateTime } from '../../utils/formatDate'
 
 const SECTION_ICONS = {
   devices: Router, tickets: Ticket, disconnects: Unplug, network_snapshot: Radar, sites: Network, routes: GitBranch,
@@ -247,7 +248,7 @@ export default function ReportBuilder({ currentSiteId }) {
   }
 
   const savePreset = () => {
-    const name = presetName.trim() || `تقرير ${new Date().toLocaleString('ar-EG')}`
+    const name = presetName.trim() || `تقرير ${formatDateTime(new Date())}`
     const next = [{ id: Date.now(), name, sections, siteId, routeId, branchId, status, from, to, auto: autoRunOnOpen, adminNotes }, ...presets.filter(p => p.name !== name)]
     setPresets(next); savePresets(next); toast.success('تم حفظ القالب')
   }
@@ -283,7 +284,7 @@ export default function ReportBuilder({ currentSiteId }) {
     const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
     const f = result.filters || {}
     const preparedBy = user?.full_name || user?.username || ''
-    const fmtDate = (v) => { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('ar-EG') }
+    const fmtDate = (v) => { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : formatDateTime(d) }
     const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name || id
     const filterParts = [
       `الشبكة: ${esc(f.site_id ? nameOf(sites, f.site_id) : 'كل الشبكات')}`,
@@ -315,7 +316,7 @@ export default function ReportBuilder({ currentSiteId }) {
     if (devSum) kpiParts.push(['إجمالي الأجهزة', formatCount(devSum.total)], ['متصل', formatCount(devSum.online)])
     const kpiHtml = `<div class="kpis">${kpiParts.map(([l, v]) => `<div class="kpi"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>`
     const css = `@page{size:A4 landscape;margin:12mm}.head{display:flex;align-items:center;gap:12px}.head img{width:46px;height:46px}body{font-family:Tahoma,Arial,sans-serif;padding:8px;color:#1e293b}h1{font-size:20px;margin:0 0 4px}.meta{color:#64748b;font-size:12px}.kpis{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.kpi{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 16px;text-align:center;min-width:120px}.kpi span{display:block;color:#475569;font-size:11px}.kpi b{font-size:18px;color:#1d4ed8}.tools{margin:0 0 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tools button{padding:8px 16px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;cursor:pointer;border-radius:8px;font-size:12px;font-weight:bold}.tools button:last-of-type{background:#fff;color:#1d4ed8}.tools span{font-size:12px;color:#555}@media print{.tools{display:none!important}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}.sign{display:flex;justify-content:space-between;margin-top:36px;font-size:12px;color:#334155}.narr{background:#f0fdfa;border:1px solid #ccfbf1;border-radius:10px;padding:10px 14px;margin:0 0 12px}.narr p{margin:0 0 6px;font-size:12px;line-height:1.9}.narr p:last-child{margin-bottom:0}.filters{font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin:10px 0 20px}h2{font-size:15px;margin:0 0 8px;border-bottom:2px solid #1976D2;padding-bottom:6px}.count{font-size:11px;color:#1976D2;background:#e3f2fd;border-radius:999px;padding:2px 8px}.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.sum-box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;font-size:12px}.sum-box span{display:block;color:#64748b;font-size:11px}.sum-box b{font-size:15px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}th{background:#1976D2;color:#fff;padding:8px;text-align:right}td{border:1px solid #e2e8f0;padding:6px 8px}tbody tr:nth-child(even) td{background:#f8fafc}.empty{color:#94a3b8;font-size:12px;padding:12px;border:1px dashed #cbd5e1;border-radius:8px;text-align:center}.notes{white-space:pre-wrap;border:1px solid #e2e8f0;background:#fffbeb;padding:10px 12px;border-radius:8px;font-size:12px}section{margin-bottom:24px}footer{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:8px;text-align:center}`
-    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><div class="tools"><button onclick="window.print()">حفظ كـ PDF / طباعة</button><button onclick="window.close()">إغلاق</button><span>اختر «Save as PDF» من نافذة الطباعة لحفظ الملف أو مشاركته.</span></div><div class="head"><img src="/logo.svg" alt=""/><div><h1>تقرير النظام</h1><div class="meta">نظام إدارة شبكات WiFi — تاريخ الإنشاء: ${esc(new Date().toLocaleString('ar-EG'))}${preparedBy ? ` — أعدّه: ${esc(preparedBy)}` : ''}</div></div></div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${kpiHtml}${body}<div class="sign"><span>توقيع المُعدّ: ____________________</span><span>التاريخ: ____________________</span></div><footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi — ${esc(new Date().toLocaleDateString('ar-EG'))}</footer></body></html>`)
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>تقرير النظام</title><style>${css}</style></head><body><div class="tools"><button onclick="window.print()">حفظ كـ PDF / طباعة</button><button onclick="window.close()">إغلاق</button><span>اختر «Save as PDF» من نافذة الطباعة لحفظ الملف أو مشاركته.</span></div><div class="head"><img src="/logo.svg" alt=""/><div><h1>تقرير النظام</h1><div class="meta">نظام إدارة شبكات WiFi — تاريخ الإنشاء: ${esc(formatDateTime(new Date()))}${preparedBy ? ` — أعدّه: ${esc(preparedBy)}` : ''}</div></div></div>${filterParts ? `<div class="filters">${filterParts}</div>` : ''}${kpiHtml}${body}<div class="sign"><span>توقيع المُعدّ: ____________________</span><span>التاريخ: ____________________</span></div><footer>تم إنشاء هذا التقرير آلياً من نظام إدارة شبكات WiFi — ${esc(formatDate(new Date()))}</footer></body></html>`)
     win.document.close(); win.focus(); win.print()
   }
 
@@ -324,7 +325,7 @@ export default function ReportBuilder({ currentSiteId }) {
   const filterChips = useMemo(() => {
     const f = result?.filters || {}
     const nameOf = (list, id) => (list || []).find((x) => String(x.id) === String(id))?.name || id
-    const fmtDate = (v) => { if (!v) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('ar-EG') }
+    const fmtDate = (v) => { if (!v) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : formatDate(d) }
     return [
       ['الشبكة', f.site_id ? nameOf(sites, f.site_id) : 'كل الشبكات'],
       f.route_id ? ['المسار', nameOf(routes, f.route_id)] : null,
@@ -455,7 +456,7 @@ export default function ReportBuilder({ currentSiteId }) {
         <div className="space-y-4 border-t border-gray-100 dark:border-gray-800 pt-4">
           <div className="flex flex-wrap items-center gap-2">
             <img src="/logo.svg" alt="" className="w-9 h-9" aria-hidden="true" />
-            <span className="text-xs text-gray-500 dark:text-gray-400">تم الإنشاء: {new Date(result.generated_at).toLocaleString('ar-EG')}</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">تم الإنشاء: {formatDateTime(result.generated_at)}</span>
             {filterChips.map(([label, value]) => (
               <span key={label} className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">{label}: {value}</span>
             ))}

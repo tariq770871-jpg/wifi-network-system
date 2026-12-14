@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { telemetryApi } from '../../services/telemetry.service'
 import EmptyState from '../../components/EmptyState'
+import { formatDateTime } from '../../utils/formatDate'
 import { CardsSkeleton, TableSkeleton } from '../../components/Skeleton'
 import {
   Gauge, Timer, MousePointerClick, Layers, Zap, Server, RefreshCw,
@@ -53,13 +54,7 @@ function RatingBadge({ name, p95 }) {
 }
 
 function formatTime(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '-'
-  return date.toLocaleString('en-GB', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  })
+  return formatDateTime(value, 'ar', { second: '2-digit', hour12: false })
 }
 
 const thClass = 'px-5 py-3.5 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap'

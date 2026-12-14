@@ -103,8 +103,8 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* FEATURE: أزرار انتقال سريع — قابلة للتمرير أفقياً على الهاتف دون ضغط البيانات */}
-      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin" role="navigation" aria-label="الانتقال السريع">
+      {/* FEATURE: أزرار انتقال سريع للجوال فقط (الشريط الجانبي يغطيها على الشاشات الكبيرة) */}
+      <div className="flex lg:hidden gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin" role="navigation" aria-label="الانتقال السريع">
         {QUICK_NAV.filter(item => item.roles.includes(user?.role || 'technician')).map(({ to, label, icon: Icon }) => (
           <Link
             key={to}

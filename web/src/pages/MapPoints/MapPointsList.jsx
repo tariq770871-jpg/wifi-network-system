@@ -1,8 +1,10 @@
 import { MapPin, Clock, Inbox, Router, Check, X, Pencil, Trash2 } from 'lucide-react'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { ListSkeleton } from '../../components/Skeleton'
+import EmptyState from '../../components/EmptyState'
+import { formatDate } from '../../utils/formatDate'
 
-const statusLabels = { pending: '??????? ????????', approved: '?????', rejected: '?????' }
+const statusLabels = { pending: 'بانتظار المراجعة', approved: 'معتمدة', rejected: 'مرفوضة' }
 export const POINT_STATUS_LABELS = statusLabels
 
 export default function MapPointsList({ isLoading, visiblePoints, canReview, canModifyPoint, reviewMutation, onEditPoint, onDeletePointCoords }) {
@@ -17,12 +19,7 @@ export default function MapPointsList({ isLoading, visiblePoints, canReview, can
             {isLoading ? (
               <ListSkeleton rows={5} />
             ) : visiblePoints.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 gap-3">
-                <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center">
-                  <Inbox size={24} className="text-gray-400 dark:text-gray-500" />
-                </div>
-                <p className="text-sm text-gray-400 dark:text-gray-500">لا توجد نقاط</p>
-              </div>
+              <EmptyState icon={Inbox} title="لا توجد نقاط" description="لم تتم إضافة أي نقاط بعد" />
             ) : (
               visiblePoints.map((point, idx) => (
                 <div key={point.id} className="p-4 hover:bg-gray-50/80 dark:hover:bg-gray-700/20 transition-colors animate-fade-in" style={{ animationDelay: `${idx * 0.04}s` }}>
@@ -59,7 +56,7 @@ export default function MapPointsList({ isLoading, visiblePoints, canReview, can
                         <span>بواسطة: {point.creator_name || '-'}</span>
                         <span className="flex items-center gap-1">
                           <Clock size={11} />
-                          {point.created_at ? new Date(point.created_at).toLocaleDateString('ar-SA') : '-'}
+                          {point.created_at ? formatDate(point.created_at) : '-'}
                         </span>
                       </div>
                     </div>

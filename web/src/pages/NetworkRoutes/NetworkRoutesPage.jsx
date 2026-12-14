@@ -7,8 +7,10 @@ import { networkRoutesApi } from '../../services/network-routes.service'
 import { sitesApi } from '../../services/sites.service'
 import { devicesApi } from '../../services/devices.service'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import EmptyState from '../../components/EmptyState'
 import { ListSkeleton } from '../../components/Skeleton'
 import toast from 'react-hot-toast'
+import { formatDateTime } from '../../utils/formatDate'
 import {
   GitBranch, Plus, Loader2, Pencil, Trash2, Activity, Bell, RefreshCw,
   Inbox, MapPin, Router, Clock, CheckCircle2, AlertTriangle, X,
@@ -42,14 +44,7 @@ const STATUS_META = {
 const EVENT_LABEL = { full_outage: 'سقوط كامل', partial_outage: 'انقطاع جزئي', recovered: 'عودة المسار' }
 
 function fmtTime(value) {
-  if (!value) return '—'
-  try {
-    return new Date(value).toLocaleString('ar-SA', {
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-    })
-  } catch {
-    return String(value)
-  }
+  return formatDateTime(value)
 }
 
 // الهاتف أولاً: حجم أصغر لتبقى كل البيانات ظاهرة دون تمرير أفقي
@@ -413,12 +408,12 @@ export default function NetworkRoutesPage() {
       {isLoading ? (
         <ListSkeleton rows={5} />
       ) : routes.length === 0 ? (
-        <div className="card p-12 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-700/50 flex items-center justify-center mx-auto mb-3">
-            <Inbox size={28} className="text-gray-400" />
-          </div>
-          <p className="text-gray-600 dark:text-gray-400 font-medium">لا توجد مسارات بعد</p>
-          <p className="text-sm text-gray-400 mt-1">أضف مساراً لتحديد عتبة السقوط وجهاز الارتكاز ومراقبة تنبيهاته</p>
+        <div className="card">
+          <EmptyState
+            icon={Inbox}
+            title="لا توجد مسارات بعد"
+            description="أضف مساراً لتحديد عتبة السقوط وجهاز الارتكاز ومراقبة تنبيهاته"
+          />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

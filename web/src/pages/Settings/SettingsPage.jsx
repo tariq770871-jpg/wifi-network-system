@@ -6,6 +6,7 @@ import { systemApi } from '../../services/system.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { User, Lock, Save, MapPin, Eye, EyeOff, Palette, Sun, Moon, Monitor, Loader2, Shield, ShieldCheck, Wrench, Activity, AlertTriangle, CheckCircle2, Database } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { formatDateTime } from '../../utils/formatDate'
 
 const THEME_KEY = 'theme'
 
@@ -23,13 +24,7 @@ function formatDbSize(bytes) {
 }
 
 function formatDbTime(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '-'
-  return date.toLocaleString('en-GB', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  })
+  return formatDateTime(value, 'ar', { second: '2-digit', hour12: false })
 }
 
 export default function SettingsPage() {
@@ -156,7 +151,7 @@ export default function SettingsPage() {
     { id: 'appearance', label: 'المظهر', icon: Palette },
   ]
 
-  const inputClass = "input-field w-full border border-gray-200 dark:border-gray-600 rounded-xl px-4 py-2.5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-gray-400 dark:placeholder:text-gray-500"
+  const inputClass = "ui-input"
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
