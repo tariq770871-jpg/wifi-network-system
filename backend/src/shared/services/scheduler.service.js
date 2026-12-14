@@ -516,6 +516,9 @@ function startSchedulers() {
     await touchDiscoveryHeartbeat().catch(() => {});
   }), opsMs));
   timers.push(setInterval(() => runSafe('scheduled-reports', scheduledReports.runDueScheduledReports), scheduledReportsMs));
+  // نبض discovery-sync كان يُحدَّث فقط مع ops-alerts كل 15 دقيقة، وعتبة السكون 10.5 دقائق،
+  // فيظهر ساكناً زوراً بين الدورتين رغم أن المزامنة تعمل. فحص خفيف كل دقيقة يقرأ آخر مزامنة فعلية.
+  timers.push(setInterval(() => touchDiscoveryHeartbeat().catch(() => {}), checkMs));
 
   logger.info('[Scheduler] started', { checkMs, opsMs, syncFallbackMs });
 }
