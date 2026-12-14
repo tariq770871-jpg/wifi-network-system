@@ -16,6 +16,18 @@ const themeOptions = [
   { value: 'auto', label: 'تلقائي', icon: Monitor, desc: 'يتبع إعدادات النظام' },
 ]
 
+// مراسي التبويبات: /settings#password يفتح تبويب كلمة المرور مباشرة
+const tabs = [
+  { id: 'profile', label: 'الملف الشخصي', icon: User },
+  { id: 'password', label: 'كلمة المرور', icon: Lock },
+  { id: 'appearance', label: 'المظهر', icon: Palette },
+]
+
+function tabFromHash() {
+  const id = window.location.hash.replace('#', '')
+  return tabs.some((tab) => tab.id === id) ? id : 'profile'
+}
+
 function formatDbSize(bytes) {
   if (bytes === null || bytes === undefined) return '-'
   const mb = Number(bytes) / (1024 * 1024)
@@ -30,7 +42,7 @@ function formatDbTime(value) {
 export default function SettingsPage() {
   const { user } = useAuthStore()
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState('profile')
+  const [activeTab, setActiveTab] = useState(tabFromHash)
 
   const { data: meData } = useQuery({ queryKey: ['me'], queryFn: authApi.me })
   const current = meData?.data || user || {}
@@ -75,6 +87,13 @@ export default function SettingsPage() {
   useEffect(() => {
     const saved = localStorage.getItem(THEME_KEY)
     if (saved === 'light' || saved === 'dark' || saved === 'auto') setThemeMode(saved)
+  }, [])
+
+  // مزامنة التبويب مع الهاش عند تغييره من الرابط أو زر الرجوع
+  useEffect(() => {
+    const onHashChange = () => setActiveTab(tabFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
   const profileMutation = useMutation({
@@ -145,11 +164,12 @@ export default function SettingsPage() {
   const currentRole = roleConfig[current.role] || roleConfig.technician
   const RoleIcon = currentRole.icon
 
-  const tabs = [
-    { id: 'profile', label: 'الملف الشخصي', icon: User },
-    { id: 'password', label: 'كلمة المرور', icon: Lock },
-    { id: 'appearance', label: 'المظهر', icon: Palette },
-  ]
+  const selectTab = (id) => {
+    setActiveTab(id)
+    if (window.location.hash !== `#${id}`) {
+      window.history.replaceState(null, '', `#${id}`)
+    }
+  }
 
   const inputClass = "ui-input"
 
@@ -292,16 +312,22 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2">
+      {/* Tabs — قابلة للتمرير أفقياً على الجوال، ولكل تبويب مرساة # */}
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin" role="tablist" aria-label="أقسام الإعدادات">
         {tabs.map(tab => {
           const Icon = tab.icon
+          const selected = activeTab === tab.id
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
-                activeTab === tab.id
+              type="button"
+              role="tab"
+              id={`settings-tab-${tab.id}`}
+              aria-selected={selected}
+              aria-controls={`settings-panel-${tab.id}`}
+              onClick={() => selectTab(tab.id)}
+              className={`flex items-center gap-2 whitespace-nowrap px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+                selected
                   ? 'gradient-primary text-white shadow-md shadow-primary/20'
                   : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700'
               }`}
@@ -315,7 +341,7 @@ export default function SettingsPage() {
 
       {/* Profile Tab */}
       {activeTab === 'profile' && (
-        <div className="card p-6 space-y-5 animate-fade-in-scale">
+        <div id="settings-panel-profile" role="tabpanel" aria-labelledby="settings-tab-profile" className="card p-6 space-y-5 animate-fade-in-scale scroll-mt-24">
           <div className="flex items-center gap-3 mb-1">
             <div className="gradient-primary p-2 rounded-lg text-white"><User size={18} /></div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">الملف الشخصي</h2>
@@ -350,7 +376,7 @@ export default function SettingsPage() {
 
       {/* Password Tab */}
       {activeTab === 'password' && (
-        <div className="card p-6 space-y-5 animate-fade-in-scale">
+        <div id="settings-panel-password" role="tabpanel" aria-labelledby="settings-tab-password" className="card p-6 space-y-5 animate-fade-in-scale scroll-mt-24">
           <div className="flex items-center gap-3 mb-1">
             <div className="gradient-orange p-2 rounded-lg text-white"><Lock size={18} /></div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">تغيير كلمة المرور</h2>
@@ -397,7 +423,7 @@ export default function SettingsPage() {
 
       {/* Appearance Tab */}
       {activeTab === 'appearance' && (
-        <div className="card p-6 space-y-5 animate-fade-in-scale">
+        <div id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" className="card p-6 space-y-5 animate-fade-in-scale scroll-mt-24">
           <div className="flex items-center gap-3 mb-1">
             <div className="gradient-purple p-2 rounded-lg text-white"><Palette size={18} /></div>
             <h2 className="text-base font-bold text-gray-900 dark:text-white">المظهر</h2>

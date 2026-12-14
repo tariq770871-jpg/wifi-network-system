@@ -92,14 +92,19 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
-      <div className="gradient-primary rounded-2xl p-6 md:p-8 text-white relative overflow-hidden animate-fade-in">
-        <div className="absolute top-0 left-0 w-64 h-64 bg-white/5 rounded-full -translate-x-1/2 -translate-y-1/2" />
-        <div className="absolute bottom-0 right-0 w-48 h-48 bg-white/5 rounded-full translate-x-1/4 translate-y-1/4" />
-        <div className="relative z-10">
-          <h1 className="text-2xl md:text-3xl font-bold">لوحة التحكم</h1>
-          <p className="text-blue-100 mt-1 text-sm md:text-base">
-            مرحباً بك في نظام إدارة شبكات WiFi{currentSite ? ` — شبكة: ${currentSite.name}` : ' — كل الشبكات'}
-          </p>
+      <div className="gradient-primary rounded-2xl p-6 md:p-8 text-white relative overflow-hidden animate-fade-in border border-white/10 shadow-lg shadow-primary/20">
+        <div className="absolute -top-24 -left-24 w-64 h-64 bg-white/5 rounded-full blur-2xl" />
+        <div className="absolute -bottom-24 -right-16 w-56 h-56 bg-white/5 rounded-full blur-2xl" />
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-2xl md:text-3xl font-bold">لوحة التحكم</h1>
+            <p className="text-blue-100/90 mt-1 text-sm md:text-base">
+              مرحباً بك في نظام إدارة شبكات WiFi{currentSite ? ` — شبكة: ${currentSite.name}` : ' — كل الشبكات'}
+            </p>
+          </div>
+          <div className="hidden md:flex items-center justify-center w-14 h-14 rounded-2xl bg-white/10 ring-1 ring-white/20 shrink-0" aria-hidden="true">
+            <Wifi size={26} className="text-white/90" />
+          </div>
         </div>
       </div>
 

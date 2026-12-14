@@ -25,17 +25,16 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center gradient-mesh dark:from-gray-900 dark:to-gray-800 relative overflow-hidden">
-      {/* Floating decorative elements */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-20 right-20 w-72 h-72 bg-primary/5 rounded-full blur-3xl animate-float" />
-        <div className="absolute bottom-20 left-20 w-96 h-96 bg-blue-400/5 rounded-full blur-3xl animate-float [animation-delay:1500ms]" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary/3 rounded-full blur-3xl" />
+      {/* لمسة خلفية هادئة — بلا عناصر عائمة متحركة */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        <div className="absolute -top-24 -right-24 w-80 h-80 bg-primary/5 rounded-full blur-3xl" />
+        <div className="absolute -bottom-32 -left-24 w-96 h-96 bg-blue-400/5 rounded-full blur-3xl" />
       </div>
 
-      <div className={`relative z-10 w-full max-w-md mx-4 transition-all duration-700 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'}`}>
+      <div className={`relative z-10 w-full max-w-md mx-4 transition-all duration-500 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'}`}>
         {/* Logo & Header */}
         <div className="text-center mb-8 animate-fade-in">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl gradient-primary shadow-lg shadow-primary/25 mb-5 animate-float">
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl gradient-primary shadow-lg shadow-primary/20 mb-5">
             <Wifi size={40} className="text-white" />
           </div>
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">
@@ -47,7 +46,7 @@ export default function LoginPage() {
         </div>
 
         {/* Card */}
-        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl p-8 rounded-2xl shadow-xl shadow-black/5 dark:shadow-black/20 border border-white/50 dark:border-gray-700/50">
+        <div className="bg-white/90 dark:bg-gray-800/90 backdrop-blur-md p-8 rounded-2xl shadow-lg shadow-black/5 dark:shadow-black/20 border border-white/60 dark:border-gray-700/60">
           <form onSubmit={handleSubmit} className="space-y-5">
             {/* Username */}
             <div>
