@@ -450,8 +450,8 @@ async function syncAllRouters(trigger = 'manual') {
                                                   last_seen, discovery_updated_at, first_seen_at)
                              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
                             [buildAutoName(entry),
-                             // أجهزة النيبرز (MNDP/LLDP) راوترات/سويتشات مجاورة غالباً
-                             'router',
+                             // تصنيف النيبرز حسب الهوية: MikroTik/MK راوتر، وNano/PowerBeam هوائي، وغيره نقطة وصول
+                             (() => { const hay = `${host || ''} ${buildAutoName(entry)} ${entry.model || ''}`; return /nano|powerbeam|nanobeam|litebeam/i.test(hay) ? 'antenna' : (/(^|\s)(mikro|mk_)/i.test(hay) ? 'router' : 'access_point'); })(),
                              mac, ip, host, iface,
                              entry.source, entry.discovered_from, entry.router_site_id]
                         );
