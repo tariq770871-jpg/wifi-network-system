@@ -1,6 +1,6 @@
 // E2E: تبويب الأجهزة + مسار GPS (صفحة التتبع للفني)
 // --------------------------------------------------
-// تتطلب API على :3000 (postgres حقيقي) + حسابات scripts/e2e_seed.mjs
+// تتطلب API على :3000 (postgres حقيقي) + حسابات backend/scripts/e2e-seed.cjs
 import { test, expect } from '@playwright/test'
 
 const API = process.env.E2E_API_URL || 'http://localhost:3000/api'
@@ -16,7 +16,7 @@ async function ensureUser(request) {
     data: { username: E2E_USER, password: E2E_PASS },
   })
   if (res.status() !== 200) {
-    throw new Error(`حساب ${E2E_USER} غير جاهز (${res.status()}) — شغّل: node /home/z/my-project/scripts/e2e_seed.mjs`)
+    throw new Error(`حساب ${E2E_USER} غير جاهز (${res.status()}) — شغّل: node backend/scripts/e2e-seed.cjs (npm run seed:e2e)`)
   }
   created = true
 }
@@ -42,12 +42,12 @@ test.describe('تبويب الأجهزة', () => {
     await expect(page.getByLabel('تصفية بمصدر الإحداثية')).toBeVisible()
   })
 
-  test('الفني يقرأ فقط — بلا زر إضافة جهاز', async ({ page, request }) => {
+  test('الفني يرى زر إضافة جهاز — إضافته تُرسل للموافقة', async ({ page, request }) => {
     await ensureUser(request)
     await loginViaUI(page)
     await page.goto('/devices')
     await expect(page.getByRole('heading', { name: 'الأجهزة' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'إضافة جهاز' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'إضافة جهاز' })).toBeVisible()
   })
 
   test('البحث النصي لا يكسر الصفحة عند نص بلا نتائج', async ({ page, request }) => {
@@ -60,13 +60,13 @@ test.describe('تبويب الأجهزة', () => {
     await expect(page.getByRole('heading', { name: 'الأجهزة' })).toBeVisible()
   })
 
-  test('فلترا "طفت اليوم" و"الصيانة (اليوم)" متاحان، وزر التأكيد للمدير فقط', async ({ page, request }) => {
+  test('فلترا "طفت اليوم" و"قيد الصيانة" متاحان، وزر التأكيد للمدير فقط', async ({ page, request }) => {
     await ensureUser(request)
     await loginViaUI(page)
     await page.goto('/devices')
 
     await expect(page.getByLabel('عرض الأجهزة حسب الحالة')).toContainText('طفت اليوم')
-    await expect(page.getByLabel('عرض الأجهزة حسب الحالة')).toContainText('الصيانة (اليوم)')
+    await expect(page.getByLabel('عرض الأجهزة حسب الحالة')).toContainText('قيد الصيانة')
     // الفني يقرأ فقط: لا يملك زر تحويل الصيانة حتى لو كان الجهاز مرشحاً
     await expect(page.getByRole('button', { name: 'تأكيد الصيانة' })).toHaveCount(0)
   })

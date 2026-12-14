@@ -7,7 +7,7 @@
 //   4) حذف مستخدم → يختفي فوراً (زر الحذف لم يكن موجوداً أصلاً)
 //   5) زر الحذف معطل لحسابي (حماية الذات)
 //   6) انعكاس المزامنة: تبويب التذاكر يعرض البلاغات (نفس علّة القراءة) وقائمة الفنيين ليست فارغة
-// تتطلب API على :3000 (postgres حقيقي) + حسابات scripts/e2e_seed.mjs
+// تتطلب API على :3000 (postgres حقيقي) + حسابات backend/scripts/e2e-seed.cjs
 import { test, expect } from '@playwright/test'
 
 const E2E_ADMIN = 'e2e_admin'
@@ -61,7 +61,7 @@ test.describe('إضافة مستخدم بدور محدد يظهر فوراً', (
     // رسالة النجاح + ظهوره فوراً في القائمة (بدون إعادة تحميل)
     await expect(page.getByText(/تم إنشاء المستخدم/)).toBeVisible({ timeout: 8000 })
     await page.getByRole('textbox', { name: 'بحث بالاسم أو اسم المستخدم...' }).fill(username)
-    await expect(page.getByText('فني دعم مضاف E2E')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('table').getByText('فني دعم مضاف E2E')).toBeVisible({ timeout: 10000 })
     // شارة الدور "دعم فني" على صفّه
     await expect(page.getByRole('cell', { name: /دعم فني/ })).toBeVisible()
   })
@@ -84,7 +84,7 @@ test.describe('حذف مستخدم — الزر الجديد والحمايات'
 
     // ابحث عنه واضغط زر الحذف في صفّه
     await page.getByRole('textbox', { name: 'بحث بالاسم أو اسم المستخدم...' }).fill(username)
-    await expect(page.getByText('مستخدم للحذف E2E')).toBeVisible()
+    await expect(page.getByRole('table').getByText('مستخدم للحذف E2E')).toBeVisible()
     await page.getByRole('button', { name: 'حذف المستخدم نهائياً' }).click()
 
     // نافذة التأكيد تظهر اسم الضحية

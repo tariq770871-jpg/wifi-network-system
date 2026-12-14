@@ -225,11 +225,12 @@ jobs:
         with:
           node-version: 20
 
-      - name: Backend install + migrate
+      - name: Backend install + migrate + E2E seed
         working-directory: backend
         run: |
           npm ci --include=dev
           DATABASE_URL=postgres://wifi:wifi_e2e@localhost:5432/wifi_e2e JWT_SECRET=e2e_secret_ci_only npm run migrate
+          DATABASE_URL=postgres://wifi:wifi_e2e@localhost:5432/wifi_e2e JWT_SECRET=e2e_secret_ci_only npm run seed:e2e
 
       - name: Start API
         working-directory: backend

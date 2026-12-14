@@ -38,7 +38,8 @@ async function login(page) {
 
 async function navigateMobile(page, linkName, path) {
   await page.getByRole('button', { name: 'فتح القائمة الجانبية' }).click()
-  await page.getByRole('link', { name: linkName, exact: true }).click()
+  // النطاق بالقائمة الجانبية فقط — شريط التنقل السريع يحمل روابط مكررة بنفس الاسم
+  await page.getByRole('navigation', { name: 'القائمة الجانبية' }).getByRole('link', { name: linkName, exact: true }).click()
   await page.waitForURL(path)
 }
 
@@ -64,7 +65,7 @@ test.describe('الجوال — iPhone 13', () => {
     })
     expect(horizontalOverflow).toBe(false)
     // زر الإضافة ظاهر للمدير (معيار جاهزية الصفحة)
-    await expect(page.getByRole('button', { name: 'إضافة نقطة / جهاز' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'إضافة نقطة أو جهاز' })).toBeVisible()
   })
 
   test('صفحة الأجهزة تعمل على الجوال مع البحث والتصدير', async ({ page }) => {
@@ -78,6 +79,6 @@ test.describe('الجوال — iPhone 13', () => {
   test('التقارير تظهر للمدير على الجوال (بديل التبويب المحذوف — تغطية تنقل إضافية)', async ({ page }) => {
     await login(page)
     await navigateMobile(page, 'التقارير', '/reports')
-    await expect(page.getByRole('heading', { name: 'التقارير' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'التقارير والإحصائيات', exact: true })).toBeVisible()
   })
 })

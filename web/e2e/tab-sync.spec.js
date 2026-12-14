@@ -33,11 +33,12 @@ test.describe('حفظ الجهاز من تبويب الأجهزة يظهر فو�
 
     const name = `جهاز القائمة ${stamp()}`
     await page.getByRole('button', { name: 'إضافة جهاز' }).click()
-    await page.getByLabel('اسم الجهاز').fill(name)
+    await page.getByLabel('رقم الجهاز').fill(name)
+    await page.getByRole('radio', { name: 'منزلي' }).click()
     await page.getByRole('button', { name: 'إضافة الجهاز', exact: true }).click()
 
     // رسالة النجاح تشير للمزامنة
-    await expect(page.getByText(/تمت إضافة الجهاز/)).toBeVisible({ timeout: 8000 })
+    await expect(page.getByText(/تم حفظ الجهاز/).first()).toBeVisible({ timeout: 8000 })
     // البطاقة تظهر في الشبكة فوراً (بدون إعادة تحميل صفحة)
     await page.getByRole('textbox', { name: 'بحث في الأجهزة' }).fill(name)
     await expect(page.getByText(name).first()).toBeVisible({ timeout: 10000 })
@@ -50,19 +51,19 @@ test.describe('حفظ الجهاز من نموذج الخريطة يصل لتب�
     await page.getByRole('link', { name: 'نقاط الخريطة', exact: true }).click()
     await page.waitForURL('/map-points')
 
-    await page.getByRole('button', { name: 'إضافة نقطة / جهاز' }).click()
+    await page.getByRole('button', { name: 'إضافة نقطة أو جهاز' }).click()
     // انقر على الخريطة في موضع عشوائي (بعيداً عن علامات التشغيلات السابقة المكدسة بالمركز)
     const s = stamp()
     await page.locator('.leaflet-container').click({ position: { x: 140 + (s % 90), y: 110 + (s % 70) } })
 
     // النموذج يظهر → اختر "جهاز" (متاح للمدير)
-    await expect(page.getByRole('button', { name: 'نقطة خريطة' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'نقطة', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'جهاز', exact: true }).click()
 
     const name = `جهاز الخريطة ${s}`
     await page.getByLabel('اسم الجهاز').fill(name)
     await page.getByRole('button', { name: 'حفظ الجهاز' }).click()
-    await expect(page.getByText(/تمت إضافة الجهاز/)).toBeVisible({ timeout: 8000 })
+    await expect(page.getByText(/تمت إضافة/).first()).toBeVisible({ timeout: 8000 })
 
     // علامة الجهاز ترسم على الخريطة فوراً
     await expect(page.locator('.device-marker').first()).toBeVisible({ timeout: 10000 })
@@ -87,10 +88,10 @@ test.describe('حفظ الجهاز من نموذج الخريطة يصل لتب�
     await expect(page.locator('.device-marker').first()).toBeVisible({ timeout: 10000 })
 
     // افتح نموذج الإضافة → خيار الجهاز معطل للفني
-    await page.getByRole('button', { name: 'إضافة نقطة / جهاز' }).click()
+    await page.getByRole('button', { name: 'إضافة نقطة أو جهاز' }).click()
     const s = stamp()
     await page.locator('.leaflet-container').click({ position: { x: 150 + (s % 60), y: 130 + (s % 50) } })
-    await expect(page.getByRole('button', { name: 'جهاز (مدير فقط)' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'جهاز (مدير)' })).toBeDisabled()
   })
 })
 
@@ -130,16 +131,19 @@ test.describe('الخريطة ترسم الأجهزة + الربط المتبا�
     await page.waitForURL('/devices')
     const name = `ربط متبادل ${stamp()}`
     await page.getByRole('button', { name: 'إضافة جهاز' }).click()
-    await page.getByLabel('اسم الجهاز').fill(name)
+    await page.getByLabel('رقم الجهاز').fill(name)
+    await page.getByRole('radio', { name: 'منزلي' }).click()
     // منتقي الموقع: خريطة النموذج الوحيدة في صفحة الأجهزة — انقر لتحديد موقع يدوي
     await page.locator('.leaflet-container').click({ position: { x: 130, y: 130 } })
-    await expect(page.getByText(/تحديد يدوي/)).toBeVisible({ timeout: 8000 })
+    await expect(page.getByText(/تحديد يدوي/).first()).toBeVisible({ timeout: 8000 })
     await page.getByRole('button', { name: 'إضافة الجهاز', exact: true }).click()
-    await expect(page.getByText(/تمت إضافة الجهاز/)).toBeVisible({ timeout: 8000 })
+    await expect(page.getByText(/تم حفظ الجهاز/).first()).toBeVisible({ timeout: 8000 })
 
+    // الحفظ يفتح درج التفاصيل تلقائياً — أغلقه أولاً ثم افتحه من البحث كما يفعل المستخدم
+    await page.getByRole('button', { name: 'إغلاق', exact: true }).click()
     // 2) افتح تفاصيله من البحث ثم «عرض على خريطة النظام»
     await page.getByRole('textbox', { name: 'بحث في الأجهزة' }).fill(name)
-    await page.getByText(name).first().click()
+    await page.getByRole('button', { name: new RegExp('تفاصيل الجهاز ' + name) }).click()
     await expect(page.getByRole('button', { name: 'عرض على خريطة النظام' })).toBeVisible({ timeout: 8000 })
     await page.getByRole('button', { name: 'عرض على خريطة النظام' }).click()
     await page.waitForURL('/map-points')
