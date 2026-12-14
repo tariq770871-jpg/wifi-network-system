@@ -174,14 +174,21 @@ describe('Disconnect report + universal sections', () => {
                  `10.95.${stamp % 200}.9`, iso(now - 30 * 24 * H), iso(now - 10 * 60000)]
             );
             deviceId = dev.rows[0].id;
-            const ev = async (type, atMs) => query(
+            const dayInfo = (await query(
+                `SELECT (CURRENT_DATE - 2)::text AS day,
+                        ((CURRENT_DATE - 2) + TIME '10:00')::timestamptz::text AS offline_at,
+                        ((CURRENT_DATE - 2) + TIME '11:00')::timestamptz::text AS online_at,
+                        (NOW() - INTERVAL '20 minutes')::text AS recent_at,
+                        (NOW() - INTERVAL '20 days')::text AS old_at`
+            )).rows[0];
+            const ev = async (type, at) => query(
                 `INSERT INTO device_disconnect_events (device_id, event_type, occurred_at, source) VALUES ($1,$2,$3,'test-timeline')`,
-                [deviceId, type, iso(atMs)]
+                [deviceId, type, at]
             );
-            await ev('offline', now - 2 * 24 * H);
-            await ev('online', now - 2 * 24 * H + H);
-            await ev('offline', now - 20 * 60000);
-            await ev('offline', now - 20 * 24 * H); // خارج نطاق 7 أيام
+            await ev('offline', dayInfo.offline_at);
+            await ev('online', dayInfo.online_at);
+            await ev('offline', dayInfo.recent_at);
+            await ev('offline', dayInfo.old_at); // خارج نطاق 7 أيام
 
             const res = await request(app)
                 .get('/api/reports/disconnect-timeline?days=7')
@@ -191,7 +198,9 @@ describe('Disconnect report + universal sections', () => {
             expect(series).toHaveLength(7);
             const totalOffline = series.reduce((a, d) => a + d.offline_events, 0);
             expect(totalOffline).toBeGreaterThanOrEqual(2);
-            const twoDaysAgo = iso(now - 2 * 24 * H).slice(0, 10);
+            // اليوم والحدثان يُحسبان بتوقيت القاعدة نفسه (CURRENT_DATE) لا بتوقيت Node:
+            // كان الفرق بين UTC وAsia/Riyadh يُسقط حدث online خارج الحاوية عند منتصف الليل.
+            const twoDaysAgo = dayInfo.day;
             const bucket = series.find((d) => d.date === twoDaysAgo);
             expect(bucket).toBeTruthy();
             expect(bucket.offline_events).toBeGreaterThanOrEqual(1);

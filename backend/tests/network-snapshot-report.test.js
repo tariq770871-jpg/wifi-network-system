@@ -62,7 +62,9 @@ describe('Network snapshot report', () => {
             await mkDevice(`snap-rev-${stamp}`, { mac: macFor(5), ip: `10.96.${stamp % 200}.5`, inReview: true });
             await mkDevice(`snap-pend-${stamp}`, { mac: macFor(6), ip: `10.96.${stamp % 200}.6`, approval: 'pending' });
             await mkDevice(`snap-router-${stamp}`, {
-                mac: macFor(7), ip: '10.96.0.1', linked: true,
+                // عنوان فريد داخل نفس الشبكة الفرعية: كان 10.96.0.1 يتصادم مع
+                // on1 عندما يكون stamp % 200 = 0 فيُحتسب الراوتر مكرراً (3 بدل 2).
+                mac: macFor(7), ip: `10.96.${stamp % 200}.7`, linked: true,
             });
 
             const out = await buildReportData({ sections: 'network_snapshot', site_id: siteId });

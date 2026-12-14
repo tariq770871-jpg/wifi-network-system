@@ -13,6 +13,8 @@ const {
  */
 describe('Scheduler heartbeat in /health', () => {
     test('/health exposes schedulers array and stale flags follow the 2-cycle rule', async () => {
+        // عزل الاختبار: مفتاح التنبيه اليومي قد يكون موجوداً من تشغيل سابق لنفس اليوم
+        await query("DELETE FROM notification_log WHERE dedupe_key LIKE 'scheduler-stale:%'").catch(() => {});
         const health = await request(app).get('/health');
         expect(health.status).toBe(200);
         expect(Array.isArray(health.body.schedulers)).toBe(true);

@@ -22,7 +22,13 @@ const config = {
         url: process.env.DATABASE_URL,
         ssl: dbSslEnabled(process.env.DATABASE_URL, process.env.DB_SSL),
         pool: {
-            max: 20,
+            // TEST-STABILITY: كل ملف اختبار يحصل على نسخة pool مستقلة (Jest يعزل
+            // الوحدات لكل ملف)، فبعد 47 ملفاً تتجاوز الاتصالات حد PostgreSQL (100).
+            // الاختبارات تضبط DB_POOL_MAX=1 عبر jest.config.js؛ الإنتاج يبقى 20.
+            max: (() => {
+                const n = parseInt(process.env.DB_POOL_MAX, 10);
+                return Number.isFinite(n) && n > 0 ? Math.min(n, 50) : 20;
+            })(),
             idleTimeoutMillis: 30000,
             // 10s: واقعي للاتصالات TLS عبر Pooler السحابي (Supabase/Neon) من مناطق بعيدة
             connectionTimeoutMillis: 10000,

@@ -7,6 +7,7 @@ const { analyzeTables, ANALYZE_TABLES } = require('../db/analyze');
 const logger = require('../utils/logger');
 
 const timers = [];
+const timeouts = [];
 let started = false;
 
 // نبض المجدولات (Health P2/بند 42): آخر تشغيل ومدته لكل مهمة — يُعرض في /health
@@ -485,14 +486,14 @@ function startSchedulers() {
         timers.push(setInterval(() => runSafe('discovery-sync-fallback', syncDiscoveryJob, 'discovery-sync'), syncFallbackMs));
       });
     } else {
-      setTimeout(() => runSafe('discovery-sync-initial', syncDiscoveryJob, 'discovery-sync'), 15 * 1000);
+      timeouts.push(setTimeout(() => runSafe('discovery-sync-initial', syncDiscoveryJob, 'discovery-sync'), 15 * 1000));
       timers.push(setInterval(() => runSafe('discovery-sync', syncDiscoveryJob), syncFallbackMs));
     }
   }
 
   // delayed startup to avoid boot stampede
-  setTimeout(() => runSafe('disconnect-check-initial', disconnectCheckJob, 'disconnect-check'), 30 * 1000);
-  setTimeout(() => runSafe('ops-alerts-initial', async () => {
+  timeouts.push(setTimeout(() => runSafe('disconnect-check-initial', disconnectCheckJob, 'disconnect-check'), 30 * 1000));
+  timeouts.push(setTimeout(() => runSafe('ops-alerts-initial', async () => {
     await missingDevicesJob();
     await staleTicketsJob();
     await maintenanceReminderJob();
@@ -501,8 +502,8 @@ function startSchedulers() {
     await dbAnalyzeJob();
     await schedulerWatchdogJob().catch(() => {});
     await touchDiscoveryHeartbeat().catch(() => {});
-  }, 'ops-alerts'), 45 * 1000);
-  setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports, 'scheduled-reports'), 60 * 1000);
+  }, 'ops-alerts'), 45 * 1000));
+  timeouts.push(setTimeout(() => runSafe('scheduled-reports-initial', scheduledReports.runDueScheduledReports, 'scheduled-reports'), 60 * 1000));
 
   timers.push(setInterval(() => runSafe('disconnect-check', disconnectCheckJob), checkMs));
   timers.push(setInterval(() => runSafe('ops-alerts', async () => {
@@ -525,6 +526,7 @@ function startSchedulers() {
 
 function stopSchedulers() {
   while (timers.length) clearInterval(timers.pop());
+  while (timeouts.length) clearTimeout(timeouts.pop());
   started = false;
 }
 
