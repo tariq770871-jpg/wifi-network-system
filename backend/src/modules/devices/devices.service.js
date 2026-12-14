@@ -34,6 +34,7 @@ const DEVICE_LIST_COLUMNS = `
                 d.id, d.name, d.device_number, d.visible_network_number, d.customer_name, d.customer_phone,
                 d.device_type, d.model, d.manufacturer, d.serial_number, d.mac_address,
                 d.ip_address, d.location_lat, d.location_lng, d.location_address, d.coordinate_source, d.gps_accuracy,
+                d.accessories, d.cable_length_m,
                 d.installed_at, d.installed_by, installer.full_name AS installed_by_name,
                 d.status, d.is_mikrotik_linked, d.mikrotik_username, d.mikrotik_api_port, d.mikrotik_mode,
                 d.last_ssid, d.last_seen, d.notes, d.created_at, d.updated_at, d.created_by,
@@ -322,7 +323,7 @@ async function resolveRouteSite(routeId, siteId) {
 async function createDevice({ name, device_number, visible_network_number, customer_name, customer_phone,
                               device_type, model, manufacturer, serial_number, mac_address,
                               ip_address, location_lat, location_lng, location_address,
-                              coordinate_source, gps_accuracy, installed_at, installed_by, status,
+                              coordinate_source, gps_accuracy, accessories, cable_length_m, installed_at, installed_by, status,
                               site_id, route_id, is_external_device, is_home_device, is_mikrotik_linked,
                               mikrotik_username, mikrotik_api_port, mikrotik_mode,
                               mikrotik_password, notes, device_photo_data, customer_id_photo_data,
@@ -347,6 +348,7 @@ async function createDevice({ name, device_number, visible_network_number, custo
         name: finalName, device_number, visible_network_number, customer_name: effectiveCustomerName, customer_phone: effectiveCustomerPhone,
         model, manufacturer, serial_number, mac_address: finalMac, ip_address,
         location_lat, location_lng, location_address, coordinate_source, gps_accuracy,
+        accessories, cable_length_m,
         installed_at: finalInstalledAt, installed_by, status: initialStatus,
         site_id: effectiveSite, route_id, is_external_device, is_home_device,
         notes, device_photo_data, customer_id_photo_data: effectiveCustomerIdPhoto, created_by,
@@ -379,8 +381,8 @@ async function createDevice({ name, device_number, visible_network_number, custo
                               mikrotik_password_encrypted, notes, device_photo_data, customer_id_photo_data,
                               created_by, offline_since,
                               is_pre_provisioned, pre_provisioned_at, neighbor_matched_at,
-                               approval_status, approval_requested_at, first_seen_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,NOW()) RETURNING *`,
+                               approval_status, approval_requested_at, first_seen_at, accessories, cable_length_m)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,NOW(),$39,$40) RETURNING *`,
         [finalName, device_number || null, visible_network_number || null, effectiveCustomerName || null,
          effectiveCustomerPhone || null, device_type || 'router', model || null, manufacturer || null,
          serial_number || null, finalMac, ip_address || null, location_lat ?? null, location_lng ?? null,
@@ -394,7 +396,9 @@ async function createDevice({ name, device_number, visible_network_number, custo
          created_by || null,
          initialStatus === 'offline' ? new Date().toISOString() : null,
          !neighbor, neighbor ? null : new Date().toISOString(), neighbor ? new Date().toISOString() : null,
-         isPendingApproval ? 'pending' : 'approved', isPendingApproval ? new Date().toISOString() : null]
+         isPendingApproval ? 'pending' : 'approved', isPendingApproval ? new Date().toISOString() : null,
+         accessories ? String(accessories).trim() || null : null,
+         cable_length_m == null || cable_length_m === '' ? null : Number(cable_length_m)]
     );
 
     let device = sanitize(result.rows[0]);
@@ -413,6 +417,7 @@ async function updateDevice(id, fields) {
                      'ip_address', 'location_lat', 'location_lng', 'location_address',
                      'coordinate_source', 'gps_accuracy',
                      'installed_at', 'installed_by', 'status',
+                     'accessories', 'cable_length_m',
                      'is_mikrotik_linked', 'mikrotik_username', 'mikrotik_api_port', 'mikrotik_mode', 'notes', 'site_id', 'route_id', 'branch_id', 'is_external_device', 'is_home_device',
                      'device_photo_data', 'customer_id_photo_data'];
     // FEATURE: تغيير الشبكة/المسار معاً — نتحقق من التوافق ونحدّث الشبكة تلقائياً إن أُسند مسار جديد
@@ -442,6 +447,13 @@ async function updateDevice(id, fields) {
     // وضع الاتصال يُطبّع: فقط 'api' أو 'ssh' — أي قيمة أخرى تعود api
     if (fields.mikrotik_mode !== undefined) {
         fields.mikrotik_mode = fields.mikrotik_mode === 'ssh' ? 'ssh' : 'api';
+    }
+    // FEATURE: توابع الجهاز وطول السلك — فراغ يعني يُصفّر الحقل صراحة عند التعديل
+    if (fields.accessories !== undefined) {
+        fields.accessories = fields.accessories ? String(fields.accessories).trim() || null : null;
+    }
+    if (fields.cable_length_m !== undefined) {
+        fields.cable_length_m = fields.cable_length_m == null || fields.cable_length_m === '' ? null : Number(fields.cable_length_m);
     }
     // أُزيل تصنيف «داخلي»: false يُحوّل إلى «بدون تحديد»، وtrue وحده يعني خارجي
     if (fields.is_external_device !== undefined) {

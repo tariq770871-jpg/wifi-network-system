@@ -259,6 +259,8 @@ describe('Devices API (MikroTik integration)', () => {
                     gps_accuracy: 8.5,
                     installed_at: '2026-09-01T00:00:00.000Z',
                     installed_by: techUserId,
+                    accessories: 'شاحن وقاعدة تثبيت وبراغي',
+                    cable_length_m: 35.5,
                     notes: 'تركيب مبنى الشمال',
                 });
             expect(res.status).toBe(201);
@@ -270,6 +272,8 @@ describe('Devices API (MikroTik integration)', () => {
             expect(d.coordinate_source).toBe('gps');
             expect(d.gps_accuracy).toBeCloseTo(8.5);
             expect(d.installed_by).toBe(techUserId);
+            expect(d.accessories).toBe('شاحن وقاعدة تثبيت وبراغي');
+            expect(Number(d.cable_length_m)).toBeCloseTo(35.5);
 
             // GET /:id يُرجع اسم الفني المركّب
             const one = await request(app)
@@ -434,7 +438,7 @@ describe('Devices API (MikroTik integration)', () => {
             expect(new Date(res.body.data.installed_at).toISOString().slice(0, 10)).toBe('2026-08-15');
         });
 
-        test('PUT updates extended fields (model + installed_at)', async () => {
+        test('PUT updates extended fields (model + installed_at + accessories/cable)', async () => {
             const created = await request(app)
                 .post('/api/devices')
                 .set('Authorization', `Bearer ${token}`)
@@ -443,10 +447,20 @@ describe('Devices API (MikroTik integration)', () => {
             const res = await request(app)
                 .put(`/api/devices/${id}`)
                 .set('Authorization', `Bearer ${token}`)
-                .send({ model: 'RB4011', installed_at: '2026-08-15T00:00:00.000Z' });
+                .send({ model: 'RB4011', installed_at: '2026-08-15T00:00:00.000Z', accessories: 'شاحن إضافي', cable_length_m: 12 });
             expect(res.status).toBe(200);
             expect(res.body.data.model).toBe('RB4011');
             expect(new Date(res.body.data.installed_at).getUTCDate()).toBe(15);
+            expect(res.body.data.accessories).toBe('شاحن إضافي');
+            expect(Number(res.body.data.cable_length_m)).toBe(12);
+        });
+
+        test('POST/PUT return 400 for negative cable length', async () => {
+            const createRes = await request(app)
+                .post('/api/devices')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ name: 'Bad-Cable', cable_length_m: -5 });
+            expect(createRes.status).toBe(400);
         });
 
         test('list includes installed_by_name for joined installer', async () => {

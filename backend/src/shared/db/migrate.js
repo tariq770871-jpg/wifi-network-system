@@ -146,6 +146,8 @@ const migrations = [
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS gps_accuracy DOUBLE PRECISION`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS installed_at TIMESTAMP WITH TIME ZONE`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS installed_by INTEGER REFERENCES users(id) ON DELETE SET NULL`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS accessories VARCHAR(500)`,
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS cable_length_m DOUBLE PRECISION`,
     // قيد مصدر الإحداثية يُضاف فقط إن لم يوجد (Postgres لا يدعم IF NOT EXISTS للقيود)
     `DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'devices_coordinate_source_check') THEN

@@ -115,6 +115,8 @@ function DeviceDetails({ device: d, onClose, isAdmin, canReview, onEdit, onConfi
     ['الفني المركّب', d.installed_by_name || '—'],
     ['مصدر الإحداثية', SOURCE_BADGES[d.coordinate_source]?.label || '—'],
     ['العنوان', d.location_address || '—'],
+    ['توابع الجهاز', d.accessories || '—'],
+    ['طول السلك', d.cable_length_m != null ? `${d.cable_length_m} متر` : '—'],
     ['حالة المطابقة', d.neighbor_matched_at ? 'مُطابق مع MikroTik Neighbors' : (d.is_pre_provisioned ? 'محضّر — بانتظار أول ظهور في Neighbors' : '—')],
     ['دقة الموقع', d.gps_accuracy != null ? `±${Math.round(d.gps_accuracy)} متر` : '—'],
     ['آخر SSID', d.last_ssid || '—'],

@@ -155,6 +155,8 @@ async function mergeDeviceWithNeighbor(deviceId, technician = {}, entry = {}) {
     assign('location_address', text(technician.location_address));
     assign('coordinate_source', text(technician.coordinate_source));
     assign('gps_accuracy', technician.gps_accuracy ?? null);
+    assign('accessories', text(technician.accessories));
+    assign('cable_length_m', technician.cable_length_m == null || technician.cable_length_m === '' ? null : Number(technician.cable_length_m));
     // أُزيل تصنيف «داخلي»: true فقط يعني خارجي، وfalse/null يعيدان إلى «بدون تحديد»
     if (technician.is_external_device === true) {
         assign('is_external_device', true);

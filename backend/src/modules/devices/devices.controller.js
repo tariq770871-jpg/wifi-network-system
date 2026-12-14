@@ -96,6 +96,7 @@ const getDevice = async (req, res) => {
 /** تحقق مشترك من حقول بيانات الجهاز الموسعة — يُرجع رسالة الخطأ أو null */
 function validateDeviceFields({ device_number, visible_network_number, customer_name, customer_phone,
                                 location_address, mac_address, coordinate_source, gps_accuracy,
+                                accessories, cable_length_m,
                                 installed_at, installed_by, location_lat, location_lng }) {
     if (device_number != null && String(device_number).trim().length > 100) {
         return 'رقم الجهاز طويل جداً (الحد 100 حرف)';
@@ -121,6 +122,12 @@ function validateDeviceFields({ device_number, visible_network_number, customer_
     if (gps_accuracy !== undefined && gps_accuracy !== null && (!Number.isFinite(Number(gps_accuracy)) || Number(gps_accuracy) < 0 || Number(gps_accuracy) > 100000)) {
         return 'دقة GPS غير صالحة (بال أمتتر، 0 - 100000)';
     }
+    if (accessories != null && String(accessories).trim().length > 500) {
+        return 'توابع الجهاز طويلة جداً (الحد 500 حرف)';
+    }
+    if (cable_length_m !== undefined && cable_length_m !== null && cable_length_m !== '' && (!Number.isFinite(Number(cable_length_m)) || Number(cable_length_m) < 0 || Number(cable_length_m) > 100000)) {
+        return 'طول السلك غير صالح (بالأمتار، 0 - 100000)';
+    }
     if (installed_at !== undefined && installed_at !== null && installed_at !== '' && Number.isNaN(Date.parse(installed_at))) {
         return 'تاريخ التركيب غير صالح';
     }
@@ -143,7 +150,7 @@ const createDevice = async (req, res) => {
         const { name, device_number, visible_network_number, customer_name, customer_phone,
                 device_type, model, manufacturer, serial_number, mac_address,
                 ip_address, location_lat, location_lng, location_address,
-                coordinate_source, gps_accuracy, installed_at, installed_by, status,
+                coordinate_source, gps_accuracy, accessories, cable_length_m, installed_at, installed_by, status,
                 site_id, route_id, is_external_device, is_mikrotik_linked,
                 mikrotik_username, mikrotik_api_port, mikrotik_mode,
                 mikrotik_password, notes, device_photo_data, customer_id_photo_data, is_home_device } = req.body;
@@ -165,7 +172,7 @@ const createDevice = async (req, res) => {
             return error(res, 'وضع الاتصال بالراوتر غير صالح (القيم المسموحة: api أو ssh)', 400);
         }
         const fieldError = validateDeviceFields({ device_number, visible_network_number, customer_name,
-            customer_phone, location_address, mac_address, coordinate_source, gps_accuracy,
+            customer_phone, location_address, mac_address, coordinate_source, gps_accuracy, accessories, cable_length_m,
             installed_at, installed_by, location_lat, location_lng });
         if (fieldError) return error(res, fieldError, 400);
         // صور اختيارية (Data URL مضغوط من الواجهة) - حد حجم لحماية السيرفر
@@ -196,6 +203,8 @@ const createDevice = async (req, res) => {
             location_address: location_address ? String(location_address).trim() : null,
             coordinate_source,
             gps_accuracy: gps_accuracy ?? null,
+            accessories: accessories ? String(accessories).trim() || null : null,
+            cable_length_m: cable_length_m == null || cable_length_m === '' ? null : Number(cable_length_m),
             // تاريخ التركيب تلقائي دائماً ما لم يُرسل صراحةً (توافق مع التعديل)
             installed_at: installed_at || new Date().toISOString(),
             installed_by: installed_by || req.user.id,
@@ -257,6 +266,9 @@ const updateDevice = async (req, res) => {
         }
         const fieldError = validateDeviceFields(fields);
         if (fieldError) return error(res, fieldError, 400);
+        // FEATURE: توابع الجهاز وطول السلك — تطبيع الفراغ إلى null (مسح صريح عند التعديل)
+        if (fields.accessories !== undefined) fields.accessories = fields.accessories ? String(fields.accessories).trim() || null : null;
+        if (fields.cable_length_m !== undefined) fields.cable_length_m = fields.cable_length_m == null || fields.cable_length_m === '' ? null : Number(fields.cable_length_m);
         const MAX_PHOTO_LEN_U = 2_800_000;
         for (const [k, key] of [['صورة الجهاز', 'device_photo_data'], ['صورة هوية العميل', 'customer_id_photo_data']]) {
             const v = fields[key];

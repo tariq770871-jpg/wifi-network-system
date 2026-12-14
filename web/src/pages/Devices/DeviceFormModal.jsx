@@ -87,6 +87,8 @@ const EMPTY = {
   manufacturer: '',
   serial_number: '',
   mac_address: '',
+  accessories: '',
+  cable_length_m: '',
   device_photo_data: '',
   customer_id_photo_data: '',
 }
@@ -177,6 +179,8 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
         manufacturer: device.manufacturer || '',
         serial_number: device.serial_number || '',
         mac_address: device.mac_address || '',
+        accessories: device.accessories || '',
+        cable_length_m: device.cable_length_m != null ? String(device.cable_length_m) : '',
         device_photo_data: device.device_photo_data || '',
         customer_id_photo_data: device.customer_id_photo_data || '',
         location: device.location_lat != null && device.location_lng != null
@@ -238,6 +242,12 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
     if (key === 'device_class' && !value) return 'اختر نوع الجهاز: منزلي أو خارجي (إلزامي)'
     if (key === 'customer_phone' && value && !/^[0-9+\-\s()]{5,30}$/.test(value)) {
       return 'رقم التلفون غير صالح — استخدم أرقاماً ورموز الهاتف فقط'
+    }
+    if (key === 'accessories' && value.length > 500) {
+      return 'توابع الجهاز طويلة جداً (الحد 500 حرف)'
+    }
+    if (key === 'cable_length_m' && value && (!Number.isFinite(Number(value)) || Number(value) < 0)) {
+      return 'طول السلك يجب أن يكون رقمًا موجبًا بالمتر'
     }
     return ''
   }
@@ -307,10 +317,12 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
       device_class: fieldError('device_class', form.device_class),
       // الخارجي بلا عميل: لا يُفحص رقم هاتف غير موجود في قالبه
       customer_phone: form.device_class === 'external' ? '' : fieldError('customer_phone', form.customer_phone),
+      accessories: fieldError('accessories', form.accessories),
+      cable_length_m: fieldError('cable_length_m', form.cable_length_m),
     }
     setSubmitted(true)
     setErrors(e)
-    return !e.device_number && !e.device_class && !e.customer_phone
+    return !e.device_number && !e.device_class && !e.customer_phone && !e.accessories && !e.cable_length_m
   }
 
   const submit = (ev) => {
@@ -350,6 +362,8 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
       manufacturer: form.manufacturer.trim() || null,
       serial_number: form.serial_number.trim() || null,
       mac_address: form.mac_address.trim() || null,
+      accessories: form.accessories.trim() || null,
+      cable_length_m: String(form.cable_length_m ?? '').trim() === '' ? null : Number(form.cable_length_m),
     }
     // إصلاح جذري: لا نرسل حقول الصور افتراضياً. نرسلها فقط عند رفع جديد أو مسح صريح.
     if (photoClear.device_photo_data) payload.device_photo_data = null
@@ -510,6 +524,16 @@ export default function DeviceFormModal({ device, onClose, canEdit, onSaved }) {
                     {isExternalClass ? 'موقع التركيب' : isHomeClass ? 'عنوان العميل / موقع التركيب' : 'العنوان / موقع الجهاز'}
                   </label>
                   <input className={inputCls} value={form.location_address} onChange={(e) => set('location_address', e.target.value)} placeholder={isExternalClass ? 'الحي / الشارع / البرج أو العمود' : 'الحي / الشارع / أقرب معلم'} />
+                </div>
+                <div>
+                  <label htmlFor="device-accessories" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">توابع الجهاز</label>
+                  <input id="device-accessories" className={`${inputCls} ${errorFor('accessories') ? 'border-red-400 focus:ring-red-400/30' : ''}`} value={form.accessories} onChange={(e) => set('accessories', e.target.value)} onBlur={() => setTouched((t) => ({ ...t, accessories: true }))} placeholder="مثال: شاحن، قواعد، براغي، كيبل إضافي…" aria-invalid={!!errorFor('accessories')} />
+                  {errorFor('accessories') && <p className="text-[11px] text-red-500 mt-1">{errorFor('accessories')}</p>}
+                </div>
+                <div>
+                  <label htmlFor="device-cable-length" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">طول السلك (متر)</label>
+                  <input id="device-cable-length" type="number" min="0" step="any" inputMode="decimal" dir="ltr" className={`${inputCls} ${errorFor('cable_length_m') ? 'border-red-400 focus:ring-red-400/30' : ''}`} value={form.cable_length_m} onChange={(e) => set('cable_length_m', e.target.value)} onBlur={() => setTouched((t) => ({ ...t, cable_length_m: true }))} placeholder="مثال: 25" aria-invalid={!!errorFor('cable_length_m')} />
+                  {errorFor('cable_length_m') && <p className="text-[11px] text-red-500 mt-1">{errorFor('cable_length_m')}</p>}
                 </div>
               </div>
             </section>
