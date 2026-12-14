@@ -3,15 +3,14 @@
  * -----------------------------------------
  * مع الفترات السريعة (5s/10s) يجب ألا تبدأ دورة جلب جديدة قبل انتهاء الدورة الحالية،
  * ويجب أن تنعكس حالة الجهاز فوراً عند ظهوره أو غيابه من Neighbors.
- * لا تُنشأ حسابات اختبار — نستخدم توقيع مسؤول موجود وننظّف الشبكة المؤقتة.
+ * ننشئ مستخدم اختبار ذاتياً وننظّف الشبكة المؤقتة بعد الانتهاء.
  */
 /* global jest */
-const jwt = require('jsonwebtoken');
 const { app } = require('../src/app');
-const config = require('../src/shared/config');
 const { query } = require('../src/shared/db');
 const discovery = require('../src/modules/devices/discovery.service');
 const mikrotik = require('../src/modules/devices/mikrotik.service');
+const { createAuthenticatedUser } = require('./helpers/auth');
 
 const request = require('supertest');
 
@@ -23,8 +22,8 @@ describe('قفل مزامنة MikroTik', () => {
     const suffix = Date.now();
 
     beforeAll(async () => {
-        const admins = await query("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
-        adminToken = jwt.sign({ userId: admins.rows[0].id }, config.jwt.secret, { expiresIn: '1h' });
+        // مستخدم يُنشأ ذاتياً (نمط helpers/auth) حتى تعمل الحزمة على قاعدة فارغة (CI/local isolated)
+        adminToken = (await createAuthenticatedUser({ role: 'admin', prefix: 'lock' })).token;
         const site = await request(app)
             .post('/api/sites')
             .set('Authorization', `Bearer ${adminToken}`)
