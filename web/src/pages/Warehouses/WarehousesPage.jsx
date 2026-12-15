@@ -457,7 +457,7 @@ export default function WarehousesPage() {
 
   const { data: categoriesData } = useQuery({
     queryKey: ['warehouse-categories'],
-    queryFn: () => warehousesApi.getCategories().then((r) => r.data),
+    queryFn: () => warehousesApi.getCategories({ include_inactive: 'true' }).then((r) => r.data),
   })
   const categories = categoriesData || []
   const categoryRoots = categories.filter((c) => c.parent_id == null)
@@ -465,9 +465,11 @@ export default function WarehousesPage() {
 
   const { data: unitsData } = useQuery({
     queryKey: ['warehouse-units'],
-    queryFn: () => warehousesApi.getUnits().then((r) => r.data),
+    queryFn: () => warehousesApi.getUnits({ include_inactive: 'true' }).then((r) => r.data),
   })
   const units = unitsData || []
+  const activeUnits = units.filter((u) => u.is_active !== false)
+  const inactiveUnits = units.filter((u) => u.is_active === false)
 
   const { data: custodyData } = useQuery({
     queryKey: ['warehouse-custody'],
@@ -511,6 +513,22 @@ export default function WarehousesPage() {
       toast.success('تمت أرشفة الوحدة')
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الأرشفة'),
+  })
+  const restoreUnitMutation = useMutation({
+    mutationFn: (id) => warehousesApi.updateUnit(id, { is_active: true }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouse-units'] })
+      toast.success('تم تفعيل الوحدة من جديد')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء التفعيل'),
+  })
+  const restoreCategoryMutation = useMutation({
+    mutationFn: (id) => warehousesApi.updateCategory(id, { is_active: true }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouse-categories'] })
+      toast.success('تم تفعيل التصنيف من جديد')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء التفعيل'),
   })
   const returnCustodyMutation = useMutation({
     mutationFn: (id) => warehousesApi.returnCustody(id),
@@ -606,11 +624,14 @@ export default function WarehousesPage() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
             {categoryRoots.map((root) => (
-              <div key={root.id} className="rounded-xl border border-gray-100 dark:border-gray-700/60 p-3">
+              <div key={root.id} className={`rounded-xl border border-gray-100 dark:border-gray-700/60 p-3 ${root.is_active === false ? 'opacity-60' : ''}`}>
                 <div className="flex items-center justify-between gap-1">
                   <h3 className="font-bold text-sm text-gray-900 dark:text-white">{root.name}</h3>
                   {isAdmin && (
                     <span className="flex items-center gap-0.5">
+                      {root.is_active === false && (
+                        <button onClick={() => restoreCategoryMutation.mutate(root.id)} className="px-1.5 py-1 rounded-lg text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="تفعيل التصنيف">تفعيل</button>
+                      )}
                       <button onClick={() => setCategoryForm({ category: null, parent: root })} className="p-1.5 rounded-lg text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10" title="إضافة فرع" aria-label={`إضافة فرع تحت ${root.name}`}><Plus size={13} /></button>
                       <button onClick={() => setCategoryForm({ category: root, parent: null })} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700" title="تعديل" aria-label={`تعديل ${root.name}`}><Pencil size={12} /></button>
                     </span>
@@ -619,13 +640,16 @@ export default function WarehousesPage() {
                 <ul className="mt-2 space-y-1">
                   {subsOf(root.id).length === 0 && <li className="text-[11px] text-gray-400">لا فروع بعد</li>}
                   {subsOf(root.id).map((sub) => (
-                    <li key={sub.id} className="flex items-center gap-1 rounded-lg bg-gray-50 dark:bg-gray-800/60 px-2 py-1.5">
-                      <span className="text-xs font-medium text-gray-800 dark:text-gray-100 flex-1 truncate">{sub.name}</span>
+                    <li key={sub.id} className={`flex items-center gap-1 rounded-lg bg-gray-50 dark:bg-gray-800/60 px-2 py-1.5 ${sub.is_active === false ? 'opacity-60' : ''}`}>
+                      <span className={`text-xs font-medium text-gray-800 dark:text-gray-100 flex-1 truncate ${sub.is_active === false ? 'line-through' : ''}`}>{sub.name}</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-300 ring-1 ring-gray-200 dark:ring-gray-600">{sub.items_count ?? 0}</span>
                       {isAdmin && (
                         <>
                           <button onClick={() => { setItemPresetCategory(String(sub.id)); setItemFormOpen(true) }} className="p-1 rounded-lg text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10" title="إضافة نوع تحت هذا الفرع" aria-label={`إضافة نوع تحت ${sub.name}`}><Plus size={12} /></button>
                           <button onClick={() => setCategoryForm({ category: sub, parent: null })} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700" title="تعديل" aria-label={`تعديل ${sub.name}`}><Pencil size={11} /></button>
+                          {sub.is_active === false && (
+                            <button onClick={() => restoreCategoryMutation.mutate(sub.id)} className="px-1 py-0.5 rounded-lg text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="تفعيل الفرع">تفعيل</button>
+                          )}
                           <button
                             onClick={() => setConfirmDialog({ title: 'أرشفة التصنيف؟', message: `سيُؤرشَف الفرع «${sub.name}» ويختفي من قوائم الاختيار. الأنواع المرتبطة تبقى بسجلها.`, confirmLabel: 'نعم، أرشِف', tone: 'danger', run: () => archiveCategoryMutation.mutate(sub.id) })}
                             className="p-1 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="أرشفة" aria-label={`أرشفة ${sub.name}`}
@@ -643,7 +667,7 @@ export default function WarehousesPage() {
         <section className="card p-4 sm:p-5" aria-label="وحدات القياس">
           <h2 className="font-bold text-gray-900 dark:text-white flex items-center gap-2 mb-3"><Package size={17} className="text-primary" /> وحدات القياس</h2>
           <div className="flex flex-wrap gap-1.5">
-            {units.map((u) => (
+            {activeUnits.map((u) => (
               <span key={u.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 ring-1 ring-gray-200 dark:ring-gray-600">
                 {u.name}
                 {isAdmin && (
@@ -655,7 +679,24 @@ export default function WarehousesPage() {
                 )}
               </span>
             ))}
-            {units.length === 0 && <span className="text-xs text-gray-400">لا توجد وحدات بعد</span>}
+            {activeUnits.length === 0 && <span className="text-xs text-gray-400">لا توجد وحدات نشطة بعد</span>}
+            {inactiveUnits.length > 0 && (
+              <>
+                <span className="w-full text-[11px] text-gray-400 mt-1">مؤرشفة (يمكن للمدير تفعيلها):</span>
+                {inactiveUnits.map((u) => (
+                  <span key={u.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-50 dark:bg-gray-800 text-gray-400 ring-1 ring-gray-200 dark:ring-gray-600 line-through">
+                    {u.name}
+                    {isAdmin && (
+                      <button
+                        onClick={() => restoreUnitMutation.mutate(u.id)}
+                        className="text-emerald-600 dark:text-emerald-400 font-bold no-underline hover:underline"
+                        aria-label={`تفعيل وحدة ${u.name}`}
+                      >تفعيل</button>
+                    )}
+                  </span>
+                ))}
+              </>
+            )}
           </div>
           {isAdmin && (
             <form
@@ -898,8 +939,8 @@ export default function WarehousesPage() {
       )}
       {itemFormOpen && (
         <ItemFormModal
-          categories={categories}
-          units={units}
+          categories={categories.filter((c) => c.is_active !== false)}
+          units={activeUnits}
           presetCategoryId={itemPresetCategory}
           onClose={() => setItemFormOpen(false)}
         />

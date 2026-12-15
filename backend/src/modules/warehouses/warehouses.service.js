@@ -530,9 +530,14 @@ async function createUnit(fields) {
     if (!name) throw httpError(400, 'اسم الوحدة مطلوب');
     const dup = await query('SELECT id FROM inventory_units WHERE LOWER(name) = LOWER($1)', [name]);
     if (dup.rowCount) throw httpError(409, 'الوحدة موجودة مسبقًا');
+    const sortOrder = fields.sort_order !== undefined && fields.sort_order !== null && fields.sort_order !== ''
+        ? Number(fields.sort_order)
+        : null;
     const result = await query(
-        `INSERT INTO inventory_units (name, sort_order) VALUES ($1,$2) RETURNING *`,
-        [name, Number(fields.sort_order) || 0]
+        `INSERT INTO inventory_units (name, sort_order)
+         VALUES ($1, COALESCE($2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM inventory_units)))
+         RETURNING *`,
+        [name, sortOrder]
     );
     return result.rows[0];
 }

@@ -191,6 +191,7 @@ describe('Warehouses + inventory', () => {
             .set('Authorization', `Bearer ${adminToken}`)
             .send({ name: `وحدة اختبار ${stamp}` });
         expect(created.status).toBe(201);
+        expect(Number(created.body.data.sort_order)).toBeGreaterThan(0);
 
         const dup = await request(app)
             .post('/api/warehouses/units')

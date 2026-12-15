@@ -16,6 +16,7 @@ export const warehousesApi = {
   archiveCategory: (id) => api.delete(`/warehouses/categories/${id}`),
   getUnits: (params) => api.get('/warehouses/units', { params }),
   createUnit: (data) => api.post('/warehouses/units', data),
+  updateUnit: (id, data) => api.put(`/warehouses/units/${id}`, data),
   archiveUnit: (id) => api.delete(`/warehouses/units/${id}`),
   getCustody: (params) => api.get('/warehouses/custody', { params }),
   issueCustody: (data) => api.post('/warehouses/custody', data),
