@@ -10,6 +10,8 @@ export const SECTION_OPTIONS = [
   { key: 'sites', label: 'الشبكات/المواقع' },
   { key: 'routes', label: 'المسارات' },
   { key: 'branches', label: 'الفروع' },
+  { key: 'warehouses', label: 'المخازن (الرصيد الحالي)' },
+  { key: 'stock_movements', label: 'حركات المخزون' },
   { key: 'users', label: 'المستخدمون' },
   { key: 'map_points', label: 'نقاط الخريطة' },
   { key: 'audit_logs', label: 'سجل التدقيق' },
@@ -37,6 +39,14 @@ const COLUMN_LABELS = {
   },
   branches: {
     name: 'الفرع', route_name: 'المسار', site_name: 'الشبكة', devices_count: 'الأجهزة', is_active: 'نشط', created_at: 'تاريخ الإنشاء',
+  },
+  warehouses: {
+    name: 'المخزن', site_name: 'الشبكة', location_address: 'العنوان', manager_name: 'المسؤول', manager_phone: 'الهاتف',
+    is_active: 'نشط', items_count: 'الأصناف المخزنة', total_quantity: 'إجمالي الكمية', low_items_count: 'تحت الحد', notes: 'ملاحظات', created_at: 'تاريخ الإنشاء',
+  },
+  stock_movements: {
+    created_at: 'الوقت', warehouse_name: 'المخزن', site_name: 'الشبكة', item_name: 'الصنف / الموديل', category_path: 'التصنيف',
+    unit: 'الوحدة', type: 'نوع الحركة', quantity: 'الكمية', note: 'ملاحظة', created_by_name: 'المنفّذ', voided_at: 'أُلغيت في',
   },
   users: { full_name: 'الاسم', username: 'المستخدم', role: 'الصلاحية', is_active: 'نشط', created_at: 'تاريخ الإنشاء' },
   map_points: { name: 'الاسم', status: 'الحالة', site_name: 'الشبكة', created_at: 'التاريخ' },
@@ -78,6 +88,8 @@ const PREFERRED_COLUMNS = {
   sites: ['name', 'devices_count', 'is_active', 'created_at'],
   routes: ['name', 'status', 'site_name', 'devices_count', 'branches_count', 'outage_threshold_pct'],
   branches: ['name', 'route_name', 'site_name', 'devices_count', 'is_active'],
+  warehouses: ['name', 'site_name', 'manager_name', 'items_count', 'total_quantity', 'low_items_count', 'is_active', 'location_address'],
+  stock_movements: ['created_at', 'warehouse_name', 'item_name', 'category_path', 'type', 'quantity', 'unit', 'note', 'created_by_name', 'voided_at'],
   users: ['full_name', 'username', 'role', 'is_active', 'created_at'],
   map_points: ['name', 'status', 'site_name', 'created_at'],
   disconnects: ['name', 'status', 'offline_count', 'offline_duration', 'longest_offline', 'current_offline_since', 'last_seen', 'first_seen_at', 'ip_address', 'site_name', 'route_name', 'branch_name'],
@@ -101,6 +113,8 @@ export const SUMMARY_LABELS = {
   sites_count: 'الشبكات', routes_total: 'المسارات', healthy_routes: 'مسارات سليمة', branches_total: 'الفروع',
   devices_total: 'أجهزة مسجلة', devices_online: 'متصل الآن', devices_offline: 'منقطع الآن',
   duplicates_total: 'مكررة', in_review_total: 'قيد المراجعة', pending_total: 'بانتظار الموافقة',
+  warehouses_total: 'المخازن', active_warehouses: 'نشطة', stock_items_total: 'أصناف بالمخزون', low_stock_items: 'تحت الحد الأدنى', total_quantity: 'إجمالي الكميات',
+  movements_total: 'الحركات', in_total: 'إجمالي الدخول', out_total: 'إجمالي الصرف والإتلاف', adjust_net: 'صافي التسويات', voided_count: 'حركات ملغاة',
 }
 
 const STATUS_LABELS = {
@@ -138,6 +152,9 @@ export function sectionColumns(section, rows, maxCols = 8) {
 export function formatCell(section, key, value) {
   if (value === null || value === undefined || value === '') return '—'
   if (typeof value === 'boolean') return value ? 'نعم' : 'لا'
+  if (key === 'type' && section === 'stock_movements') {
+    return ({ in: 'دخول', out: 'صرف', damage: 'إتلاف', adjust: 'تسوية' })[value] || String(value)
+  }
   if (key === 'status') return STATUS_LABELS[section]?.[value] ?? String(value)
   if (key === 'role') return STATUS_LABELS.users?.[value] ?? String(value)
   if (key === 'priority') return PRIORITY_LABELS[value] ?? String(value)

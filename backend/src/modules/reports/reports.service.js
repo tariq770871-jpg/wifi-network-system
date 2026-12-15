@@ -8,7 +8,7 @@ const { query } = require('../../shared/db');
  * - scheduled-reports.service (تشغيل مجدول حقيقي على الخادم)
  */
 
-const REPORT_SECTIONS = ['devices', 'tickets', 'disconnects', 'network_snapshot', 'sites', 'routes', 'branches', 'users', 'map_points', 'audit_logs', 'discovery', 'tracking', 'signal'];
+const REPORT_SECTIONS = ['devices', 'tickets', 'disconnects', 'network_snapshot', 'sites', 'routes', 'branches', 'users', 'map_points', 'audit_logs', 'discovery', 'tracking', 'signal', 'warehouses', 'stock_movements'];
 
 // نطاقات الحالات منفصلة لكل قسم: حالة واحدة من الواجهة تنطبق فقط على القسم الذي تعنيه
 // (كان 'pending' يُفرغ الأجهزة و'online' يُفرغ البلاغات لاشتراك الحقل نفسه)
@@ -294,6 +294,84 @@ async function buildReportData(options = {}) {
                 total_readings: totalReadings,
                 networks: rows.length,
                 weakest_dbm: rows.length ? Math.min(...rows.map((r) => Number(r.weakest_dbm))) : null,
+            },
+            rows,
+        };
+    }
+
+    // ===== المخازن — الرصيد الحالي لكل مخزن (أصناف وكميات تحت الحد) =====
+    if (sections.includes('warehouses')) {
+        const params = [];
+        let where = '1=1';
+        if (siteId) { params.push(siteId); where += ` AND w.site_id = $${params.length}`; }
+        const rows = (await query(`
+            SELECT w.id, w.name, w.location_address, w.manager_name, w.manager_phone, w.is_active, w.notes, w.created_at,
+                s.name AS site_name,
+                COALESCE(st.items_count, 0)::int AS items_count,
+                COALESCE(st.total_quantity, 0) AS total_quantity,
+                COALESCE(st.low_items_count, 0)::int AS low_items_count
+            FROM warehouses w
+            LEFT JOIN sites s ON s.id = w.site_id
+            LEFT JOIN (
+                SELECT warehouse_id, COUNT(DISTINCT item_id)::int AS items_count, SUM(qty) AS total_quantity,
+                       COUNT(*) FILTER (WHERE min_q > 0 AND qty <= min_q)::int AS low_items_count
+                FROM (
+                    SELECT m.warehouse_id, m.item_id, i.min_quantity AS min_q,
+                           SUM(CASE WHEN m.voided_at IS NOT NULL THEN 0
+                                    WHEN m.type IN ('out','damage') THEN -m.quantity
+                                    ELSE m.quantity END) AS qty
+                    FROM stock_movements m
+                    JOIN inventory_items i ON i.id = m.item_id
+                    GROUP BY m.warehouse_id, m.item_id, i.min_quantity
+                ) per_item
+                GROUP BY warehouse_id
+            ) st ON st.warehouse_id = w.id
+            WHERE ${where}
+            ORDER BY w.name ASC`, params)).rows.map((r) => ({ ...r, total_quantity: Number(r.total_quantity) }));
+        out.sections.warehouses = {
+            summary: {
+                warehouses_total: rows.length,
+                active_warehouses: rows.filter((r) => r.is_active).length,
+                stock_items_total: rows.reduce((a, r) => a + Number(r.items_count || 0), 0),
+                low_stock_items: rows.reduce((a, r) => a + Number(r.low_items_count || 0), 0),
+                total_quantity: rows.reduce((a, r) => a + Number(r.total_quantity || 0), 0),
+            },
+            rows,
+        };
+    }
+
+    // ===== حركات المخزون — سجل الدخول/الصرف/الإتلاف/التسوية (مع فلاتر الفترة من المنشئ) =====
+    if (sections.includes('stock_movements')) {
+        const params = [];
+        let where = '1=1';
+        if (siteId) { params.push(siteId); where += ` AND w.site_id = $${params.length}`; }
+        where += dateCond('m.created_at', params);
+        const rows = (await query(`
+            SELECT m.id, m.type, m.quantity, m.note, m.created_at, m.voided_at,
+                w.name AS warehouse_name, s.name AS site_name,
+                i.name AS item_name, COALESCE(uu.name, i.unit) AS unit,
+                CASE WHEN p.name IS NOT NULL THEN p.name || ' ← ' || c.name
+                     WHEN c.name IS NOT NULL THEN c.name ELSE 'بدون تصنيف' END AS category_path,
+                cu.full_name AS created_by_name
+            FROM stock_movements m
+            JOIN warehouses w ON w.id = m.warehouse_id
+            JOIN inventory_items i ON i.id = m.item_id
+            LEFT JOIN inventory_units uu ON uu.id = i.unit_id
+            LEFT JOIN inventory_categories c ON c.id = i.category_id
+            LEFT JOIN inventory_categories p ON p.id = c.parent_id
+            LEFT JOIN sites s ON s.id = w.site_id
+            LEFT JOIN users cu ON cu.id = m.created_by
+            WHERE ${where}
+            ORDER BY m.id DESC LIMIT 5000`, params)).rows.map((r) => ({ ...r, quantity: Number(r.quantity) }));
+        const live = rows.filter((r) => !r.voided_at);
+        const sumType = (types) => live.filter((r) => types.includes(r.type)).reduce((a, r) => a + Math.abs(Number(r.quantity || 0)), 0);
+        out.sections.stock_movements = {
+            summary: {
+                movements_total: rows.length,
+                in_total: sumType(['in']),
+                out_total: sumType(['out', 'damage']),
+                adjust_net: live.filter((r) => r.type === 'adjust').reduce((a, r) => a + Number(r.quantity || 0), 0),
+                voided_count: rows.filter((r) => r.voided_at).length,
             },
             rows,
         };
