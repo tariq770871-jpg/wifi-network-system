@@ -6,7 +6,22 @@ const { validateRequest } = require('../../shared/middleware/validate');
 const devices = require('./devices.controller');
 const discovery = require('./discovery.controller');
 
-// جميع المسارات تتطلب مصادقة
+// FEATURE: استقبال النيبرز بالدفع من الراوتر — يُسجَّل قبل authenticate (مصادقته بتوكن البيئة فقط)
+router.post('/discovery/push',
+    [
+        body('router_host').optional().isString().trim().isLength({ max: 253 }).withMessage('router_host غير صالح'),
+        body('router_name').optional().isString().trim().isLength({ max: 150 }).withMessage('router_name غير صالح'),
+        body('neighbors').isArray({ max: 5000 }).withMessage('neighbors يجب أن تكون مصفوفة (حتى 5000)'),
+        body('own_macs').optional().isArray({ max: 100 }).withMessage('own_macs يجب أن تكون مصفوفة'),
+        body('complete').optional().isBoolean().withMessage('complete يجب أن تكون true/false'),
+        body('count').optional({ values: 'null' }).isInt({ min: 0, max: 5000 }).withMessage('count غير صالح'),
+        body('sent_at').optional({ values: 'null' }).isISO8601().withMessage('sent_at غير صالح'),
+    ],
+    validateRequest,
+    discovery.pushNeighbors
+);
+
+// جميع المسارات التالية تتطلب مصادقة
 router.use(authenticate);
 
 // ─── FEATURE: اكتشاف الأجهزة من MikroTik (Neighbors فقط — لا الأكتيف ولا قوة الإشارة ولا ARP/DHCP) ───

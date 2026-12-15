@@ -65,4 +65,39 @@ const updateSettings = async (req, res) => {
     }
 };
 
-module.exports = { runSync, getStatus, updateSettings };
+/** POST /api/devices/discovery/push — استقبال قائمة النيبرز بالدفع من الراوتر (توكن خاص بكل راوتر، بلا جلسة مستخدم) */
+const pushNeighbors = async (req, res) => {
+    try {
+        const { router_host, router_name, own_macs, neighbors, complete, count, sent_at } = req.body || {};
+        if (!Array.isArray(neighbors)) {
+            return error(res, 'قائمة neighbors مطلوبة (مصفوفة)', 400);
+        }
+        if (neighbors.length > 5000) {
+            return error(res, 'قائمة neighbors كبيرة جداً (الحد 5000)', 400);
+        }
+        const result = await discovery.ingestPushedNeighbors({
+            router_host, router_name, own_macs, neighbors, complete, count, sent_at,
+            token: req.get('x-discovery-token'),
+        });
+        if (result.busy) {
+            return error(res, 'توجد مزامنة قيد التنفيذ حالياً — أعد المحاولة بعد قليل', 409);
+        }
+        if (result.unknownRouter) {
+            return error(res, 'الراوتر المرسل غير معروف — router_host يجب أن يطابق عنوان الشبكة المضبوط في النظام', 400);
+        }
+        if (result.unauthorized) {
+            return error(res, 'توكن الدفع غير صالح لهذا الراوتر', 401);
+        }
+        if (result.replay) {
+            return error(res, 'دفعة قديمة مرفوضة (أعيد إرسال لقطة سابقة)', 409);
+        }
+        if (result.invalid) {
+            return error(res, 'بيانات الاستقبال ناقصة أو غير صالحة', 400);
+        }
+        success(res, result, `تم استلام قائمة النيبرز: ${result.seen_count} ظاهر، ${result.new_count} جديد، ${result.offline_count} انقطع`);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+module.exports = { runSync, getStatus, updateSettings, pushNeighbors };

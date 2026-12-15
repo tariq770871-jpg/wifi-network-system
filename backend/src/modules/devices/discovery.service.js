@@ -28,6 +28,7 @@ const { emitToRoles } = require('../../shared/realtime');
 const { evaluateAll: evaluateAllRoutes } = require('../network-routes/network-routes.service');
 const provisioning = require('./provisioning.service');
 const logger = require('../../shared/utils/logger');
+const crypto = require('crypto');
 
 const SETTINGS_KEY = 'discovery_auto_interval_minutes';
 const MAX_NAME_LEN = 100;
@@ -231,6 +232,22 @@ function buildAutoName(entry) {
     const base = (entry.hostname && String(entry.hostname).trim())
         || `جهاز ${entry.ip || entry.mac}`;
     return base.slice(0, MAX_NAME_LEN);
+}
+
+/**
+ * تصنيف جهاز Neighbors حسب هويته (قاعدة المالك المعتمدة):
+ * NanoStation/PowerBeam/NanoBeam/LiteBeam ← هوائي، MikroTik وهوية MK_ ← راوتر، وغيره ← نقطة وصول
+ */
+function classifyByIdentity(haystack) {
+    const hay = String(haystack || '');
+    if (/nano|powerbeam|nanobeam|litebeam/i.test(hay)) return 'antenna';
+    if (/(^|\s)(mikro|mk_)/i.test(hay)) return 'router';
+    return 'access_point';
+}
+
+function normalizePushedMac(value) {
+    const mac = String(value || '').trim().toUpperCase().replace(/-/g, ':');
+    return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) ? mac : null;
 }
 
 /**
@@ -451,7 +468,7 @@ async function syncAllRouters(trigger = 'manual') {
                              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
                             [buildAutoName(entry),
                              // تصنيف النيبرز حسب الهوية: MikroTik/MK راوتر، وNano/PowerBeam هوائي، وغيره نقطة وصول
-                             (() => { const hay = `${host || ''} ${buildAutoName(entry)} ${entry.model || ''}`; return /nano|powerbeam|nanobeam|litebeam/i.test(hay) ? 'antenna' : (/(^|\s)(mikro|mk_)/i.test(hay) ? 'router' : 'access_point'); })(),
+                             classifyByIdentity(`${host || ''} ${buildAutoName(entry)} ${entry.model || ''}`),
                              mac, ip, host, iface,
                              entry.source, entry.discovered_from, entry.router_site_id]
                         );
@@ -605,6 +622,273 @@ async function syncAllRouters(trigger = 'manual') {
     }
 }
 
+/**
+ * FEATURE: استقبال قائمة النيبرز بالدفع من الراوتر نفسه (بديل الوصول عن بُعد):
+ * الراوتر يرسل لقطة كاملة فقط عند تغيّر قائمته (سكربت RouterOS يقارن البصمة محليًا)،
+ * والخادم يعالجها بنفس منطق السحب: مطابقة بالـ MAC + تفعيل المحضّر + تعليم الغائبين منقطعين.
+ * التعريف بالراوتر عبر router_host (DDNS الشبكة في sites) أو router_name.
+ */
+async function ingestPushedNeighbors({ router_host, router_name, own_macs, neighbors, token, complete, count, sent_at } = {}) {
+    if (syncBusy) return { busy: true };
+    if (!Array.isArray(neighbors)) return { invalid: true };
+    let site = null;
+    if (router_host) {
+        const r = await query(
+            `SELECT id, name, mikrotik_host, discovery_push_token_hash FROM sites
+              WHERE mikrotik_enabled = true AND LOWER(mikrotik_host) = LOWER($1) LIMIT 1`,
+            [String(router_host).trim()]
+        );
+        site = r.rows[0] || null;
+    }
+    if (!site && router_name) {
+        const r = await query(
+            `SELECT id, name, mikrotik_host, discovery_push_token_hash FROM sites
+              WHERE mikrotik_enabled = true AND LOWER(name) = LOWER($1) LIMIT 1`,
+            [String(router_name).trim()]
+        );
+        site = r.rows[0] || null;
+    }
+    if (!site) return { unknownRouter: true };
+    // توكن مستقل لكل راوتر: يُقارن مجزّأً (SHA-256) مع المجزّأ المخزّن لهذا الراوتر حصرًا
+    const expectedHash = site.discovery_push_token_hash ? String(site.discovery_push_token_hash) : '';
+    const providedHash = token ? crypto.createHash('sha256').update(String(token)).digest('hex') : '';
+    const ha = Buffer.from(providedHash);
+    const hb = Buffer.from(expectedHash);
+    if (!expectedHash || ha.length !== hb.length || !crypto.timingSafeEqual(ha, hb)) {
+        return { unauthorized: true };
+    }
+    // رفض القوائم الناقصة: علامة اكتمال + عدّاد معلن يطابق طول المصفوفة الفعلي
+    if (complete !== true) return { invalid: true };
+    if (count !== undefined && count !== null && Number(count) !== neighbors.length) return { invalid: true };
+    // حماية الإعادة: sent_at يجب أن يتجاوز آخر دفعة مقبولة من هذا الراوتر
+    const sentMs = sent_at ? Date.parse(sent_at) : null;
+    if (sent_at && !Number.isFinite(sentMs)) return { invalid: true };
+    const lastKey = `discovery_push_last_${site.id}`;
+    if (sentMs) {
+        const lastRes = await query('SELECT value FROM app_settings WHERE key = $1', [lastKey]).catch(() => ({ rows: [] }));
+        const lastMs = lastRes.rows[0] ? Number(lastRes.rows[0].value) : null;
+        if (Number.isFinite(lastMs) && sentMs <= lastMs) return { replay: true };
+    }
+    const discoveredFrom = site.mikrotik_host || String(router_host || site.name).trim();
+
+    const ownMacs = new Set((Array.isArray(own_macs) ? own_macs : []).map(normalizePushedMac).filter(Boolean));
+    const byMac = new Map();
+    for (const raw of neighbors) {
+        const mac = normalizePushedMac(raw?.mac_address || raw?.mac);
+        if (!mac || ownMacs.has(mac)) continue;
+        byMac.set(mac, {
+            mac,
+            ip: raw.ip_address || raw.ip || null,
+            hostname: raw.identity || raw.hostname || null,
+            interface: raw.interface || null,
+            source: 'neighbor',
+        });
+    }
+    const entries = [...byMac.values()];
+
+    syncBusy = true;
+    syncRunning = true;
+    const started = Date.now();
+    const summary = {
+        trigger: 'push', routers_total: 1, routers_ok: 1, routers_failed: 0,
+        seen_count: 0, new_count: 0, updated_count: 0, changed_count: 0,
+        matched_count: 0, offline_count: 0, errors: [], log_id: null,
+    };
+    const offlineDevices = [];
+    const recoveredDevices = [];
+    let client;
+    try {
+        const logRes = await query(
+            `INSERT INTO discovery_sync_log (status, trigger_type, routers_total)
+             VALUES ('running', 'push', 1) RETURNING id`
+        );
+        summary.log_id = logRes.rows[0].id;
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const recoveredTransitionIds = [];
+        for (const entry of entries) {
+            const mac = entry.mac;
+            const ip = entry.ip ? String(entry.ip).slice(0, 45) : null;
+            const host = entry.hostname ? String(entry.hostname).trim().slice(0, 100) || null : null;
+            const iface = entry.interface ? String(entry.interface).slice(0, 100) : null;
+            const entryContext = { discovered_from: discoveredFrom, router_site_id: site.id };
+            await provisioning.recordObservation(entry, entryContext, client).catch(() => null);
+            const activated = await provisioning
+                .activatePreProvisioned(entry, entryContext, client)
+                .catch(() => null);
+            if (activated) {
+                summary.matched_count += 1;
+                summary.changed_count += 1;
+                summary.updated_count += 1;
+                recoveredDevices.push(activated);
+                recoveredTransitionIds.push(activated.id);
+                summary.seen_count += 1;
+                continue;
+            }
+            const existing = await client.query(
+                `SELECT id, name, site_id, status, ip_address, hostname
+                   FROM devices WHERE UPPER(mac_address) = $1 LIMIT 1`,
+                [mac]
+            );
+            if (existing.rows.length > 0) {
+                const prev = existing.rows[0];
+                const realChange = prev.status !== 'online'
+                    || (ip != null && (prev.ip_address || null) !== ip)
+                    || (host != null && (prev.hostname || null) !== host);
+                const upd = await client.query(
+                    `UPDATE devices SET
+                        ip_address = COALESCE($2, ip_address),
+                        hostname = COALESCE($3, hostname),
+                        interface_name = COALESCE(interface_name, $4),
+                        signal_strength = NULL,
+                        discovery_source = COALESCE(discovery_source, $5),
+                        discovered_from = COALESCE(discovered_from, $6),
+                        site_id = COALESCE(site_id, $7),
+                        status = 'online',
+                        offline_ignored_at = NULL,
+                        last_seen = NOW(),
+                        first_seen_at = COALESCE(first_seen_at, NOW()),
+                        discovery_updated_at = NOW(),
+                        updated_at = NOW()
+                     WHERE id = $1 AND approval_status = 'approved'`,
+                    [prev.id, ip, host, iface, entry.source, discoveredFrom, site.id]
+                );
+                if (upd.rowCount > 0) summary.updated_count += 1;
+                if (realChange) summary.changed_count += 1;
+                if (prev.status === 'offline' && upd.rowCount > 0) {
+                    recoveredDevices.push(prev);
+                    recoveredTransitionIds.push(prev.id);
+                }
+            } else {
+                await client.query(
+                    `INSERT INTO devices (name, device_type, mac_address, ip_address, hostname,
+                                          interface_name, discovery_source,
+                                          discovered_from, site_id, status, is_auto_discovered,
+                                          last_seen, discovery_updated_at, first_seen_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
+                    [buildAutoName(entry),
+                     classifyByIdentity(`${host || ''} ${buildAutoName(entry)}`),
+                     mac, ip, host, iface,
+                     entry.source, discoveredFrom, site.id]
+                );
+                summary.new_count += 1;
+            }
+            summary.seen_count += 1;
+        }
+        // الغائبون عن هذه اللقطة من هذا الراوتر تحديدًا → منقطعون (نفس دلالة السحب)
+        const macs = entries.length > 0 ? entries.map((e) => e.mac) : ['__none__'];
+        const offRes = await client.query(
+            `UPDATE devices SET
+                status = 'offline',
+                offline_since = CASE WHEN offline_since IS NOT NULL AND offline_since >= CURRENT_DATE
+                    THEN offline_since ELSE NOW() END,
+                offline_ignored_at = NULL,
+                updated_at = NOW()
+             WHERE status = 'online'
+               AND (is_auto_discovered = true OR discovery_source IS NOT NULL)
+               AND discovered_from = $2
+               AND (mac_address IS NULL OR UPPER(mac_address) <> ALL($1::text[]))
+             RETURNING id, name, site_id`,
+            [macs, discoveredFrom]
+        );
+        summary.offline_count = offRes.rowCount || 0;
+        if (Array.isArray(offRes.rows)) offlineDevices.push(...offRes.rows);
+        if (recoveredTransitionIds.length) {
+            await client.query(
+                `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT unnest($1::int[]), 'online', 'discovery-push'`,
+                [recoveredTransitionIds]
+            );
+        }
+        if (offRes.rowCount > 0) {
+            await client.query(
+                `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT id, 'offline', 'discovery-push' FROM devices WHERE id = ANY($1::int[])`,
+                [offRes.rows.map((r) => r.id)]
+            );
+        }
+        await client.query('COMMIT');
+
+        // إشعارات الانقطاع/العودة بنفس dedupe اليومي والهدوء الليلي للمزامنة العادية
+        const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
+        let notifyMetaById = new Map();
+        if (notifyIds.length > 0) {
+            const metaRes = await client.query(
+                `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name
+                   FROM devices d
+                   LEFT JOIN sites s ON s.id = d.site_id
+                   LEFT JOIN network_routes r ON r.id = d.route_id
+                  WHERE d.id = ANY($1::int[])`
+            ).catch(() => ({ rows: [] }));
+            notifyMetaById = new Map(metaRes.rows.map((r) => [Number(r.id), r]));
+        }
+        const enrich = (d) => {
+            const m = notifyMetaById.get(Number(d.id)) || {};
+            return { ...d, site_id: d.site_id ?? m.site_id ?? null, site_name: m.site_name || null, route_name: m.route_name || null, name: d.name || m.name };
+        };
+        const label = (d) => [d.name, d.site_name ? `الشبكة: ${d.site_name}` : null, d.route_name ? `المسار: ${d.route_name}` : null].filter(Boolean).join(' — ');
+        const dayKey = new Date().toISOString().slice(0, 10);
+        const quietEnabled = !['0', 'false', 'no', 'off'].includes(String(process.env.NOTIFY_NIGHT_QUIET_ENABLED ?? 'true').toLowerCase());
+        const quietStart = Number(process.env.NOTIFY_NIGHT_QUIET_START_HOUR ?? 23);
+        const quietEnd = Number(process.env.NOTIFY_NIGHT_QUIET_END_HOUR ?? 6);
+        const hh = new Date().getHours();
+        const nightQuiet = quietEnabled && (quietStart === quietEnd ? false : (quietStart < quietEnd ? (hh >= quietStart && hh < quietEnd) : (hh >= quietStart || hh < quietEnd)));
+        const notify = async (list, eventType, dedupePrefix, buildMsg) => {
+            for (const d of list.slice(0, 15).map(enrich)) {
+                try {
+                    const dedupe = `${dedupePrefix}:${d.id}:${dayKey}`;
+                    const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
+                    if (seen.rowCount || nightQuiet) continue;
+                    emitToRoles(eventType, { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: buildMsg(d) });
+                    await client.query(
+                        `INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,$2,'device',$3,$4::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`,
+                        [dedupe, eventType === 'device:offline' ? 'device_offline' : 'device_online', d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery-push' })]
+                    );
+                } catch { /* لا نُفشل الاستقبال */ }
+            }
+        };
+        await notify(offlineDevices, 'device:offline', 'device-offline', (d) => `جهاز طفي (انقطع عن الاتصال): ${label(d)}`);
+        await notify(recoveredDevices, 'device:online', 'device-online', (d) => `جهاز عاد للاتصال: ${label(d)}`);
+
+        // حرّر عميل المعاملة قبل أي استعلام Pool آخر (تقييم المسارات/السجل) — وإلا جمود مع DB_POOL_MAX=1
+        client.release();
+        client = null;
+        const statusChanged = summary.new_count + summary.changed_count + summary.matched_count + summary.offline_count > 0;
+        if (statusChanged) {
+            try { await evaluateAllRoutes(); } catch (e) { summary.errors.push(`تقييم المسارات: ${e.message}`); }
+        }
+        await query(
+            `UPDATE discovery_sync_log SET
+                finished_at = NOW(), status = 'success', routers_ok = 1, routers_failed = 0,
+                seen_count = $2, new_count = $3, updated_count = $4, offline_count = $5,
+                details = $6
+             WHERE id = $1`,
+            [summary.log_id, summary.seen_count, summary.new_count, summary.updated_count, summary.offline_count,
+             JSON.stringify({ via: 'push', router_host: discoveredFrom, duration_ms: Date.now() - started, matched_count: summary.matched_count, changed_count: summary.changed_count })]
+        );
+        if (sentMs) {
+            await query(
+                `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, NOW())
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+                [lastKey, String(sentMs)]
+            ).catch(() => {});
+        }
+        logger.info(`[Discovery] دفع من (${discoveredFrom}): ${summary.seen_count} ظاهر، ${summary.new_count} جديد، ${summary.offline_count} انقطع`);
+        return summary;
+    } catch (e) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        if (summary.log_id) {
+            await query(
+                `UPDATE discovery_sync_log SET finished_at = NOW(), status = 'failed', error = $2 WHERE id = $1`,
+                [summary.log_id, String(e.message).slice(0, 2000)]
+            ).catch(() => {});
+        }
+        throw e;
+    } finally {
+        if (client) client.release();
+        syncBusy = false;
+        syncRunning = false;
+    }
+}
+
 /** حالة المزامنة للعرض: الإعداد التلقائي + آخر عملية + عدد الراوترات المرتبطة */
 async function getDiscoveryStatus() {
     const [interval, intervalValue, intervalMs, routers, last] = await Promise.all([
@@ -638,6 +922,8 @@ async function getDiscoveryStatus() {
 module.exports = {
     getMikrotikRouters,
     syncAllRouters,
+    ingestPushedNeighbors,
+    classifyByIdentity,
     startScheduler,
     stopScheduler,
     hasAutoChanges,

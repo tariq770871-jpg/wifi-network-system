@@ -204,6 +204,7 @@ const migrations = [
     `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_mode VARCHAR(10) DEFAULT 'api'`,
     `ALTER TABLE sites ADD COLUMN IF NOT EXISTS mikrotik_enabled BOOLEAN DEFAULT false`,
     `ALTER TABLE sites ADD COLUMN IF NOT EXISTS last_sync_at TIMESTAMP WITH TIME ZONE`,
+    `ALTER TABLE sites ADD COLUMN IF NOT EXISTS discovery_push_token_hash VARCHAR(128)`,
     `DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'sites_mikrotik_mode_check') THEN
             ALTER TABLE sites ADD CONSTRAINT sites_mikrotik_mode_check
