@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { warehousesApi } from '../../services/warehouses.service'
 import { sitesApi } from '../../services/sites.service'
@@ -645,6 +645,17 @@ export default function WarehousesPage() {
   })
   const warehouses = warehousesData || []
 
+  // FIX UX: اختر أول مخزن تلقائيًا عند فتح التبويب حتى يكون قسم «المخزون الحالي» ظاهرًا فورًا دون بحث عن الزر
+  useEffect(() => {
+    if (!selectedId && warehouses.length > 0) setSelectedId(warehouses[0].id)
+  }, [warehouses, selectedId])
+  const selectWarehouse = (id) => {
+    setSelectedId(id)
+    setTimeout(() => {
+      document.getElementById('warehouse-stock-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 120)
+  }
+
   const { data: itemsData } = useQuery({
     queryKey: ['warehouse-items'],
     queryFn: () => warehousesApi.getItems().then((r) => r.data),
@@ -964,7 +975,7 @@ export default function WarehousesPage() {
           {warehouses.map((w, idx) => (
             <div
               key={w.id}
-              onClick={() => setSelectedId(w.id)}
+              onClick={() => selectWarehouse(w.id)}
               className={`card p-4 hover:shadow-lg transition-all duration-200 animate-fade-in cursor-pointer ${String(selectedId) === String(w.id) ? 'ring-2 ring-primary/40' : ''}`}
               style={{ animationDelay: `${idx * 0.03}s` }}
               title="انقر لعرض مخزون المخزن وحركاته"
@@ -1008,7 +1019,7 @@ export default function WarehousesPage() {
                 )}
               </div>
               <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700/50 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => setSelectedId(w.id)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors">
+                <button onClick={() => selectWarehouse(w.id)} className="btn btn-primary flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold">
                   <Eye size={12} /> عرض المخزون
                 </button>
                 {isAdmin && (
@@ -1038,7 +1049,7 @@ export default function WarehousesPage() {
 
       {/* تفاصيل المخزن المختار: المخزون الحالي + آخر الحركات */}
       {selectedId && (
-        <section className="card p-4 sm:p-5 space-y-4" aria-label="تفاصيل المخزن المختار">
+        <section id="warehouse-stock-detail" className="card p-4 sm:p-5 space-y-4" aria-label="تفاصيل المخزن المختار">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
               <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
@@ -1068,6 +1079,7 @@ export default function WarehousesPage() {
             <p className="text-sm text-gray-400">تعذر جلب تفاصيل المخزن</p>
           ) : (
             <>
+              <h3 className="text-sm font-bold text-gray-800 dark:text-gray-100">المخزون الحالي</h3>
               <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700/60">
                 <table className="w-full text-sm">
                   <thead>
