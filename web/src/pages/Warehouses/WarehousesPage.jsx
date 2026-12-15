@@ -139,21 +139,32 @@ function CascadeSelects({ categories = [], rootId, subId, onRootChange, onSubCha
   )
 }
 
-function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onClose }) {
+function ItemFormModal({ item = null, categories = [], units = [], presetCategoryId = '', onClose }) {
+  const isEdit = !!item
   const queryClient = useQueryClient()
   const defaultUnit = units.find((u) => u.name === 'قطعة') || units[0]
-  const [form, setForm] = useState({ name: '', unit_id: defaultUnit ? String(defaultUnit.id) : '', category_id: presetCategoryId ? String(presetCategoryId) : '', notes: '' })
+  const [form, setForm] = useState({
+    name: item?.name || '',
+    unit_id: item?.unit_id ? String(item.unit_id) : (defaultUnit ? String(defaultUnit.id) : ''),
+    category_id: item?.category_id ? String(item.category_id) : (presetCategoryId ? String(presetCategoryId) : ''),
+    min_quantity: item?.min_quantity != null ? String(item.min_quantity) : '',
+    is_active: item ? item.is_active !== false : true,
+    notes: item?.notes || '',
+  })
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
   const roots = categories.filter((c) => c.parent_id == null)
-  const presetSub = presetCategoryId ? categories.find((c) => String(c.id) === String(presetCategoryId)) : null
+  const presetSub = (form.category_id ? categories.find((c) => String(c.id) === String(form.category_id)) : null)
+    || (presetCategoryId ? categories.find((c) => String(c.id) === String(presetCategoryId)) : null)
   const [rootId, setRootId] = useState(presetSub?.parent_id ? String(presetSub.parent_id) : '')
   const onRootChange = (v) => { setRootId(v); setForm((f) => ({ ...f, category_id: '' })) }
   const onSubChange = (v) => setForm((f) => ({ ...f, category_id: v }))
   const mutation = useMutation({
-    mutationFn: (data) => warehousesApi.createItem(data),
+    mutationFn: (data) => (isEdit ? warehousesApi.updateItem(item.id, data) : warehousesApi.createItem(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['warehouse-items'] })
-      toast.success('تمت إضافة الصنف إلى الكتالوج')
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      toast.success(isEdit ? 'تم تحديث الصنف' : 'تمت إضافة الصنف إلى الكتالوج')
       onClose()
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الحفظ'),
@@ -166,6 +177,8 @@ function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onC
       name: form.name.trim(),
       unit_id: form.unit_id ? Number(form.unit_id) : null,
       category_id: form.category_id ? Number(form.category_id) : null,
+      min_quantity: String(form.min_quantity).trim() === '' ? 0 : Number(form.min_quantity),
+      ...(isEdit ? { is_active: form.is_active } : {}),
       notes: form.notes.trim() || null,
     })
   }
@@ -176,7 +189,7 @@ function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onC
         <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700/50">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl gradient-primary flex items-center justify-center"><Package size={18} className="text-white" /></div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">صنف جديد</h2>
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white">{isEdit ? 'تعديل الصنف' : 'صنف جديد'}</h2>
           </div>
           <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-lg" aria-label="إغلاق"><X size={18} /></button>
         </div>
@@ -200,11 +213,25 @@ function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onC
               {units.map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
             </select>
           </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-min">الحد الأدنى للتنبيه (0 = بلا تنبيه)</label>
+            <input id="item-min" type="number" min="0" step="any" inputMode="decimal" dir="ltr" className={inputCls} value={form.min_quantity} onChange={set('min_quantity')} placeholder="مثال: 5" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">ملاحظات</label>
+            <input className={inputCls} value={form.notes} onChange={set('notes')} placeholder="أي تفاصيل إضافية عن الصنف…" />
+          </div>
+          {isEdit && (
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={form.is_active} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))} className="w-4 h-4 accent-emerald-600" />
+              الصنف نشط
+            </label>
+          )}
           <div className="flex items-center justify-end gap-2 pt-1">
             <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">إلغاء</button>
             <button type="submit" disabled={mutation.isPending} className="btn btn-success flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60">
               {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
-              إضافة الصنف
+              {isEdit ? 'حفظ التعديلات' : 'إضافة الصنف'}
             </button>
           </div>
         </form>
@@ -389,17 +416,97 @@ function CustodyIssueModal({ technicians, warehouses, items, categories = [], de
   )
 }
 
+function TransferModal({ sourceWarehouse, warehouses, stock, onClose }) {
+  const queryClient = useQueryClient()
+  const destinations = warehouses.filter((w) => String(w.id) !== String(sourceWarehouse.id) && w.is_active !== false)
+  const stockItems = (stock || []).filter((r) => Number(r.quantity) > 0)
+  const [form, setForm] = useState({
+    item_id: stockItems[0] ? String(stockItems[0].item_id) : '',
+    to_warehouse_id: destinations[0] ? String(destinations[0].id) : '',
+    quantity: '',
+    note: '',
+  })
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  const sourceQty = Number(stockItems.find((r) => String(r.item_id) === String(form.item_id))?.quantity || 0)
+  const mutation = useMutation({
+    mutationFn: (data) => warehousesApi.transferStock(sourceWarehouse.id, data),
+    onSuccess: (resp) => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      toast.success(`تم التحويل — المصدر الآن ${fmtQty(resp.data?.source_quantity_after)} والوجهة ${fmtQty(resp.data?.dest_quantity_after)}`)
+      onClose()
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء التحويل'),
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    if (!form.item_id) return toast.error('اختر الصنف أولًا')
+    if (!form.to_warehouse_id) return toast.error('اختر مخزن الوجهة')
+    const q = Number(form.quantity)
+    if (!Number.isFinite(q) || q <= 0) return toast.error('أدخل كمية تحويل صحيحة أكبر من صفر')
+    if (q > sourceQty) return toast.error(`الكمية المتاحة بالمصدر ${fmtQty(sourceQty)} فقط`)
+    mutation.mutate({ item_id: Number(form.item_id), to_warehouse_id: Number(form.to_warehouse_id), quantity: q, note: form.note.trim() || null })
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50 modal-backdrop" onClick={onClose} />
+      <div className="relative card w-full max-w-md animate-fade-in-scale" role="dialog" aria-modal="true" aria-label="تحويل بين مخازن">
+        <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700/50">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white">تحويل لمخزن آخر</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">من: {sourceWarehouse.name}</p>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-lg" aria-label="إغلاق"><X size={18} /></button>
+        </div>
+        <form onSubmit={submit} className="p-5 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="tr-item">الصنف (من مخزون المصدر)</label>
+            <select id="tr-item" className={inputCls} value={form.item_id} onChange={set('item_id')}>
+              {stockItems.length === 0 && <option value="">لا توجد كميات بالمصدر</option>}
+              {stockItems.map((r) => <option key={r.item_id} value={String(r.item_id)}>{r.name} ({r.unit}) — متاح {fmtQty(r.quantity)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="tr-dest">مخزن الوجهة</label>
+            <select id="tr-dest" className={inputCls} value={form.to_warehouse_id} onChange={set('to_warehouse_id')}>
+              {destinations.length === 0 && <option value="">لا توجد مخازن وجهة أخرى</option>}
+              {destinations.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="tr-qty">الكمية المحوّلة *</label>
+            <input id="tr-qty" type="number" min="0" step="any" inputMode="decimal" dir="ltr" className={inputCls} value={form.quantity} onChange={set('quantity')} placeholder={`المتاح بالمصدر ${fmtQty(sourceQty)}`} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">ملاحظة</label>
+            <input className={inputCls} value={form.note} onChange={set('note')} placeholder="مثال: نقل فائض لمخزن الفرع" />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">إلغاء</button>
+            <button type="submit" disabled={mutation.isPending || stockItems.length === 0 || destinations.length === 0} className="btn btn-success flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60">
+              {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+              تنفيذ التحويل
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
 const MOVEMENT_TYPES = [
   { value: 'in', label: 'دخول (+)', hint: 'توريد جديد للمخزن' },
   { value: 'out', label: 'صرف (−)', hint: 'خروج لتركيب أو استخدام' },
+  { value: 'damage', label: 'إتلاف', hint: 'صنف تالف أو مستهلك خارج الخدمة' },
   { value: 'adjust', label: 'تسوية', hint: 'تصحيح الكمية بعد جرد فعلي' },
 ]
 
-function MovementModal({ warehouse, items, stock, categories = [], onClose }) {
+function MovementModal({ warehouse, items, stock, categories = [], presetItemId = '', presetType = 'in', onClose }) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState({ item_id: items[0] ? String(items[0].id) : '', type: 'in', quantity: '', note: '' })
+  const initialItem = items.find((i) => String(i.id) === String(presetItemId)) || items[0]
+  const [form, setForm] = useState({ item_id: initialItem ? String(initialItem.id) : '', type: presetType || 'in', quantity: '', note: '' })
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
-  const firstCat = items[0]?.category_id ? categories.find((c) => String(c.id) === String(items[0].category_id)) : null
+  const firstCat = initialItem?.category_id ? categories.find((c) => String(c.id) === String(initialItem.category_id)) : null
   const [cascadeRootId, setCascadeRootId] = useState(firstCat?.parent_id ? String(firstCat.parent_id) : '')
   const [cascadeSubId, setCascadeSubId] = useState(firstCat ? String(firstCat.id) : '')
   const filteredItems = useMemo(() => {
@@ -442,7 +549,7 @@ function MovementModal({ warehouse, items, stock, categories = [], onClose }) {
     if (!form.item_id) return toast.error('اختر الصنف أولاً')
     const q = Number(form.quantity)
     if (!Number.isFinite(q) || q < 0 || (form.type !== 'adjust' && q === 0)) return toast.error('أدخل كمية صحيحة أكبر من صفر')
-    if (form.type === 'out' && q > currentQty) return toast.error(`الكمية المتاحة ${fmtQty(currentQty)} فقط`)
+    if ((form.type === 'out' || form.type === 'damage') && q > currentQty) return toast.error(`الكمية المتاحة ${fmtQty(currentQty)} فقط`)
     mutation.mutate({ item_id: Number(form.item_id), type: form.type, quantity: q, note: form.note.trim() || null })
   }
   return (
@@ -480,7 +587,7 @@ function MovementModal({ warehouse, items, stock, categories = [], onClose }) {
           </div>
           <div>
             <span className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">نوع الحركة</span>
-            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="نوع الحركة">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="نوع الحركة">
               {MOVEMENT_TYPES.map((t) => (
                 <button
                   key={t.value}
@@ -527,8 +634,9 @@ export default function WarehousesPage() {
   const [showInactive, setShowInactive] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
   const [warehouseForm, setWarehouseForm] = useState(false) // false | 'new' | warehouse
-  const [itemFormOpen, setItemFormOpen] = useState(false)
-  const [movementOpen, setMovementOpen] = useState(false)
+  const [itemForm, setItemForm] = useState(false) // false | {item, preset}
+  const [movementState, setMovementState] = useState(false) // false | {itemId, type}
+  const [transferOpen, setTransferOpen] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState(null)
 
   const { data: warehousesData, isLoading } = useQuery({
@@ -578,7 +686,6 @@ export default function WarehousesPage() {
   const technicians = (Array.isArray(techsData) ? techsData : []).filter((u) => u.role === 'technician')
 
   const [categoryForm, setCategoryForm] = useState(false) // false | {category,parent}
-  const [itemPresetCategory, setItemPresetCategory] = useState('')
   const [custodyOpen, setCustodyOpen] = useState(false)
   const [newUnitName, setNewUnitName] = useState('')
 
@@ -635,6 +742,16 @@ export default function WarehousesPage() {
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الإرجاع'),
   })
 
+  const voidMutation = useMutation({
+    mutationFn: (id) => warehousesApi.voidMovement(id, { reason: 'أُلغيت من واجهة المخازن' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      toast.success('تم إلغاء الحركة وتصحيح الكميات')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء إلغاء الحركة'),
+  })
+
   const { data: warehouseDetail, isFetching: detailFetching } = useQuery({
     queryKey: ['warehouse', selectedId],
     queryFn: () => warehousesApi.getById(selectedId).then((r) => r.data),
@@ -670,7 +787,7 @@ export default function WarehousesPage() {
         </div>
         {isAdmin && (
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={() => { setItemPresetCategory(''); setItemFormOpen(true) }} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2">
+            <button onClick={() => setItemForm({ item: null, preset: '' })} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2">
               <Package size={16} /> صنف جديد
             </button>
             <button onClick={() => setWarehouseForm('new')} className="gradient-primary text-white px-4 py-2.5 rounded-xl text-sm font-semibold shadow-md shadow-primary/20 hover:opacity-90 transition-opacity flex items-center gap-2">
@@ -681,7 +798,7 @@ export default function WarehousesPage() {
       </div>
 
       {/* إحصائيات سريعة */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="card p-4 flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400"><Warehouse size={20} /></div>
           <div>
@@ -701,6 +818,13 @@ export default function WarehousesPage() {
           <div>
             <p className="text-xs text-gray-500 dark:text-gray-400">إجمالي الكميات بالمخازن المعروضة</p>
             <p className="text-lg font-bold text-gray-900 dark:text-white">{fmtQty(totalQty)}</p>
+          </div>
+        </div>
+        <div className="card p-4 flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400"><Package size={20} /></div>
+          <div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">أصناف تحت الحد الأدنى</p>
+            <p className="text-lg font-bold text-gray-900 dark:text-white">{warehouses.reduce((a, w) => a + Number(w.low_items_count || 0), 0)}</p>
           </div>
         </div>
       </div>
@@ -739,7 +863,7 @@ export default function WarehousesPage() {
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-300 ring-1 ring-gray-200 dark:ring-gray-600">{sub.items_count ?? 0}</span>
                       {isAdmin && (
                         <>
-                          <button onClick={() => { setItemPresetCategory(String(sub.id)); setItemFormOpen(true) }} className="p-1 rounded-lg text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10" title="إضافة نوع تحت هذا الفرع" aria-label={`إضافة نوع تحت ${sub.name}`}><Plus size={12} /></button>
+                          <button onClick={() => setItemForm({ item: null, preset: String(sub.id) })} className="p-1 rounded-lg text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10" title="إضافة نوع تحت هذا الفرع" aria-label={`إضافة نوع تحت ${sub.name}`}><Plus size={12} /></button>
                           <button onClick={() => setCategoryForm({ category: sub, parent: null })} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700" title="تعديل" aria-label={`تعديل ${sub.name}`}><Pencil size={11} /></button>
                           {sub.is_active === false && (
                             <button onClick={() => restoreCategoryMutation.mutate(sub.id)} className="px-1 py-0.5 rounded-lg text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="تفعيل الفرع">تفعيل</button>
@@ -877,6 +1001,11 @@ export default function WarehousesPage() {
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
                   <Boxes size={12} /> {fmtQty(w.total_quantity)} إجمالي
                 </span>
+                {Number(w.low_items_count) > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400">
+                    <Package size={12} /> {w.low_items_count} تحت الحد
+                  </span>
+                )}
               </div>
               <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700/50 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                 <button onClick={() => setSelectedId(w.id)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors">
@@ -923,9 +1052,14 @@ export default function WarehousesPage() {
               </p>
             </div>
             {isAdmin && warehouseDetail?.is_active !== false && (
-              <button onClick={() => setMovementOpen(true)} className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium">
-                <Plus size={16} /> حركة مخزون جديدة
-              </button>
+              <>
+                <button onClick={() => setMovementState({ itemId: '', type: 'in' })} className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium">
+                  <Plus size={16} /> حركة مخزون جديدة
+                </button>
+                <button onClick={() => setTransferOpen(true)} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2">
+                  تحويل لمخزن آخر
+                </button>
+              </>
             )}
           </div>
           {detailFetching && !warehouseDetail ? (
@@ -943,19 +1077,31 @@ export default function WarehousesPage() {
                       <th className="px-3 py-2 text-right font-bold">الوحدة</th>
                       <th className="px-3 py-2 text-right font-bold">الكمية الحالية</th>
                       <th className="px-3 py-2 text-right font-bold">آخر حركة</th>
+                      {isAdmin && <th className="px-3 py-2 text-right font-bold">إجراءات</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {(warehouseDetail.stock || []).length === 0 && (
-                      <tr><td colSpan={5} className="px-3 py-4 text-center text-gray-400">لا توجد أصناف مخزنة بعد — أضف حركة دخول لأول صنف</td></tr>
+                      <tr><td colSpan={isAdmin ? 6 : 5} className="px-3 py-4 text-center text-gray-400">لا توجد أصناف مخزنة بعد — أضف حركة دخول لأول صنف</td></tr>
                     )}
                     {(warehouseDetail.stock || []).map((row) => (
                       <tr key={row.item_id} className="border-t border-gray-100 dark:border-gray-700/50">
                         <td className="px-3 py-2 font-medium text-gray-800 dark:text-gray-100">{row.name}</td>
                         <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{row.category_path || 'بدون تصنيف'}</td>
                         <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{row.unit}</td>
-                        <td className="px-3 py-2 font-bold text-gray-900 dark:text-white">{fmtQty(row.quantity)}</td>
+                        <td className="px-3 py-2 font-bold text-gray-900 dark:text-white">
+                          {fmtQty(row.quantity)}
+                          {row.low_stock && <span className="mr-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600 ring-1 ring-red-500/25 dark:bg-red-500/10 dark:text-red-400">منخفض</span>}
+                        </td>
                         <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{row.last_movement_at ? String(row.last_movement_at).slice(0, 16).replace('T', ' ') : '—'}</td>
+                        {isAdmin && (
+                          <td className="px-3 py-2">
+                            <div className="flex items-center gap-1">
+                              <button onClick={() => setMovementState({ itemId: String(row.item_id), type: 'adjust' })} className="px-2 py-1 rounded-lg text-[11px] font-bold text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10">تعديل الكمية</button>
+                              <button onClick={() => setItemForm({ item: items.find((i) => String(i.id) === String(row.item_id)) || { id: row.item_id, name: row.name, min_quantity: row.min_quantity, is_active: true }, preset: '' })} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700" title="تعديل الصنف" aria-label="تعديل الصنف"><Pencil size={12} /></button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -966,14 +1112,29 @@ export default function WarehousesPage() {
                   <h3 className="text-sm font-bold text-gray-800 dark:text-gray-100 mb-2">آخر الحركات</h3>
                   <ul className="space-y-1.5 text-xs text-gray-600 dark:text-gray-300">
                     {warehouseDetail.movements.map((m) => (
-                      <li key={m.id} className="flex items-center gap-2 flex-wrap rounded-lg bg-gray-50 dark:bg-gray-800/60 px-3 py-2">
-                        <span className={`font-bold ${m.type === 'in' ? 'text-emerald-600 dark:text-emerald-400' : m.type === 'out' ? 'text-red-500' : 'text-amber-600 dark:text-amber-400'}`}>
-                          {m.type === 'in' ? `دخول +${fmtQty(m.quantity)}` : m.type === 'out' ? `صرف −${fmtQty(m.quantity)}` : `تسوية ${Number(m.quantity) > 0 ? '+' : ''}${fmtQty(m.quantity)}`}
+                      <li key={m.id} className={`flex items-center gap-2 flex-wrap rounded-lg bg-gray-50 dark:bg-gray-800/60 px-3 py-2 ${m.voided_at ? 'opacity-55' : ''}`}>
+                        <span className={`font-bold ${m.type === 'in' ? 'text-emerald-600 dark:text-emerald-400' : m.type === 'out' || m.type === 'damage' ? 'text-red-500' : 'text-amber-600 dark:text-amber-400'} ${m.voided_at ? 'line-through' : ''}`}>
+                          {m.type === 'in' ? `دخول +${fmtQty(m.quantity)}` : m.type === 'out' ? `صرف −${fmtQty(m.quantity)}` : m.type === 'damage' ? `إتلاف −${fmtQty(m.quantity)}` : `تسوية ${Number(m.quantity) > 0 ? '+' : ''}${fmtQty(m.quantity)}`}
                         </span>
                         <span className="font-medium text-gray-800 dark:text-gray-100">{m.item_name}</span>
                         <span>({m.unit})</span>
                         {m.note && <span className="text-gray-400">— {m.note}</span>}
+                        {m.voided_at && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600 ring-1 ring-red-500/25 dark:bg-red-500/10 dark:text-red-400">ملغاة</span>}
                         <span className="mr-auto text-gray-400">{String(m.created_at || '').slice(0, 16).replace('T', ' ')}{m.created_by_name ? ` — ${m.created_by_name}` : ''}</span>
+                        {isAdmin && !m.voided_at && !m.custody_id && (
+                          <button
+                            onClick={() => setConfirmDialog({
+                              title: 'إلغاء هذه الحركة؟',
+                              message: `ستُلغى حركة «${m.item_name}» وتُصحَّح الكميات فورًا. ستبقى الحركة ظاهرة موسومة «ملغاة» في السجل.`,
+                              confirmLabel: 'نعم، ألغِ الحركة',
+                              tone: 'danger',
+                              run: () => voidMutation.mutate(m.id),
+                            })}
+                            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                          >
+                            <X size={11} /> إلغاء
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -983,6 +1144,58 @@ export default function WarehousesPage() {
           )}
         </section>
       )}
+
+      {/* كتالوج الأصناف (الأنواع/الموديلات) */}
+      <section className="card p-4 sm:p-5 space-y-3" aria-label="كتالوج الأصناف">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Package size={17} className="text-primary" /> كتالوج الأصناف</h2>
+          {isAdmin && (
+            <button onClick={() => setItemForm({ item: null, preset: '' })} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10">
+              <Plus size={12} /> صنف جديد
+            </button>
+          )}
+        </div>
+        {items.length === 0 ? (
+          <p className="text-sm text-gray-400">لا توجد أصناف بعد — أضف أول صنف من زر «صنف جديد» (اختر فيه التصنيف الرئيسي ثم الفرع ثم النوع/الموديل والوحدة).</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700/60">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-xs">
+                  <th className="px-3 py-2 text-right font-bold">النوع / الموديل</th>
+                  <th className="px-3 py-2 text-right font-bold">التصنيف</th>
+                  <th className="px-3 py-2 text-right font-bold">الوحدة</th>
+                  <th className="px-3 py-2 text-right font-bold">الحد الأدنى</th>
+                  <th className="px-3 py-2 text-right font-bold">الحالة</th>
+                  {isAdmin && <th className="px-3 py-2 text-right font-bold">إجراءات</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((i) => (
+                  <tr key={i.id} className="border-t border-gray-100 dark:border-gray-700/50">
+                    <td className="px-3 py-2 font-medium text-gray-800 dark:text-gray-100">{i.name}</td>
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{i.category_path || 'بدون تصنيف'}</td>
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{i.unit_name || i.unit}</td>
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{Number(i.min_quantity) > 0 ? fmtQty(i.min_quantity) : '—'}</td>
+                    <td className="px-3 py-2">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${i.is_active !== false ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-gray-100 text-gray-500 ring-1 ring-gray-400/20 dark:bg-gray-700/50 dark:text-gray-400'}`}>
+                        {i.is_active !== false ? 'نشط' : 'مؤرشف'}
+                      </span>
+                    </td>
+                    {isAdmin && (
+                      <td className="px-3 py-2">
+                        <button onClick={() => setItemForm({ item: i, preset: '' })} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700">
+                          <Pencil size={12} /> تعديل
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* العهد المسلمة للفنيين (نشطة) */}
       <section className="card p-4 sm:p-5 space-y-3" aria-label="عهد الفنيين">
@@ -1031,12 +1244,13 @@ export default function WarehousesPage() {
           onClose={() => setWarehouseForm(false)}
         />
       )}
-      {itemFormOpen && (
+      {itemForm && (
         <ItemFormModal
+          item={itemForm.item || null}
           categories={categories.filter((c) => c.is_active !== false)}
           units={activeUnits}
-          presetCategoryId={itemPresetCategory}
-          onClose={() => setItemFormOpen(false)}
+          presetCategoryId={itemForm.preset || ''}
+          onClose={() => setItemForm(false)}
         />
       )}
       {categoryForm && (
@@ -1056,13 +1270,23 @@ export default function WarehousesPage() {
           onClose={() => setCustodyOpen(false)}
         />
       )}
-      {movementOpen && warehouseDetail && (
+      {movementState && warehouseDetail && (
         <MovementModal
           warehouse={warehouseDetail}
           items={items}
           stock={warehouseDetail.stock || []}
           categories={categories.filter((c) => c.is_active !== false)}
-          onClose={() => setMovementOpen(false)}
+          presetItemId={movementState.itemId || ''}
+          presetType={movementState.type || 'in'}
+          onClose={() => setMovementState(false)}
+        />
+      )}
+      {transferOpen && warehouseDetail && (
+        <TransferModal
+          sourceWarehouse={warehouseDetail}
+          warehouses={warehouses}
+          stock={warehouseDetail.stock || []}
+          onClose={() => setTransferOpen(false)}
         />
       )}
 

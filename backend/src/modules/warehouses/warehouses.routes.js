@@ -8,6 +8,42 @@ const warehouses = require('./warehouses.controller');
 router.use(authenticate);
 
 // القراءة: جميع الأدوار — الكتابة: المدير فقط
+router.put('/items/:id',
+    [
+        param('id').isInt({ min: 1 }).withMessage('معرف غير صالح'),
+        body('name').optional().trim().notEmpty().withMessage('اسم الصنف مطلوب').isLength({ max: 150 }).withMessage('اسم الصنف طويل جداً (الحد 150)'),
+        body('unit').optional({ values: 'falsy' }).isString().trim().isLength({ max: 30 }).withMessage('وحدة الصنف طويلة جداً'),
+        body('unit_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('الوحدة غير صالحة'),
+        body('category_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('الفرع التصنيفي غير صالح'),
+        body('min_quantity').optional({ values: 'null' }).isFloat({ min: 0, max: 1000000000 }).withMessage('الحد الأدنى للكمية غير صالح'),
+        body('is_active').optional().isBoolean().withMessage('الحالة يجب أن تكون منطقية'),
+        body('notes').optional({ values: 'null' }).isString().trim().isLength({ max: 2000 }).withMessage('الملاحظات طويلة جداً'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    warehouses.updateItem
+);
+router.post('/movements/:id/void',
+    [
+        param('id').isInt({ min: 1 }).withMessage('معرف غير صالح'),
+        body('reason').optional({ values: 'null' }).isString().trim().isLength({ max: 500 }).withMessage('سبب الإلغاء طويل جداً'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    warehouses.voidMovement
+);
+router.post('/:id/transfer',
+    [
+        param('id').isInt({ min: 1 }).withMessage('معرف غير صالح'),
+        body('item_id').isInt({ min: 1 }).withMessage('الصنف مطلوب'),
+        body('to_warehouse_id').isInt({ min: 1 }).withMessage('مخزن الوجهة مطلوب'),
+        body('quantity').isFloat({ gt: 0, max: 1000000000 }).withMessage('كمية التحويل يجب أن تكون أكبر من صفر'),
+        body('note').optional({ values: 'null' }).isString().trim().isLength({ max: 500 }).withMessage('ملاحظة التحويل طويلة جداً'),
+    ],
+    validateRequest,
+    authorize('admin'),
+    warehouses.transferStock
+);
 router.get('/items',
     [
         query('search').optional().isString().trim().isLength({ max: 100 }),
@@ -23,6 +59,7 @@ router.post('/items',
         body('notes').optional({ values: 'null' }).isString().trim().isLength({ max: 2000 }).withMessage('الملاحظات طويلة جداً'),
         body('category_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('الفرع التصنيفي غير صالح'),
         body('unit_id').optional({ values: 'null' }).isInt({ min: 1 }).withMessage('الوحدة غير صالحة'),
+        body('min_quantity').optional({ values: 'null' }).isFloat({ min: 0, max: 1000000000 }).withMessage('الحد الأدنى للكمية غير صالح'),
     ],
     validateRequest,
     authorize('admin'),
@@ -170,7 +207,7 @@ router.post('/:id/movements',
     [
         param('id').isInt({ min: 1 }).withMessage('معرف غير صالح'),
         body('item_id').isInt({ min: 1 }).withMessage('الصنف مطلوب'),
-        body('type').isIn(['in', 'out', 'adjust']).withMessage('نوع الحركة غير صالح (in/out/adjust)'),
+        body('type').isIn(['in', 'out', 'adjust', 'damage']).withMessage('نوع الحركة غير صالح (in/out/adjust/damage)'),
         body('quantity').isFloat({ min: 0, max: 1000000000 }).withMessage('كمية غير صالحة'),
         body('note').optional({ values: 'null' }).isString().trim().isLength({ max: 500 }).withMessage('ملاحظة الحركة طويلة جداً'),
     ],

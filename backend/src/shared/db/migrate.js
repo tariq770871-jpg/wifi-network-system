@@ -274,6 +274,19 @@ const migrations = [
         WHERE i.unit_id IS NULL AND LOWER(TRIM(COALESCE(i.unit,''))) = LOWER(u.name)`,
     `UPDATE inventory_items i SET unit = 'قطعة', unit_id = u.id FROM inventory_units u
         WHERE (i.unit IS NULL OR TRIM(i.unit) = '') AND u.name = 'قطعة'`,
+    // خدمات جرد متقدمة: حد التنبيه لكل صنف + إلغاء الحركات + ربط التحويلات بين المخازن
+    `ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS min_quantity NUMERIC(12,3) NOT NULL DEFAULT 0`,
+    `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS voided_at TIMESTAMP WITH TIME ZONE`,
+    `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS voided_by INTEGER REFERENCES users(id) ON DELETE SET NULL`,
+    `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS void_reason VARCHAR(500)`,
+    `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS transfer_id UUID`,
+    `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'stock_movements_type_check') THEN
+            ALTER TABLE stock_movements DROP CONSTRAINT stock_movements_type_check;
+        END IF;
+        ALTER TABLE stock_movements ADD CONSTRAINT stock_movements_type_check
+            CHECK (type IN ('in', 'out', 'adjust', 'damage'));
+    END $$`,
     // شجرة التصنيفات: جذور ثابتة (أجهزة/أسلاك/توابع تركيب/معدات) ← فروع يضيفها المدير ← أنواع في inventory_items
     `CREATE TABLE IF NOT EXISTS inventory_categories (
         id SERIAL PRIMARY KEY,

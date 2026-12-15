@@ -8,7 +8,7 @@ const { createAuthenticatedUser } = require('./helpers/auth');
  * القراءة للجميع — الكتابة للمدير فقط.
  */
 describe('Warehouses + inventory', () => {
-    let adminToken; let techToken; let techId; let siteId; let warehouseId; let itemId; let item2Id; let subCategoryId;
+    let adminToken; let techToken; let techId; let siteId; let warehouseId; let warehouse2Id; let itemId; let item2Id; let subCategoryId;
     const stamp = Date.now();
 
     beforeAll(async () => {
@@ -22,6 +22,8 @@ describe('Warehouses + inventory', () => {
     afterAll(async () => {
         if (warehouseId) await query('DELETE FROM stock_movements WHERE warehouse_id = $1', [warehouseId]).catch(() => {});
         if (warehouseId) await query('DELETE FROM warehouses WHERE id = $1', [warehouseId]).catch(() => {});
+        if (warehouse2Id) await query('DELETE FROM stock_movements WHERE warehouse_id = $1', [warehouse2Id]).catch(() => {});
+        if (warehouse2Id) await query('DELETE FROM warehouses WHERE id = $1', [warehouse2Id]).catch(() => {});
         if (item2Id) await query('DELETE FROM inventory_items WHERE id = $1', [item2Id]).catch(() => {});
         if (itemId) await query('DELETE FROM inventory_items WHERE id = $1', [itemId]).catch(() => {});
         if (subCategoryId) await query('DELETE FROM inventory_categories WHERE id = $1', [subCategoryId]).catch(() => {});
@@ -205,6 +207,70 @@ describe('Warehouses + inventory', () => {
             .send({ name: `وحدة فني ${stamp}` });
         expect(byTech.status).toBe(403);
         expect(piece).toBeTruthy();
+    });
+
+    test('item edit + min quantity flags low stock; damage reduces and void restores', async () => {
+        const edited = await request(app)
+            .put(`/api/warehouses/items/${itemId}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ min_quantity: 10 });
+        expect(edited.status).toBe(200);
+        expect(Number(edited.body.data.min_quantity)).toBe(10);
+
+        const detailMin = await request(app)
+            .get(`/api/warehouses/${warehouseId}`)
+            .set('Authorization', `Bearer ${adminToken}`);
+        const line = detailMin.body.data.stock.find((s) => s.item_id === itemId);
+        expect(line.low_stock).toBe(true);
+
+        const inRes = await request(app)
+            .post(`/api/warehouses/${warehouseId}/movements`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ item_id: itemId, type: 'in', quantity: 5 });
+        expect(Number(inRes.body.data.quantity_after)).toBe(8);
+
+        const damage = await request(app)
+            .post(`/api/warehouses/${warehouseId}/movements`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ item_id: itemId, type: 'damage', quantity: 2, note: 'تلف' });
+        expect(damage.status).toBe(201);
+        expect(Number(damage.body.data.quantity_after)).toBe(6);
+
+        const voided = await request(app)
+            .post(`/api/warehouses/movements/${damage.body.data.id}/void`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ reason: 'إلغاء اختبار' });
+        expect(voided.status).toBe(200);
+        expect(Number(voided.body.data.quantity_after)).toBe(8);
+
+        const again = await request(app)
+            .post(`/api/warehouses/movements/${damage.body.data.id}/void`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({});
+        expect(again.status).toBe(409);
+    });
+
+    test('transfer moves quantity between warehouses and rejects insufficient stock', async () => {
+        const wh2 = await request(app)
+            .post('/api/warehouses')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `مخزن الوجهة ${stamp}` });
+        expect(wh2.status).toBe(201);
+        warehouse2Id = wh2.body.data.id;
+
+        const tooMuch = await request(app)
+            .post(`/api/warehouses/${warehouseId}/transfer`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ item_id: itemId, to_warehouse_id: warehouse2Id, quantity: 99 });
+        expect(tooMuch.status).toBe(400);
+
+        const moved = await request(app)
+            .post(`/api/warehouses/${warehouseId}/transfer`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ item_id: itemId, to_warehouse_id: warehouse2Id, quantity: 3 });
+        expect(moved.status).toBe(201);
+        expect(Number(moved.body.data.source_quantity_after)).toBe(5);
+        expect(Number(moved.body.data.dest_quantity_after)).toBe(3);
     });
 
     test('delete warehouse with movements archives it instead of deleting', async () => {

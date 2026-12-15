@@ -7,8 +7,9 @@
  * الكتابة للمدير فقط (مفروضة في المسارات) — القراءة لكل الأدوار.
  */
 const { query, pool } = require('../../shared/db');
+const crypto = require('crypto');
 
-const QTY_EXPR = `COALESCE(SUM(CASE WHEN m.type = 'out' THEN -m.quantity ELSE m.quantity END), 0)`;
+const QTY_EXPR = `COALESCE(SUM(CASE WHEN m.voided_at IS NOT NULL THEN 0 WHEN m.type IN ('out', 'damage') THEN -m.quantity ELSE m.quantity END), 0)`;
 
 function toNum(value) {
     const n = Number(value);
@@ -35,16 +36,22 @@ async function listWarehouses(queryParams = {}) {
     const result = await query(
         `SELECT w.*, s.name AS site_name, u.full_name AS created_by_name,
                 COALESCE(st.items_count, 0)::int AS items_count,
-                COALESCE(st.total_quantity, 0) AS total_quantity
+                COALESCE(st.total_quantity, 0) AS total_quantity,
+                COALESCE(st.low_items_count, 0)::int AS low_items_count
          FROM warehouses w
          LEFT JOIN sites s ON s.id = w.site_id
          LEFT JOIN users u ON u.id = w.created_by
          LEFT JOIN (
-             SELECT warehouse_id, COUNT(DISTINCT item_id)::int AS items_count, SUM(qty) AS total_quantity
+             SELECT warehouse_id, COUNT(DISTINCT item_id)::int AS items_count, SUM(qty) AS total_quantity,
+                    COUNT(*) FILTER (WHERE min_q > 0 AND qty <= min_q)::int AS low_items_count
              FROM (
-                 SELECT warehouse_id, item_id,
-                        SUM(CASE WHEN type = 'out' THEN -quantity ELSE quantity END) AS qty
-                 FROM stock_movements GROUP BY warehouse_id, item_id
+                 SELECT m.warehouse_id, m.item_id, i.min_quantity AS min_q,
+                        SUM(CASE WHEN m.voided_at IS NOT NULL THEN 0
+                                 WHEN m.type IN ('out','damage') THEN -m.quantity
+                                 ELSE m.quantity END) AS qty
+                 FROM stock_movements m
+                 JOIN inventory_items i ON i.id = m.item_id
+                 GROUP BY m.warehouse_id, m.item_id, i.min_quantity
              ) per_item
              GROUP BY warehouse_id
          ) st ON st.warehouse_id = w.id
@@ -67,7 +74,7 @@ async function getWarehouse(id) {
     );
     if (!wh.rows[0]) return null;
     const stock = await query(
-        `SELECT i.id AS item_id, i.name, COALESCE(iu.name, i.unit) AS unit,
+        `SELECT i.id AS item_id, i.name, COALESCE(iu.name, i.unit) AS unit, i.min_quantity,
                 CASE WHEN p.name IS NOT NULL THEN p.name || ' ← ' || c.name
                      WHEN c.name IS NOT NULL THEN c.name ELSE 'بدون تصنيف' END AS category_path,
                 ${QTY_EXPR} AS quantity,
@@ -78,7 +85,7 @@ async function getWarehouse(id) {
          LEFT JOIN inventory_categories c ON c.id = i.category_id
          LEFT JOIN inventory_categories p ON p.id = c.parent_id
          WHERE m.warehouse_id = $1
-         GROUP BY i.id, i.name, i.unit, iu.name, c.name, p.name
+         GROUP BY i.id, i.name, i.unit, iu.name, c.name, p.name, i.min_quantity
          ORDER BY i.name ASC`,
         [id]
     );
@@ -94,7 +101,11 @@ async function getWarehouse(id) {
     );
     return {
         ...wh.rows[0],
-        stock: stock.rows.map((r) => ({ ...r, quantity: toNum(r.quantity) })),
+        stock: stock.rows.map((r) => {
+            const quantity = toNum(r.quantity);
+            const minQuantity = toNum(r.min_quantity);
+            return { ...r, quantity, min_quantity: minQuantity, low_stock: minQuantity > 0 && quantity <= minQuantity };
+        }),
         movements: movements.rows.map((r) => ({ ...r, quantity: toNum(r.quantity) })),
     };
 }
@@ -211,14 +222,15 @@ async function createItem(fields) {
     }
     try {
         const result = await query(
-            `INSERT INTO inventory_items (name, unit, notes, category_id, unit_id)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+            `INSERT INTO inventory_items (name, unit, notes, category_id, unit_id, min_quantity)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
             [
                 String(fields.name).trim(),
                 unitName,
                 fields.notes ? String(fields.notes).trim() || null : null,
                 categoryId,
                 unitId,
+                Number(fields.min_quantity) > 0 ? Number(fields.min_quantity) : 0,
             ]
         );
         return result.rows[0];
@@ -231,14 +243,14 @@ async function createItem(fields) {
 /**
  * حركة مخزون واحدة داخل معاملة مقفولة على صف المخزن (تسلسل الحركات لكل مخزن):
  * - in: quantity > 0 تُضاف
- * - out: quantity > 0 لا تتجاوز المتاح
+ * - out/damage: quantity > 0 لا تتجاوز المتاح (صرف أو إتلاف)
  * - adjust: quantity هي الكمية المستهدفة المطلقة (>= 0) ويُحفظ فرق التسوية موقّعًا
  */
 async function createMovement(warehouseId, fields, userId) {
     const itemId = Number(fields.item_id);
     const type = String(fields.type || '');
     const qty = Number(fields.quantity);
-    if (!['in', 'out', 'adjust'].includes(type)) throw httpError(400, 'نوع الحركة غير صالح (in/out/adjust)');
+    if (!['in', 'out', 'adjust', 'damage'].includes(type)) throw httpError(400, 'نوع الحركة غير صالح (in/out/adjust/damage)');
     if (!Number.isFinite(qty) || qty < 0 || (type !== 'adjust' && qty === 0)) {
         throw httpError(400, 'كمية الحركة غير صالحة');
     }
@@ -259,7 +271,7 @@ async function createMovement(warehouseId, fields, userId) {
         const current = toNum(currentRes.rows[0].qty);
 
         let storedQty;
-        if (type === 'out') {
+        if (type === 'out' || type === 'damage') {
             if (qty > current) {
                 throw httpError(400, `الكمية المتاحة (${current}) لا تكفي للصرف المطلوب (${qty})`);
             }
@@ -279,7 +291,7 @@ async function createMovement(warehouseId, fields, userId) {
         );
         await client.query('COMMIT');
         const after = type === 'in' ? current + storedQty
-            : type === 'out' ? current - storedQty
+            : type === 'out' || type === 'damage' ? current - storedQty
             : qty;
         return {
             ...inserted.rows[0],
@@ -578,10 +590,184 @@ async function archiveUnit(id) {
     return result.rows[0] || null;
 }
 
+/** تعديل صنف كتالوج (الاسم/الفرع/الوحدة/الحد الأدنى/الحالة/ملاحظات) — المدير فقط عبر المسارات */
+async function updateItem(id, fields) {
+    const sets = [];
+    const params = [];
+    if (fields.name !== undefined) {
+        if (!String(fields.name).trim()) throw httpError(400, 'اسم الصنف مطلوب');
+        params.push(String(fields.name).trim());
+        sets.push(`name = $${params.length}`);
+    }
+    if (fields.category_id !== undefined) {
+        let categoryId = null;
+        if (fields.category_id) {
+            const cat = await query('SELECT id, parent_id, is_active FROM inventory_categories WHERE id = $1', [Number(fields.category_id)]);
+            if (!cat.rows[0]) throw httpError(400, 'فرع التصنيف غير موجود');
+            if (!cat.rows[0].is_active) throw httpError(400, 'فرع التصنيف مؤرشف');
+            if (cat.rows[0].parent_id == null) throw httpError(400, 'الأنواع تُربط بالفروع لا بالتصنيفات الرئيسية');
+            categoryId = cat.rows[0].id;
+        }
+        params.push(categoryId);
+        sets.push(`category_id = $${params.length}`);
+    }
+    if (fields.unit_id !== undefined) {
+        let unitId = null;
+        let unitName = null;
+        if (fields.unit_id) {
+            const u = await query('SELECT id, name, is_active FROM inventory_units WHERE id = $1', [Number(fields.unit_id)]);
+            if (!u.rows[0]) throw httpError(400, 'الوحدة غير موجودة');
+            if (!u.rows[0].is_active) throw httpError(400, 'الوحدة مؤرشفة');
+            unitId = u.rows[0].id;
+            unitName = u.rows[0].name;
+        }
+        params.push(unitId);
+        sets.push(`unit_id = $${params.length}`);
+        if (unitName) {
+            params.push(unitName);
+            sets.push(`unit = $${params.length}`);
+        }
+    }
+    if (fields.min_quantity !== undefined) {
+        const minQ = Number(fields.min_quantity);
+        if (!Number.isFinite(minQ) || minQ < 0) throw httpError(400, 'الحد الأدنى للكمية غير صالح');
+        params.push(minQ);
+        sets.push(`min_quantity = $${params.length}`);
+    }
+    if (fields.is_active !== undefined) {
+        params.push(!!fields.is_active);
+        sets.push(`is_active = $${params.length}`);
+    }
+    if (fields.notes !== undefined) {
+        params.push(fields.notes ? String(fields.notes).trim() || null : null);
+        sets.push(`notes = $${params.length}`);
+    }
+    if (sets.length === 0) return null;
+    try {
+        params.push(id);
+        const result = await query(
+            `UPDATE inventory_items SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${params.length} RETURNING *`,
+            params
+        );
+        return result.rows[0] || null;
+    } catch (err) {
+        if (err.code === '23505') throw httpError(409, 'اسم الصنف موجود مسبقًا في هذا الفرع');
+        throw err;
+    }
+}
+
+/**
+ * إلغاء حركة مخزون (void) — سجل الحركة يبقى ظاهرًا موسومًا ملغى ولا يدخل في الكميات.
+ * يُرفض إن كان سيجعل كمية الصنف سالبة، أو إن كانت الحركة مرتبطة بعهدة (تُلغى بإرجاع العهدة).
+ */
+async function voidMovement(id, userId, reason) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const found = await client.query('SELECT * FROM stock_movements WHERE id = $1 FOR UPDATE', [id]);
+        const movement = found.rows[0];
+        if (!movement) throw httpError(404, 'الحركة غير موجودة');
+        if (movement.voided_at) throw httpError(409, 'الحركة ملغاة مسبقًا');
+        if (movement.custody_id) throw httpError(400, 'حركات العهد لا تُلغى مباشرة — أرجع العهدة من إدارة العهد');
+        const currentRes = await client.query(
+            `SELECT ${QTY_EXPR} AS qty FROM stock_movements m WHERE m.warehouse_id = $1 AND m.item_id = $2`,
+            [movement.warehouse_id, movement.item_id]
+        );
+        const current = toNum(currentRes.rows[0].qty);
+        const q = toNum(movement.quantity);
+        const effect = movement.type === 'in' ? -q
+            : movement.type === 'adjust' ? -q
+            : q;
+        if (current + effect < 0) {
+            throw httpError(400, 'إلغاء هذه الحركة يجعل كمية الصنف سالبة — ألغِ الحركات اللاحقة أولًا');
+        }
+        const updated = await client.query(
+            `UPDATE stock_movements SET voided_at = NOW(), voided_by = $2, void_reason = $3
+              WHERE id = $1 RETURNING *`,
+            [id, userId, reason ? String(reason).trim() || null : null]
+        );
+        await client.query('COMMIT');
+        return { ...updated.rows[0], quantity: toNum(updated.rows[0].quantity), quantity_after: current + effect };
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+/**
+ * تحويل كمية صنف بين مخزنين: حركة out من المصدر وحركة in للوجهة بنفس transfer_id
+ * داخل معاملة واحدة مقفولة على صفوف المخزنين بالترتيب (منع الجمود).
+ */
+async function transferStock(sourceWarehouseId, fields, userId) {
+    const itemId = Number(fields.item_id);
+    const destId = Number(fields.to_warehouse_id);
+    const qty = Number(fields.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) throw httpError(400, 'كمية التحويل غير صالحة');
+    if (destId === Number(sourceWarehouseId)) throw httpError(400, 'مخزن الوجهة يجب أن يختلف عن المصدر');
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const whs = await client.query(
+            `SELECT id, name, is_active FROM warehouses WHERE id IN ($1,$2) ORDER BY id FOR UPDATE`,
+            [sourceWarehouseId, destId]
+        );
+        const source = whs.rows.find((w) => Number(w.id) === Number(sourceWarehouseId));
+        const dest = whs.rows.find((w) => Number(w.id) === destId);
+        if (!source) throw httpError(404, 'مخزن المصدر غير موجود');
+        if (!dest) throw httpError(404, 'مخزن الوجهة غير موجود');
+        if (!source.is_active) throw httpError(400, 'مخزن المصدر مؤرشف');
+        if (!dest.is_active) throw httpError(400, 'مخزن الوجهة مؤرشف');
+        const item = await client.query('SELECT id, name, unit, is_active FROM inventory_items WHERE id = $1 FOR UPDATE', [itemId]);
+        if (!item.rows[0]) throw httpError(404, 'الصنف غير موجود في الكتالوج');
+        if (!item.rows[0].is_active) throw httpError(400, 'الصنف مؤرشف');
+
+        const qtyOf = async (wid) => {
+            const r = await client.query(
+                `SELECT ${QTY_EXPR} AS qty FROM stock_movements m WHERE m.warehouse_id = $1 AND m.item_id = $2`,
+                [wid, itemId]
+            );
+            return toNum(r.rows[0].qty);
+        };
+        const sourceQty = await qtyOf(sourceWarehouseId);
+        if (qty > sourceQty) {
+            throw httpError(400, `الكمية المتاحة بالمصدر (${sourceQty}) لا تكفي للتحويل (${qty})`);
+        }
+        const destQty = await qtyOf(destId);
+        const transferId = crypto.randomUUID();
+        const noteText = fields.note ? String(fields.note).trim() : '';
+        const outRow = await client.query(
+            `INSERT INTO stock_movements (warehouse_id, item_id, type, quantity, note, created_by, transfer_id)
+             VALUES ($1,$2,'out',$3,$4,$5,$6) RETURNING *`,
+            [sourceWarehouseId, itemId, qty, `تحويل إلى مخزن ${dest.name}${noteText ? ` — ${noteText}` : ''}`, userId, transferId]
+        );
+        const inRow = await client.query(
+            `INSERT INTO stock_movements (warehouse_id, item_id, type, quantity, note, created_by, transfer_id)
+             VALUES ($1,$2,'in',$3,$4,$5,$6) RETURNING *`,
+            [destId, itemId, qty, `تحويل من مخزن ${source.name}${noteText ? ` — ${noteText}` : ''}`, userId, transferId]
+        );
+        await client.query('COMMIT');
+        return {
+            out_movement: outRow.rows[0],
+            in_movement: inRow.rows[0],
+            transfer_id: transferId,
+            source_quantity_after: sourceQty - qty,
+            dest_quantity_after: destQty + qty,
+        };
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 module.exports = {
     listWarehouses, getWarehouse, createWarehouse, updateWarehouse, deleteWarehouse,
     listItems, createItem, createMovement,
     listCategories, createCategory, updateCategory, archiveCategory,
     listCustody, issueCustody, returnCustody,
     listUnits, createUnit, updateUnit, archiveUnit,
+    updateItem, voidMovement, transferStock,
 };

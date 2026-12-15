@@ -202,10 +202,42 @@ const archiveUnit = async (req, res) => {
     }
 };
 
+/** PUT /api/warehouses/items/:id — تعديل صنف (المدير فقط) */
+const updateItem = async (req, res) => {
+    try {
+        const item = await warehousesService.updateItem(req.params.id, req.body);
+        if (!item) return error(res, 'الصنف غير موجود', 404);
+        success(res, item, 'تم تحديث الصنف');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/warehouses/movements/:id/void — إلغاء حركة (المدير فقط) */
+const voidMovement = async (req, res) => {
+    try {
+        const movement = await warehousesService.voidMovement(req.params.id, req.user.id, req.body?.reason);
+        success(res, movement, 'تم إلغاء الحركة');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/warehouses/:id/transfer — تحويل كمية لمخزن آخر (المدير فقط) */
+const transferStock = async (req, res) => {
+    try {
+        const result = await warehousesService.transferStock(req.params.id, req.body, req.user.id);
+        success(res, result, 'تم تحويل الكمية بين المخزنين بنجاح', 201);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 module.exports = {
     listWarehouses, getWarehouse, createWarehouse, updateWarehouse, deleteWarehouse,
     listItems, createItem, createMovement,
     listCategories, createCategory, updateCategory, archiveCategory,
     listCustody, issueCustody, returnCustody,
     listUnits, createUnit, updateUnit, archiveUnit,
+    updateItem, voidMovement, transferStock,
 };
