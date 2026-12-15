@@ -298,6 +298,187 @@ async function getMikrotikRouters() {
 }
 
 /**
+ * نواة معالجة قائمة النيبرز المشتركة بين السحب (Poll) والدفع (Push):
+ * لقطة Neighbors + تفعيل المحضّر + تحديث الموجود (بشرط 30 ثانية) أو إدراج جديد بالتصنيف.
+ * تزيد seen_count دائمًا، وتجمع العائدين من الانقطاع في collectors.
+ */
+async function processNeighborEntry(client, entry, summary, collectors) {
+    const { recoveredDevices, recoveredTransitionIds } = collectors;
+    const mac = entry.mac;
+    const ip = entry.ip ? String(entry.ip).slice(0, 45) : null;
+    const host = entry.hostname ? String(entry.hostname).trim().slice(0, 100) || null : null;
+    const iface = entry.interface ? String(entry.interface).slice(0, 100) : null;
+    // لا قوة إشارة نهائياً (قرار صاحب النظام) — أي قيمة قديمة محفوظة تُمسح عند كل مزامنة
+
+    const entryContext = {
+        discovered_from: entry.discovered_from,
+        router_site_id: entry.router_site_id,
+    };
+    // لقطة Neighbors تُحفظ دائماً لتُستخدم في المطابقة الفورية عند إضافة جهاز
+    await provisioning.recordObservation(entry, entryContext, client).catch(() => null);
+
+    // جهاز محضّر مسبقاً يظهر الآن أول مرة → يُفعّل ويُدمج بلا جهاز مكرر
+    const activated = await provisioning
+        .activatePreProvisioned(entry, entryContext, client)
+        .catch(() => null);
+    if (activated) {
+        summary.matched_count += 1;
+        summary.changed_count += 1;
+        summary.updated_count += 1;
+        recoveredDevices.push(activated);
+        recoveredTransitionIds.push(activated.id);
+        summary.seen_count += 1;
+        return;
+    }
+
+    const existing = await client.query(
+        `SELECT id, name, site_id, status, ip_address, hostname, interface_name,
+                discovery_source, discovered_from
+         FROM devices WHERE UPPER(mac_address) = $1 LIMIT 1`,
+        [mac]
+    );
+
+    if (existing.rows.length > 0) {
+        const prev = existing.rows[0];
+        // FEATURE: الفرق بين "تغيير حقيقي" و"لمسة last_seen" — الثانية لا تُخرج الجلب من الهدوء
+        // IP/اسم فارغان في Neighbors لا يُلغيان القيمة المحفوظة (COALESCE في UPDATE)
+        const ipChanged = ip != null && (prev.ip_address || null) !== ip;
+        const hostChanged = host != null && (prev.hostname || null) !== host;
+        // FEATURE: interface/discovered_from وسوم رصد تتغير حسب الراوتر الذي
+        // رأى الجهاز أولاً في كل دورة — ليست تغييراً حقيقياً في الجهاز،
+        // لذلك لا تُخرج الجلب التلقائي من حالة الهدوء.
+        const realChange = prev.status !== 'online'
+            || ipChanged
+            || hostChanged
+            || (prev.discovery_source || null) !== (entry.source || null);
+
+        // FEATURE: لا نكتب إلا عند تغيير فعلي أو انقضاء 30 ثانية على آخر ظهور،
+        // حتى لا تُستهلك مساحة/زمن قاعدة البيانات بتحديث 500 جهاز كل 5 ثوانٍ.
+        const upd = await client.query(
+            `UPDATE devices SET
+                ip_address = COALESCE($2, ip_address),
+                hostname = COALESCE($3, hostname),
+                interface_name = COALESCE(interface_name, $4),
+                signal_strength = NULL,
+                discovery_source = COALESCE(discovery_source, $5),
+                discovered_from = COALESCE(discovered_from, $6),
+                site_id = COALESCE(site_id, $7),
+                status = 'online',
+                offline_ignored_at = NULL,
+                last_seen = CASE WHEN last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 seconds'
+                    THEN NOW() ELSE last_seen END,
+                first_seen_at = COALESCE(first_seen_at, NOW()),
+                discovery_updated_at = CASE WHEN last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 seconds'
+                    THEN NOW() ELSE discovery_updated_at END,
+                updated_at = NOW()
+             WHERE id = $1 AND approval_status = 'approved' AND (
+                 status <> 'online'
+                 OR ip_address IS DISTINCT FROM COALESCE($2, ip_address)
+                 OR hostname IS DISTINCT FROM COALESCE($3, hostname)
+                 OR interface_name IS NULL
+                 OR discovery_source IS NULL
+                 OR discovered_from IS NULL
+                 OR last_seen IS NULL
+                 OR last_seen < NOW() - INTERVAL '30 seconds'
+             )`,
+            [existing.rows[0].id, ip, host, iface,
+             entry.source, entry.discovered_from, entry.router_site_id]
+        );
+        if (upd.rowCount > 0) summary.updated_count += 1;
+        if (realChange) summary.changed_count += 1;
+        if (prev.status === 'offline') {
+            recoveredDevices.push(prev);
+            if (upd.rowCount > 0) recoveredTransitionIds.push(existing.rows[0].id);
+        }
+    } else {
+        // جهاز جديد لم يُسجل في التطبيق — يضاف تلقائياً (IP أو MAC يظهران في البطاقة)
+        await client.query(
+            `INSERT INTO devices (name, device_type, mac_address, ip_address, hostname,
+                                  interface_name, discovery_source,
+                                  discovered_from, site_id, status, is_auto_discovered,
+                                  last_seen, discovery_updated_at, first_seen_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
+            [buildAutoName(entry),
+             // تصنيف النيبرز حسب الهوية: MikroTik/MK راوتر، وNano/PowerBeam هوائي، وغيره نقطة وصول
+             classifyByIdentity(`${host || ''} ${buildAutoName(entry)} ${entry.model || ''}`),
+             mac, ip, host, iface,
+             entry.source, entry.discovered_from, entry.router_site_id]
+        );
+        summary.new_count += 1;
+    }
+    summary.seen_count += 1;
+}
+
+/** أحداث الانقطاع/العودة داخل معاملة التطبيق — مصدرها discovery (سحب) أو discovery-push. */
+async function insertTransitionEvents(client, recoveredTransitionIds, offRows, source) {
+    // أحداث الانقطاع/العودة لتقرير «كثيرة الانقطاع» — داخل نفس المعاملة قبل الالتزام
+    if (recoveredTransitionIds.length) {
+    await client.query(
+        `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT unnest($1::int[]), 'online', $2`,
+        [recoveredTransitionIds, source]
+    );
+    }
+    if (offRows.length > 0) {
+    await client.query(
+        `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT id, 'offline', $2 FROM devices WHERE id = ANY($1::int[])`,
+        [offRows.map((r) => r.id), source]
+    );
+    }
+}
+
+/** إشعارات الانقطاع/العودة بعد الحفظ: إثراء بالشبكة/المسار + dedupe يومي + سكون ليلي (حد 15). */
+async function notifyStatusChanges(client, offlineDevices, recoveredDevices, sourceLabel) {
+    // إشعارات الانقطاع بعد الحفظ — حد أقصى 15 حتى لا نُغرق صندوق الإشعارات
+                // إثراء الإشعارات باسم الشبكة/المسار (للمستخدم النهائي)
+    const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
+    let notifyMetaById = new Map();
+    if (notifyIds.length > 0) {
+    const metaRes = await client.query(
+        `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name\n                           FROM devices d\n                           LEFT JOIN sites s ON s.id = d.site_id\n                           LEFT JOIN network_routes r ON r.id = d.route_id\n                          WHERE d.id = ANY($1::int[])`,
+        [notifyIds]
+    ).catch(() => ({ rows: [] }));
+    notifyMetaById = new Map(metaRes.rows.map((r) => [Number(r.id), r]));
+    }
+    const enrich = (d) => {
+    const m = notifyMetaById.get(Number(d.id)) || {};
+    return { ...d, site_id: d.site_id ?? m.site_id ?? null, site_name: m.site_name || null, route_name: m.route_name || null, name: d.name || m.name || d.name };
+    };
+    const label = (d) => {
+    const parts = [d.name];
+    if (d.site_name) parts.push(`الشبكة: ${d.site_name}`);
+    if (d.route_name) parts.push(`المسار: ${d.route_name}`);
+    return parts.join(' — ');
+    };
+    
+    // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15
+                // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15 (منع التكرار + سكون ليلي)
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const quietEnabled = !['0','false','no','off'].includes(String(process.env.NOTIFY_NIGHT_QUIET_ENABLED ?? 'true').toLowerCase());
+    const quietStart = Number(process.env.NOTIFY_NIGHT_QUIET_START_HOUR ?? 23);
+    const quietEnd = Number(process.env.NOTIFY_NIGHT_QUIET_END_HOUR ?? 6);
+    const hh = new Date().getHours();
+    const nightQuiet = quietEnabled && (quietStart === quietEnd ? false : (quietStart < quietEnd ? (hh >= quietStart && hh < quietEnd) : (hh >= quietStart || hh < quietEnd)));
+    for (const d of offlineDevices.slice(0, 15).map(enrich)) {
+    try {
+        const dedupe = `device-offline:${d.id}:${dayKey}`;
+        const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
+        if (seen.rowCount || nightQuiet) continue;
+        emitToRoles('device:offline', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز طفي (انقطع عن الاتصال): ${label(d)}` });
+        await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_offline','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: sourceLabel })]);
+    } catch { /* لا نُفشل المزامنة */ }
+    }
+    for (const d of recoveredDevices.slice(0, 15).map(enrich)) {
+    try {
+        const dedupe = `device-online:${d.id}:${dayKey}`;
+        const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
+        if (seen.rowCount || nightQuiet) continue;
+        emitToRoles('device:online', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز عاد للاتصال: ${label(d)}` });
+        await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_online','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: sourceLabel })]);
+    } catch { /* لا نُفشل المزامنة */ }
+    }
+}
+
+/**
  * المزامنة الكاملة: كل راوتر مرتبط → قراءة الأجهزة → حفظ + تعليم المنقطعين
  * @param {'manual'|'auto'} trigger مصدر التشغيل
  * @returns {Promise<object>} ملخص العملية (إحصاءات + أخطاء كل راوتر)
@@ -388,109 +569,7 @@ async function syncAllRouters(trigger = 'manual') {
                 await client.query('BEGIN');
                 const recoveredTransitionIds = [];
                 for (const entry of allEntries) {
-                    const mac = entry.mac;
-                    const ip = entry.ip ? String(entry.ip).slice(0, 45) : null;
-                    const host = entry.hostname ? String(entry.hostname).trim().slice(0, 100) || null : null;
-                    const iface = entry.interface ? String(entry.interface).slice(0, 100) : null;
-                    // لا قوة إشارة نهائياً (قرار صاحب النظام) — أي قيمة قديمة محفوظة تُمسح عند كل مزامنة
-
-                    const entryContext = {
-                        discovered_from: entry.discovered_from,
-                        router_site_id: entry.router_site_id,
-                    };
-                    // لقطة Neighbors تُحفظ دائماً لتُستخدم في المطابقة الفورية عند إضافة جهاز
-                    await provisioning.recordObservation(entry, entryContext, client).catch(() => null);
-
-                    // جهاز محضّر مسبقاً يظهر الآن أول مرة → يُفعّل ويُدمج بلا جهاز مكرر
-                    const activated = await provisioning
-                        .activatePreProvisioned(entry, entryContext, client)
-                        .catch(() => null);
-                    if (activated) {
-                        summary.matched_count += 1;
-                        summary.changed_count += 1;
-                        summary.updated_count += 1;
-                        recoveredDevices.push(activated);
-                        recoveredTransitionIds.push(activated.id);
-                        summary.seen_count += 1;
-                        continue;
-                    }
-
-                    const existing = await client.query(
-                        `SELECT id, name, site_id, status, ip_address, hostname, interface_name,
-                                discovery_source, discovered_from
-                         FROM devices WHERE UPPER(mac_address) = $1 LIMIT 1`,
-                        [mac]
-                    );
-
-                    if (existing.rows.length > 0) {
-                        const prev = existing.rows[0];
-                        // FEATURE: الفرق بين "تغيير حقيقي" و"لمسة last_seen" — الثانية لا تُخرج الجلب من الهدوء
-                        // IP/اسم فارغان في Neighbors لا يُلغيان القيمة المحفوظة (COALESCE في UPDATE)
-                        const ipChanged = ip != null && (prev.ip_address || null) !== ip;
-                        const hostChanged = host != null && (prev.hostname || null) !== host;
-                        // FEATURE: interface/discovered_from وسوم رصد تتغير حسب الراوتر الذي
-                        // رأى الجهاز أولاً في كل دورة — ليست تغييراً حقيقياً في الجهاز،
-                        // لذلك لا تُخرج الجلب التلقائي من حالة الهدوء.
-                        const realChange = prev.status !== 'online'
-                            || ipChanged
-                            || hostChanged
-                            || (prev.discovery_source || null) !== (entry.source || null);
-
-                        // FEATURE: لا نكتب إلا عند تغيير فعلي أو انقضاء 30 ثانية على آخر ظهور،
-                        // حتى لا تُستهلك مساحة/زمن قاعدة البيانات بتحديث 500 جهاز كل 5 ثوانٍ.
-                        const upd = await client.query(
-                            `UPDATE devices SET
-                                ip_address = COALESCE($2, ip_address),
-                                hostname = COALESCE($3, hostname),
-                                interface_name = COALESCE(interface_name, $4),
-                                signal_strength = NULL,
-                                discovery_source = COALESCE(discovery_source, $5),
-                                discovered_from = COALESCE(discovered_from, $6),
-                                site_id = COALESCE(site_id, $7),
-                                status = 'online',
-                                offline_ignored_at = NULL,
-                                last_seen = CASE WHEN last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 seconds'
-                                    THEN NOW() ELSE last_seen END,
-                                first_seen_at = COALESCE(first_seen_at, NOW()),
-                                discovery_updated_at = CASE WHEN last_seen IS NULL OR last_seen < NOW() - INTERVAL '30 seconds'
-                                    THEN NOW() ELSE discovery_updated_at END,
-                                updated_at = NOW()
-                             WHERE id = $1 AND approval_status = 'approved' AND (
-                                 status <> 'online'
-                                 OR ip_address IS DISTINCT FROM COALESCE($2, ip_address)
-                                 OR hostname IS DISTINCT FROM COALESCE($3, hostname)
-                                 OR interface_name IS NULL
-                                 OR discovery_source IS NULL
-                                 OR discovered_from IS NULL
-                                 OR last_seen IS NULL
-                                 OR last_seen < NOW() - INTERVAL '30 seconds'
-                             )`,
-                            [existing.rows[0].id, ip, host, iface,
-                             entry.source, entry.discovered_from, entry.router_site_id]
-                        );
-                        if (upd.rowCount > 0) summary.updated_count += 1;
-                        if (realChange) summary.changed_count += 1;
-                        if (prev.status === 'offline') {
-                            recoveredDevices.push(prev);
-                            if (upd.rowCount > 0) recoveredTransitionIds.push(existing.rows[0].id);
-                        }
-                    } else {
-                        // جهاز جديد لم يُسجل في التطبيق — يضاف تلقائياً (IP أو MAC يظهران في البطاقة)
-                        await client.query(
-                            `INSERT INTO devices (name, device_type, mac_address, ip_address, hostname,
-                                                  interface_name, discovery_source,
-                                                  discovered_from, site_id, status, is_auto_discovered,
-                                                  last_seen, discovery_updated_at, first_seen_at)
-                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
-                            [buildAutoName(entry),
-                             // تصنيف النيبرز حسب الهوية: MikroTik/MK راوتر، وNano/PowerBeam هوائي، وغيره نقطة وصول
-                             classifyByIdentity(`${host || ''} ${buildAutoName(entry)} ${entry.model || ''}`),
-                             mac, ip, host, iface,
-                             entry.source, entry.discovered_from, entry.router_site_id]
-                        );
-                        summary.new_count += 1;
-                    }
-                    summary.seen_count += 1;
+                    await processNeighborEntry(client, entry, summary, { recoveredDevices, recoveredTransitionIds });
                 }
 
                 // تعليم الأجهزة المكتشفة سابقاً ولم تعد تظهر في هذا المسح — انقطعت الآن
@@ -515,71 +594,12 @@ async function syncAllRouters(trigger = 'manual') {
                 summary.offline_count = offRes.rowCount || 0;
                 if (Array.isArray(offRes.rows)) offlineDevices.push(...offRes.rows);
 
-                // أحداث الانقطاع/العودة لتقرير «كثيرة الانقطاع» — داخل نفس المعاملة قبل الالتزام
-                if (recoveredTransitionIds.length) {
-                    await client.query(
-                        `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT unnest($1::int[]), 'online', 'discovery'`,
-                        [recoveredTransitionIds]
-                    );
-                }
-                if (offRes.rowCount > 0) {
-                    await client.query(
-                        `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT id, 'offline', 'discovery' FROM devices WHERE id = ANY($1::int[])`,
-                        [offRes.rows.map((r) => r.id)]
-                    );
-                }
+                await insertTransitionEvents(client, recoveredTransitionIds, offRes.rows, 'discovery');
 
                 await client.query('COMMIT');
                 releaseApplyLock();
                 applyHeld = false;
-                // إشعارات الانقطاع بعد الحفظ — حد أقصى 15 حتى لا نُغرق صندوق الإشعارات
-                                // إثراء الإشعارات باسم الشبكة/المسار (للمستخدم النهائي)
-                const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
-                let notifyMetaById = new Map();
-                if (notifyIds.length > 0) {
-                    const metaRes = await client.query(
-                        `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name\n                           FROM devices d\n                           LEFT JOIN sites s ON s.id = d.site_id\n                           LEFT JOIN network_routes r ON r.id = d.route_id\n                          WHERE d.id = ANY($1::int[])`,
-                        [notifyIds]
-                    ).catch(() => ({ rows: [] }));
-                    notifyMetaById = new Map(metaRes.rows.map((r) => [Number(r.id), r]));
-                }
-                const enrich = (d) => {
-                    const m = notifyMetaById.get(Number(d.id)) || {};
-                    return { ...d, site_id: d.site_id ?? m.site_id ?? null, site_name: m.site_name || null, route_name: m.route_name || null, name: d.name || m.name || d.name };
-                };
-                const label = (d) => {
-                    const parts = [d.name];
-                    if (d.site_name) parts.push(`الشبكة: ${d.site_name}`);
-                    if (d.route_name) parts.push(`المسار: ${d.route_name}`);
-                    return parts.join(' — ');
-                };
-
-                // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15
-                                // إشعارات الانقطاع/العودة بعد الحفظ — حد أقصى 15 (منع التكرار + سكون ليلي)
-                const dayKey = new Date().toISOString().slice(0, 10);
-                const quietEnabled = !['0','false','no','off'].includes(String(process.env.NOTIFY_NIGHT_QUIET_ENABLED ?? 'true').toLowerCase());
-                const quietStart = Number(process.env.NOTIFY_NIGHT_QUIET_START_HOUR ?? 23);
-                const quietEnd = Number(process.env.NOTIFY_NIGHT_QUIET_END_HOUR ?? 6);
-                const hh = new Date().getHours();
-                const nightQuiet = quietEnabled && (quietStart === quietEnd ? false : (quietStart < quietEnd ? (hh >= quietStart && hh < quietEnd) : (hh >= quietStart || hh < quietEnd)));
-                for (const d of offlineDevices.slice(0, 15).map(enrich)) {
-                    try {
-                        const dedupe = `device-offline:${d.id}:${dayKey}`;
-                        const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
-                        if (seen.rowCount || nightQuiet) continue;
-                        emitToRoles('device:offline', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز طفي (انقطع عن الاتصال): ${label(d)}` });
-                        await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_offline','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery' })]);
-                    } catch { /* لا نُفشل المزامنة */ }
-                }
-                for (const d of recoveredDevices.slice(0, 15).map(enrich)) {
-                    try {
-                        const dedupe = `device-online:${d.id}:${dayKey}`;
-                        const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
-                        if (seen.rowCount || nightQuiet) continue;
-                        emitToRoles('device:online', { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: `جهاز عاد للاتصال: ${label(d)}` });
-                        await client.query(`INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,'device_online','device',$2,$3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`, [dedupe, d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery' })]);
-                    } catch { /* لا نُفشل المزامنة */ }
-                }
+                await notifyStatusChanges(client, offlineDevices, recoveredDevices, 'discovery');
             } catch (e) {
                 await client.query('ROLLBACK').catch(() => {});
                 throw e;
@@ -701,6 +721,8 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
             hostname: raw.identity || raw.hostname || null,
             interface: raw.interface || null,
             source: 'neighbor',
+            discovered_from: discoveredFrom,
+            router_site_id: site.id,
         });
     }
     const entries = [...byMac.values()];
@@ -727,74 +749,9 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
         await client.query('BEGIN');
         const recoveredTransitionIds = [];
         for (const entry of entries) {
-            const mac = entry.mac;
-            const ip = entry.ip ? String(entry.ip).slice(0, 45) : null;
-            const host = entry.hostname ? String(entry.hostname).trim().slice(0, 100) || null : null;
-            const iface = entry.interface ? String(entry.interface).slice(0, 100) : null;
-            const entryContext = { discovered_from: discoveredFrom, router_site_id: site.id };
-            await provisioning.recordObservation(entry, entryContext, client).catch(() => null);
-            const activated = await provisioning
-                .activatePreProvisioned(entry, entryContext, client)
-                .catch(() => null);
-            if (activated) {
-                summary.matched_count += 1;
-                summary.changed_count += 1;
-                summary.updated_count += 1;
-                recoveredDevices.push(activated);
-                recoveredTransitionIds.push(activated.id);
-                summary.seen_count += 1;
-                continue;
-            }
-            const existing = await client.query(
-                `SELECT id, name, site_id, status, ip_address, hostname
-                   FROM devices WHERE UPPER(mac_address) = $1 LIMIT 1`,
-                [mac]
-            );
-            if (existing.rows.length > 0) {
-                const prev = existing.rows[0];
-                const realChange = prev.status !== 'online'
-                    || (ip != null && (prev.ip_address || null) !== ip)
-                    || (host != null && (prev.hostname || null) !== host);
-                const upd = await client.query(
-                    `UPDATE devices SET
-                        ip_address = COALESCE($2, ip_address),
-                        hostname = COALESCE($3, hostname),
-                        interface_name = COALESCE(interface_name, $4),
-                        signal_strength = NULL,
-                        discovery_source = COALESCE(discovery_source, $5),
-                        discovered_from = COALESCE(discovered_from, $6),
-                        site_id = COALESCE(site_id, $7),
-                        status = 'online',
-                        offline_ignored_at = NULL,
-                        last_seen = NOW(),
-                        first_seen_at = COALESCE(first_seen_at, NOW()),
-                        discovery_updated_at = NOW(),
-                        updated_at = NOW()
-                     WHERE id = $1 AND approval_status = 'approved'`,
-                    [prev.id, ip, host, iface, entry.source, discoveredFrom, site.id]
-                );
-                if (upd.rowCount > 0) summary.updated_count += 1;
-                if (realChange) summary.changed_count += 1;
-                if (prev.status === 'offline' && upd.rowCount > 0) {
-                    recoveredDevices.push(prev);
-                    recoveredTransitionIds.push(prev.id);
-                }
-            } else {
-                await client.query(
-                    `INSERT INTO devices (name, device_type, mac_address, ip_address, hostname,
-                                          interface_name, discovery_source,
-                                          discovered_from, site_id, status, is_auto_discovered,
-                                          last_seen, discovery_updated_at, first_seen_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'online', true, NOW(), NOW(), NOW())`,
-                    [buildAutoName(entry),
-                     classifyByIdentity(`${host || ''} ${buildAutoName(entry)}`),
-                     mac, ip, host, iface,
-                     entry.source, discoveredFrom, site.id]
-                );
-                summary.new_count += 1;
-            }
-            summary.seen_count += 1;
+            await processNeighborEntry(client, entry, summary, { recoveredDevices, recoveredTransitionIds });
         }
+
         // الغائبون عن هذه اللقطة من هذا الراوتر تحديدًا → منقطعون (نفس دلالة السحب)
         const macs = entries.length > 0 ? entries.map((e) => e.mac) : ['__none__'];
         const offRes = await client.query(
@@ -813,62 +770,12 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
         );
         summary.offline_count = offRes.rowCount || 0;
         if (Array.isArray(offRes.rows)) offlineDevices.push(...offRes.rows);
-        if (recoveredTransitionIds.length) {
-            await client.query(
-                `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT unnest($1::int[]), 'online', 'discovery-push'`,
-                [recoveredTransitionIds]
-            );
-        }
-        if (offRes.rowCount > 0) {
-            await client.query(
-                `INSERT INTO device_disconnect_events (device_id, event_type, source) SELECT id, 'offline', 'discovery-push' FROM devices WHERE id = ANY($1::int[])`,
-                [offRes.rows.map((r) => r.id)]
-            );
-        }
+        await insertTransitionEvents(client, recoveredTransitionIds, offRes.rows, 'discovery-push');
         await client.query('COMMIT');
         releaseApplyLock();
         applyHeld = false;
 
-        // إشعارات الانقطاع/العودة بنفس dedupe اليومي والهدوء الليلي للمزامنة العادية
-        const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
-        let notifyMetaById = new Map();
-        if (notifyIds.length > 0) {
-            const metaRes = await client.query(
-                `SELECT d.id, d.name, d.site_id, s.name AS site_name, r.name AS route_name
-                   FROM devices d
-                   LEFT JOIN sites s ON s.id = d.site_id
-                   LEFT JOIN network_routes r ON r.id = d.route_id
-                  WHERE d.id = ANY($1::int[])`
-            ).catch(() => ({ rows: [] }));
-            notifyMetaById = new Map(metaRes.rows.map((r) => [Number(r.id), r]));
-        }
-        const enrich = (d) => {
-            const m = notifyMetaById.get(Number(d.id)) || {};
-            return { ...d, site_id: d.site_id ?? m.site_id ?? null, site_name: m.site_name || null, route_name: m.route_name || null, name: d.name || m.name };
-        };
-        const label = (d) => [d.name, d.site_name ? `الشبكة: ${d.site_name}` : null, d.route_name ? `المسار: ${d.route_name}` : null].filter(Boolean).join(' — ');
-        const dayKey = new Date().toISOString().slice(0, 10);
-        const quietEnabled = !['0', 'false', 'no', 'off'].includes(String(process.env.NOTIFY_NIGHT_QUIET_ENABLED ?? 'true').toLowerCase());
-        const quietStart = Number(process.env.NOTIFY_NIGHT_QUIET_START_HOUR ?? 23);
-        const quietEnd = Number(process.env.NOTIFY_NIGHT_QUIET_END_HOUR ?? 6);
-        const hh = new Date().getHours();
-        const nightQuiet = quietEnabled && (quietStart === quietEnd ? false : (quietStart < quietEnd ? (hh >= quietStart && hh < quietEnd) : (hh >= quietStart || hh < quietEnd)));
-        const notify = async (list, eventType, dedupePrefix, buildMsg) => {
-            for (const d of list.slice(0, 15).map(enrich)) {
-                try {
-                    const dedupe = `${dedupePrefix}:${d.id}:${dayKey}`;
-                    const seen = await client.query('SELECT 1 FROM notification_log WHERE dedupe_key=$1 LIMIT 1', [dedupe]);
-                    if (seen.rowCount || nightQuiet) continue;
-                    emitToRoles(eventType, { id: d.id, name: d.name, site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, message: buildMsg(d) });
-                    await client.query(
-                        `INSERT INTO notification_log (dedupe_key,event_type,entity_type,entity_id,payload) VALUES ($1,$2,'device',$3,$4::jsonb) ON CONFLICT (dedupe_key) DO NOTHING`,
-                        [dedupe, eventType === 'device:offline' ? 'device_offline' : 'device_online', d.id, JSON.stringify({ site_id: d.site_id, site_name: d.site_name, route_name: d.route_name, source: 'discovery-push' })]
-                    );
-                } catch { /* لا نُفشل الاستقبال */ }
-            }
-        };
-        await notify(offlineDevices, 'device:offline', 'device-offline', (d) => `جهاز طفي (انقطع عن الاتصال): ${label(d)}`);
-        await notify(recoveredDevices, 'device:online', 'device-online', (d) => `جهاز عاد للاتصال: ${label(d)}`);
+        await notifyStatusChanges(client, offlineDevices, recoveredDevices, 'discovery-push');
 
         // حرّر عميل المعاملة قبل أي استعلام Pool آخر (تقييم المسارات/السجل) — وإلا جمود مع DB_POOL_MAX=1
         client.release();
