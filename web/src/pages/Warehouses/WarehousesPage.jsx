@@ -115,13 +115,40 @@ function WarehouseFormModal({ warehouse, sites, onClose }) {
   )
 }
 
+// اختيار متسلسل موحّد: التصنيف الرئيسي (أجهزة/أسلاك...) ← الفرع (مودم/سويتش...)
+function CascadeSelects({ categories = [], rootId, subId, onRootChange, onSubChange, idPrefix }) {
+  const roots = categories.filter((c) => c.parent_id == null)
+  const subs = rootId ? categories.filter((c) => String(c.parent_id) === String(rootId)) : []
+  return (
+    <>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor={`${idPrefix}-root`}>التصنيف الرئيسي *</label>
+        <select id={`${idPrefix}-root`} className={inputCls} value={rootId} onChange={(e) => onRootChange(e.target.value)}>
+          <option value="">اختر التصنيف الرئيسي…</option>
+          {roots.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor={`${idPrefix}-sub`}>الفرع</label>
+        <select id={`${idPrefix}-sub`} className={inputCls} value={subId} onChange={(e) => onSubChange(e.target.value)} disabled={!rootId}>
+          <option value="">{rootId ? 'اختر الفرع…' : 'اختر التصنيف الرئيسي أولًا'}</option>
+          {subs.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+        </select>
+      </div>
+    </>
+  )
+}
+
 function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onClose }) {
   const queryClient = useQueryClient()
   const defaultUnit = units.find((u) => u.name === 'قطعة') || units[0]
   const [form, setForm] = useState({ name: '', unit_id: defaultUnit ? String(defaultUnit.id) : '', category_id: presetCategoryId ? String(presetCategoryId) : '', notes: '' })
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
   const roots = categories.filter((c) => c.parent_id == null)
-  const subsOf = (pid) => categories.filter((c) => String(c.parent_id) === String(pid))
+  const presetSub = presetCategoryId ? categories.find((c) => String(c.id) === String(presetCategoryId)) : null
+  const [rootId, setRootId] = useState(presetSub?.parent_id ? String(presetSub.parent_id) : '')
+  const onRootChange = (v) => { setRootId(v); setForm((f) => ({ ...f, category_id: '' })) }
+  const onSubChange = (v) => setForm((f) => ({ ...f, category_id: v }))
   const mutation = useMutation({
     mutationFn: (data) => warehousesApi.createItem(data),
     onSuccess: () => {
@@ -133,7 +160,8 @@ function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onC
   })
   const submit = (e) => {
     e.preventDefault()
-    if (!form.name.trim()) return toast.error('اسم الصنف مطلوب')
+    if (roots.length > 0 && !form.category_id) return toast.error('اختر التصنيف الرئيسي والفرع أولًا')
+    if (!form.name.trim()) return toast.error('اسم النوع / الموديل مطلوب')
     mutation.mutate({
       name: form.name.trim(),
       unit_id: form.unit_id ? Number(form.unit_id) : null,
@@ -153,20 +181,17 @@ function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onC
           <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-lg" aria-label="إغلاق"><X size={18} /></button>
         </div>
         <form onSubmit={submit} className="p-5 space-y-4">
+          <CascadeSelects
+            categories={categories}
+            rootId={rootId}
+            subId={form.category_id}
+            onRootChange={onRootChange}
+            onSubChange={onSubChange}
+            idPrefix="item"
+          />
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-name">اسم الصنف *</label>
-            <input id="item-name" className={inputCls} value={form.name} onChange={set('name')} placeholder="مثال: راوتر MikroTik / هوائي نانو / شاحن 12V / كيبل شبكة" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-category">الفرع التصنيفي</label>
-            <select id="item-category" className={inputCls} value={form.category_id} onChange={set('category_id')}>
-              <option value="">بدون تصنيف</option>
-              {roots.map((r) => (
-                <optgroup key={r.id} label={r.name}>
-                  {subsOf(r.id).map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-                </optgroup>
-              ))}
-            </select>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-name">النوع / الموديل *</label>
+            <input id="item-name" className={inputCls} value={form.name} onChange={set('name')} placeholder="مثال: NanoStation M5 / راوتر RB4011 / شاحن 12V" />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-unit">الوحدة *</label>
@@ -244,8 +269,31 @@ function CategoryFormModal({ category, parent, onClose }) {
   )
 }
 
-function CustodyIssueModal({ technicians, warehouses, items, defaultWarehouseId, onClose }) {
+function CustodyIssueModal({ technicians, warehouses, items, categories = [], defaultWarehouseId, onClose }) {
   const queryClient = useQueryClient()
+  const firstCat = items[0]?.category_id ? categories.find((c) => String(c.id) === String(items[0].category_id)) : null
+  const [cascadeRootId, setCascadeRootId] = useState(firstCat?.parent_id ? String(firstCat.parent_id) : '')
+  const [cascadeSubId, setCascadeSubId] = useState(firstCat ? String(firstCat.id) : '')
+  const filteredItems = useMemo(() => {
+    if (cascadeSubId) return items.filter((i) => String(i.category_id) === String(cascadeSubId))
+    if (cascadeRootId) {
+      const subIds = new Set(categories.filter((c) => String(c.parent_id) === String(cascadeRootId)).map((c) => String(c.id)))
+      return items.filter((i) => subIds.has(String(i.category_id)))
+    }
+    return items
+  }, [items, categories, cascadeRootId, cascadeSubId])
+  const onCascadeRoot = (v) => {
+    setCascadeRootId(v)
+    setCascadeSubId('')
+    const subIds = new Set(categories.filter((c) => String(c.parent_id) === String(v)).map((c) => String(c.id)))
+    const first = items.find((i) => subIds.has(String(i.category_id)))
+    setForm((f) => ({ ...f, item_id: first ? String(first.id) : '' }))
+  }
+  const onCascadeSub = (v) => {
+    setCascadeSubId(v)
+    const first = v ? items.find((i) => String(i.category_id) === String(v)) : items[0]
+    setForm((f) => ({ ...f, item_id: first ? String(first.id) : '' }))
+  }
   const [form, setForm] = useState({
     technician_id: technicians[0] ? String(technicians[0].id) : '',
     warehouse_id: defaultWarehouseId ? String(defaultWarehouseId) : (warehouses[0] ? String(warehouses[0].id) : ''),
@@ -254,6 +302,7 @@ function CustodyIssueModal({ technicians, warehouses, items, defaultWarehouseId,
     notes: '',
   })
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  const selectedItem = items.find((i) => String(i.id) === String(form.item_id))
   const mutation = useMutation({
     mutationFn: (data) => warehousesApi.issueCustody(data),
     onSuccess: (resp) => {
@@ -301,12 +350,23 @@ function CustodyIssueModal({ technicians, warehouses, items, defaultWarehouseId,
               {warehouses.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
             </select>
           </div>
+          <CascadeSelects
+            categories={categories}
+            rootId={cascadeRootId}
+            subId={cascadeSubId}
+            onRootChange={onCascadeRoot}
+            onSubChange={onCascadeSub}
+            idPrefix="cust"
+          />
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-item">الصنف</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-item">النوع / الموديل</label>
             <select id="cust-item" className={inputCls} value={form.item_id} onChange={set('item_id')}>
-              {items.length === 0 && <option value="">لا توجد أصناف — أضف صنفًا أولًا</option>}
-              {items.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
+              {filteredItems.length === 0 && <option value="">لا توجد أنواع في هذا الفرع</option>}
+              {filteredItems.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
             </select>
+            {selectedItem && (
+              <p className="text-[11px] text-gray-400 mt-1">الوحدة: <b>{selectedItem.unit_name || selectedItem.unit}</b>{selectedItem.category_path ? ` — ${selectedItem.category_path}` : ''}</p>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-qty">الكمية المسلمة *</label>
@@ -335,10 +395,34 @@ const MOVEMENT_TYPES = [
   { value: 'adjust', label: 'تسوية', hint: 'تصحيح الكمية بعد جرد فعلي' },
 ]
 
-function MovementModal({ warehouse, items, stock, onClose }) {
+function MovementModal({ warehouse, items, stock, categories = [], onClose }) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState({ item_id: items[0] ? String(items[0].id) : '', type: 'in', quantity: '', note: '' })
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  const firstCat = items[0]?.category_id ? categories.find((c) => String(c.id) === String(items[0].category_id)) : null
+  const [cascadeRootId, setCascadeRootId] = useState(firstCat?.parent_id ? String(firstCat.parent_id) : '')
+  const [cascadeSubId, setCascadeSubId] = useState(firstCat ? String(firstCat.id) : '')
+  const filteredItems = useMemo(() => {
+    if (cascadeSubId) return items.filter((i) => String(i.category_id) === String(cascadeSubId))
+    if (cascadeRootId) {
+      const subIds = new Set(categories.filter((c) => String(c.parent_id) === String(cascadeRootId)).map((c) => String(c.id)))
+      return items.filter((i) => subIds.has(String(i.category_id)))
+    }
+    return items
+  }, [items, categories, cascadeRootId, cascadeSubId])
+  const onCascadeRoot = (v) => {
+    setCascadeRootId(v)
+    setCascadeSubId('')
+    const subIds = new Set(categories.filter((c) => String(c.parent_id) === String(v)).map((c) => String(c.id)))
+    const first = items.find((i) => subIds.has(String(i.category_id)))
+    setForm((f) => ({ ...f, item_id: first ? String(first.id) : '' }))
+  }
+  const onCascadeSub = (v) => {
+    setCascadeSubId(v)
+    const first = v ? items.find((i) => String(i.category_id) === String(v)) : items[0]
+    setForm((f) => ({ ...f, item_id: first ? String(first.id) : '' }))
+  }
+  const selectedItem = items.find((i) => String(i.id) === String(form.item_id))
   const currentQty = useMemo(() => {
     const row = (stock || []).find((s) => String(s.item_id) === String(form.item_id))
     return row ? Number(row.quantity) : 0
@@ -376,13 +460,23 @@ function MovementModal({ warehouse, items, stock, onClose }) {
           <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-lg" aria-label="إغلاق"><X size={18} /></button>
         </div>
         <form onSubmit={submit} className="p-5 space-y-4">
+          <CascadeSelects
+            categories={categories}
+            rootId={cascadeRootId}
+            subId={cascadeSubId}
+            onRootChange={onCascadeRoot}
+            onSubChange={onCascadeSub}
+            idPrefix="mv"
+          />
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="mv-item">الصنف</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="mv-item">النوع / الموديل</label>
             <select id="mv-item" className={inputCls} value={form.item_id} onChange={set('item_id')}>
-              {items.length === 0 && <option value="">لا توجد أصناف — أضف صنفًا أولًا</option>}
-              {items.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit})</option>)}
+              {filteredItems.length === 0 && <option value="">لا توجد أنواع في هذا الفرع</option>}
+              {filteredItems.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
             </select>
-            <p className="text-[11px] text-gray-400 mt-1">المتاح حاليًا من الصنف المختار: <b>{fmtQty(currentQty)}</b></p>
+            <p className="text-[11px] text-gray-400 mt-1">
+              الوحدة: <b>{selectedItem?.unit_name || selectedItem?.unit || '—'}</b> · المتاح حاليًا: <b>{fmtQty(currentQty)}</b>
+            </p>
           </div>
           <div>
             <span className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">نوع الحركة</span>
@@ -957,6 +1051,7 @@ export default function WarehousesPage() {
           technicians={technicians}
           warehouses={warehouses}
           items={items}
+          categories={categories.filter((c) => c.is_active !== false)}
           defaultWarehouseId={selectedId}
           onClose={() => setCustodyOpen(false)}
         />
@@ -966,6 +1061,7 @@ export default function WarehousesPage() {
           warehouse={warehouseDetail}
           items={items}
           stock={warehouseDetail.stock || []}
+          categories={categories.filter((c) => c.is_active !== false)}
           onClose={() => setMovementOpen(false)}
         />
       )}

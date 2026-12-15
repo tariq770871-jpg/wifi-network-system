@@ -488,7 +488,19 @@ export default function UsersPage() {
                       </select>
                       <select value={row.item_id} onChange={(e) => setCustodyRow(idx, 'item_id', e.target.value)} className={inputClass} aria-label="صنف العهدة">
                         <option value="">الصنف…</option>
-                        {custodyItems.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
+                        {(() => {
+                          const groups = new Map()
+                          custodyItems.forEach((i) => {
+                            const key = i.category_path || 'بدون تصنيف'
+                            if (!groups.has(key)) groups.set(key, [])
+                            groups.get(key).push(i)
+                          })
+                          return [...groups.entries()].map(([path, list]) => (
+                            <optgroup key={path} label={path}>
+                              {list.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
+                            </optgroup>
+                          ))
+                        })()}
                       </select>
                       <input type="number" min="0" step="any" inputMode="decimal" dir="ltr" value={row.quantity} onChange={(e) => setCustodyRow(idx, 'quantity', e.target.value)} className={inputClass} placeholder="الكمية" aria-label="كمية العهدة" />
                       <div className="flex items-center gap-1.5">
