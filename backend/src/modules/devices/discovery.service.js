@@ -53,6 +53,19 @@ const DEFAULT_INTERVAL = '5s';
 let syncTimer = null;
 let syncBusy = false;
 let syncRunning = false;
+// قفل قصير حول «تطبيق» نتائج المزامنة على القاعدة فقط (المعاملة) — يفصل مرحلة جلب الشبكة الطويلة
+// في السحب عن تطبيق الدفع، فلا تُرفض دفعات الراوترات لمجرد أن دورة سحب تجلب من راوترات بطيئة.
+let applyBusy = false;
+async function acquireApplyLock(timeoutMs) {
+    const deadline = Date.now() + Math.max(0, timeoutMs || 0);
+    while (applyBusy && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 100));
+    }
+    if (applyBusy) return false;
+    applyBusy = true;
+    return true;
+}
+function releaseApplyLock() { applyBusy = false; }
 const STALE_SYNC_MS = 10 * 60 * 1000;
 
 // FEATURE: الجلب التلقائي الخفيف — يبدأ بالفترة المختارة (5s افتراضياً)،
@@ -368,7 +381,10 @@ async function syncAllRouters(trigger = 'manual') {
         // (قد يكون الانقطاع في اتصال الخادم بالراوتر وليس في الشبكة نفسها)
         if (summary.routers_ok > 0 && okSources.length > 0) {
             const client = await pool.connect();
+            let applyHeld = false;
             try {
+                applyHeld = await acquireApplyLock(15000);
+                if (!applyHeld) throw new Error('قفل تطبيق المزامنة مشغول — ستعاد المحاولة في الدورة التالية');
                 await client.query('BEGIN');
                 const recoveredTransitionIds = [];
                 for (const entry of allEntries) {
@@ -514,6 +530,8 @@ async function syncAllRouters(trigger = 'manual') {
                 }
 
                 await client.query('COMMIT');
+                releaseApplyLock();
+                applyHeld = false;
                 // إشعارات الانقطاع بعد الحفظ — حد أقصى 15 حتى لا نُغرق صندوق الإشعارات
                                 // إثراء الإشعارات باسم الشبكة/المسار (للمستخدم النهائي)
                 const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
@@ -566,6 +584,7 @@ async function syncAllRouters(trigger = 'manual') {
                 await client.query('ROLLBACK').catch(() => {});
                 throw e;
             } finally {
+                if (applyHeld) releaseApplyLock();
                 client.release();
             }
         }
@@ -629,7 +648,7 @@ async function syncAllRouters(trigger = 'manual') {
  * التعريف بالراوتر عبر router_host (DDNS الشبكة في sites) أو router_name.
  */
 async function ingestPushedNeighbors({ router_host, router_name, own_macs, neighbors, token, complete, count, sent_at } = {}) {
-    if (syncBusy) return { busy: true };
+    if (applyBusy) return { busy: true };
     if (!Array.isArray(neighbors)) return { invalid: true };
     let site = null;
     if (router_host) {
@@ -686,8 +705,6 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
     }
     const entries = [...byMac.values()];
 
-    syncBusy = true;
-    syncRunning = true;
     const started = Date.now();
     const summary = {
         trigger: 'push', routers_total: 1, routers_ok: 1, routers_failed: 0,
@@ -697,6 +714,7 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
     const offlineDevices = [];
     const recoveredDevices = [];
     let client;
+    let applyHeld = false;
     try {
         const logRes = await query(
             `INSERT INTO discovery_sync_log (status, trigger_type, routers_total)
@@ -704,6 +722,8 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
         );
         summary.log_id = logRes.rows[0].id;
         client = await pool.connect();
+        applyHeld = await acquireApplyLock(0);
+        if (!applyHeld) return { busy: true };
         await client.query('BEGIN');
         const recoveredTransitionIds = [];
         for (const entry of entries) {
@@ -806,6 +826,8 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
             );
         }
         await client.query('COMMIT');
+        releaseApplyLock();
+        applyHeld = false;
 
         // إشعارات الانقطاع/العودة بنفس dedupe اليومي والهدوء الليلي للمزامنة العادية
         const notifyIds = [...new Set([...offlineDevices, ...recoveredDevices].map((d) => Number(d.id)).filter((n) => Number.isInteger(n) && n > 0))];
@@ -883,9 +905,8 @@ async function ingestPushedNeighbors({ router_host, router_name, own_macs, neigh
         }
         throw e;
     } finally {
+        if (applyHeld) releaseApplyLock();
         if (client) client.release();
-        syncBusy = false;
-        syncRunning = false;
     }
 }
 
