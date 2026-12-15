@@ -3,7 +3,7 @@ import { useAuthStore } from '../hooks/useAuth'
 import { useSiteStore } from '../hooks/useSiteStore'
 import { ticketsApi } from '../services/tickets.service'
 import { usersApi } from '../services/users.service'
-import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList, Gauge, Warehouse } from 'lucide-react'
+import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, ChevronDown, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList, Gauge, Warehouse } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -148,27 +148,49 @@ function NotificationPanel({ notifications, unreadCount, onReadAll, onReadOne, o
   )
 }
 
-const allNavItems = [
-  { path: '/', labelKey: 'nav.home', icon: LayoutDashboard, roles: ['admin','support','technician'] },
-  { path: '/tickets', labelKey: 'nav.tickets', icon: Ticket, roles: ['admin','support','technician'] },
-{ path: '/technician-tasks', labelKey: 'nav.technicianTasks', icon: ClipboardList, roles: ['admin','support','technician'] },
-  { path: '/tracking', labelKey: 'nav.tracking', icon: MapPin, roles: ['admin','support','technician'] },
-  { path: '/map-points', labelKey: 'nav.mapPoints', icon: Map, roles: ['admin','support','technician'] },
-  { path: '/devices', labelKey: 'nav.devices', icon: Router, roles: ['admin','support','technician'] },
-  // FEATURE: تبويب النبض/Ping — تنفيذ نبض من الراوتر (Admin/Support)
-  { path: '/devices/ping', labelKey: 'nav.ping', icon: Activity, roles: ['admin','support'] },
-  // FEATURE: الشبكات/المواقع — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
-  { path: '/sites', labelKey: 'nav.sites', icon: Network, roles: ['admin','support','technician'] },
-  // FEATURE: المخازن والجرد — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
-  { path: '/warehouses', labelKey: 'nav.warehouses', icon: Warehouse, roles: ['admin','support','technician'] },
-  // FEATURE: مسارات الشبكة — القراءة للجميع، ضبط العتبة والتأكيد للمدير/الدعم
-  { path: '/routes', labelKey: 'nav.routes', icon: GitBranch, roles: ['admin','support','technician'] },
-  { path: '/reports', labelKey: 'nav.reports', icon: BarChart3, roles: ['admin','support'] },
-  { path: '/users', labelKey: 'nav.users', icon: UsersIcon, roles: ['admin'] },
-{ path: '/audit-logs', labelKey: 'nav.auditLogs', icon: ScrollText, roles: ['admin'] },
-  { path: '/performance', labelKey: 'nav.performance', icon: Gauge, roles: ['admin'] },
-  { path: '/settings', labelKey: 'nav.settings', icon: Settings, roles: ['admin','support','technician'] },
+// FEATURE: مجموعات القائمة الجانبية القابلة للطي — نفس التبويبات والصلاحيات، تنظيم بصري فقط
+const NAV_GROUPS = [
+  {
+    id: 'daily', label: 'العمل اليومي', items: [
+      { path: '/', labelKey: 'nav.home', icon: LayoutDashboard, roles: ['admin','support','technician'] },
+      { path: '/tickets', labelKey: 'nav.tickets', icon: Ticket, roles: ['admin','support','technician'] },
+      { path: '/technician-tasks', labelKey: 'nav.technicianTasks', icon: ClipboardList, roles: ['admin','support','technician'] },
+    ],
+  },
+  {
+    id: 'network', label: 'الأجهزة والشبكة', items: [
+      { path: '/devices', labelKey: 'nav.devices', icon: Router, roles: ['admin','support','technician'] },
+      // FEATURE: تبويب النبض/Ping — تنفيذ نبض من الراوتر (Admin/Support)
+      { path: '/devices/ping', labelKey: 'nav.ping', icon: Activity, roles: ['admin','support'] },
+      // FEATURE: الشبكات/المواقع — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
+      { path: '/sites', labelKey: 'nav.sites', icon: Network, roles: ['admin','support','technician'] },
+      // FEATURE: مسارات الشبكة — القراءة للجميع، ضبط العتبة والتأكيد للمدير/الدعم
+      { path: '/routes', labelKey: 'nav.routes', icon: GitBranch, roles: ['admin','support','technician'] },
+    ],
+  },
+  {
+    id: 'maps', label: 'الخرائط', items: [
+      { path: '/map-points', labelKey: 'nav.mapPoints', icon: Map, roles: ['admin','support','technician'] },
+      { path: '/tracking', labelKey: 'nav.tracking', icon: MapPin, roles: ['admin','support','technician'] },
+    ],
+  },
+  {
+    id: 'warehouses', label: 'المخازن', items: [
+      // FEATURE: المخازن والجرد — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
+      { path: '/warehouses', labelKey: 'nav.warehouses', icon: Warehouse, roles: ['admin','support','technician'] },
+    ],
+  },
+  {
+    id: 'admin', label: 'الإدارة', items: [
+      { path: '/reports', labelKey: 'nav.reports', icon: BarChart3, roles: ['admin','support'] },
+      { path: '/users', labelKey: 'nav.users', icon: UsersIcon, roles: ['admin'] },
+      { path: '/audit-logs', labelKey: 'nav.auditLogs', icon: ScrollText, roles: ['admin'] },
+      { path: '/performance', labelKey: 'nav.performance', icon: Gauge, roles: ['admin'] },
+      { path: '/settings', labelKey: 'nav.settings', icon: Settings, roles: ['admin','support','technician'] },
+    ],
+  },
 ]
+const allNavItems = NAV_GROUPS.flatMap((g) => g.items)
 
 function getInitialThemeMode() {
   if (typeof window === 'undefined') return 'light'
@@ -185,6 +207,20 @@ export default function Layout() {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : false
   )
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  // FEATURE: حالة طي مجموعات القائمة الجانبية محفوظة في المتصفح (الافتراضي: اليومي والشبكة مفتوحتان)
+  const [openGroups, setOpenGroups] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('wifi_sidebar_groups') || '{}')
+      return { daily: true, network: true, ...saved }
+    } catch { return { daily: true, network: true } }
+  })
+  const toggleGroup = (id) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: !prev[id] }
+      try { localStorage.setItem('wifi_sidebar_groups', JSON.stringify(next)) } catch { /* التخزين غير متاح */ }
+      return next
+    })
+  }
   // BUGFIX: كانت «mobileOpen» ناقصة الحرف m — ReferenceError ينهار كلياً على الجوال (سطح المكتب
   // ينجو فقط لأن التقييم القصير لا يلمس mobileOpen) — اكتشفتها اختبارات iPhone
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -195,7 +231,10 @@ export default function Layout() {
   const [notifSource, setNotifSource] = useState('header')
   const queryClient = useQueryClient()
   const userRole = user?.role || 'technician'
-  const navItems = allNavItems.filter(item => item.roles.includes(userRole))
+  const visibleGroups = NAV_GROUPS
+    .map((g) => ({ ...g, items: g.items.filter((item) => item.roles.includes(userRole)) }))
+    .filter((g) => g.items.length > 0)
+  const navItems = visibleGroups.flatMap((g) => g.items)
 
   // PERFORMANCE: تحميل مسبق لصفحة البلاغات عند مرور المؤشر عليها (أو التركيز بلوحة المفاتيح)
   // بنفس مفتاح/دوال استعلام TicketsPage الافتراضية (حالة '' + الشبكة المختارة حالياً)
@@ -427,6 +466,32 @@ export default function Layout() {
   const roleLabel = userRole === 'admin' ? t('app.role.admin') : userRole === 'support' ? t('app.role.support') : t('app.role.technician')
   const roleShort = userRole === 'admin' ? t('app.role.adminShort') : userRole === 'support' ? t('app.role.support') : t('app.role.technician')
 
+  const renderNavLink = (item) => {
+    const Icon = item.icon
+    const isActive = location.pathname === item.path
+    const label = t(item.labelKey)
+    return (
+      <Link
+        key={item.path}
+        to={item.path}
+        onClick={() => !isDesktop && setMobileOpen(false)}
+        onMouseEnter={item.path === '/tickets' ? prefetchTickets : undefined}
+        onFocus={item.path === '/tickets' ? prefetchTickets : undefined}
+        className={`flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-medium transition-all duration-200 group ${
+          isActive
+            ? 'bg-primary text-white shadow-md shadow-primary/20'
+            : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50 hover:text-gray-900 dark:hover:text-white'
+        }`}
+      >
+        <Icon size={19} className={isActive ? '' : 'group-hover:scale-110 transition-transform'} />
+        {(sidebarOpen || !isDesktop) && <span>{label}</span>}
+        {isActive && !sidebarOpen && isDesktop && (
+          <div className="absolute right-0 w-1 h-6 bg-primary rounded-l-full" />
+        )}
+      </Link>
+    )
+  }
+
   return (
     <div className="flex h-screen bg-surface dark:bg-surface-dark">
       {/* Mobile backdrop */}
@@ -471,31 +536,28 @@ export default function Layout() {
 
         {/* Navigation */}
         <nav aria-label={t('nav.sidebar')} className="flex-1 py-3 px-3 space-y-1 overflow-y-auto">
-          {navItems.map(item => {
-            const Icon = item.icon
-            const isActive = location.pathname === item.path
-            const label = t(item.labelKey)
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                onClick={() => !isDesktop && setMobileOpen(false)}
-                onMouseEnter={item.path === '/tickets' ? prefetchTickets : undefined}
-                onFocus={item.path === '/tickets' ? prefetchTickets : undefined}
-                className={`flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-medium transition-all duration-200 group ${
-                  isActive
-                    ? 'bg-primary text-white shadow-md shadow-primary/20'
-                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon size={19} className={isActive ? '' : 'group-hover:scale-110 transition-transform'} />
-                {(sidebarOpen || !isDesktop) && <span>{label}</span>}
-                {isActive && !sidebarOpen && isDesktop && (
-                  <div className="absolute right-0 w-1 h-6 bg-primary rounded-l-full" />
-                )}
-              </Link>
-            )
-          })}
+          {isDesktop && !sidebarOpen ? (
+            navItems.map(renderNavLink)
+          ) : (
+            visibleGroups.map((group) => {
+              const groupHasActive = group.items.some((i) => i.path === location.pathname)
+              const groupOpen = groupHasActive || !!openGroups[group.id]
+              return (
+                <div key={group.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.id)}
+                    aria-expanded={groupOpen}
+                    className="w-full flex items-center justify-between px-3 pt-3 pb-1 min-h-[36px] text-[11px] font-bold text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  >
+                    <span>{group.label}</span>
+                    <ChevronDown size={14} className={`transition-transform duration-200 ${groupOpen ? '' : '-rotate-90'}`} />
+                  </button>
+                  {groupOpen && group.items.map(renderNavLink)}
+                </div>
+              )
+            })
+          )}
         </nav>
 
         {/* Sidebar Footer */}
