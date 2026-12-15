@@ -8,12 +8,13 @@ const { createAuthenticatedUser } = require('./helpers/auth');
  * القراءة للجميع — الكتابة للمدير فقط.
  */
 describe('Warehouses + inventory', () => {
-    let adminToken; let techToken; let siteId; let warehouseId; let itemId;
+    let adminToken; let techToken; let techId; let siteId; let warehouseId; let itemId; let item2Id; let subCategoryId;
     const stamp = Date.now();
 
     beforeAll(async () => {
         ({ token: adminToken } = await createAuthenticatedUser({ role: 'admin', prefix: 'wh' }));
-        ({ token: techToken } = await createAuthenticatedUser({ role: 'technician', prefix: 'wh' }));
+        const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'wh' });
+        techToken = tech.token; techId = tech.id;
         const site = await query('INSERT INTO sites (name) VALUES ($1) RETURNING id', [`wh-site-${stamp}`]);
         siteId = site.rows[0].id;
     });
@@ -21,9 +22,11 @@ describe('Warehouses + inventory', () => {
     afterAll(async () => {
         if (warehouseId) await query('DELETE FROM stock_movements WHERE warehouse_id = $1', [warehouseId]).catch(() => {});
         if (warehouseId) await query('DELETE FROM warehouses WHERE id = $1', [warehouseId]).catch(() => {});
+        if (item2Id) await query('DELETE FROM inventory_items WHERE id = $1', [item2Id]).catch(() => {});
         if (itemId) await query('DELETE FROM inventory_items WHERE id = $1', [itemId]).catch(() => {});
+        if (subCategoryId) await query('DELETE FROM inventory_categories WHERE id = $1', [subCategoryId]).catch(() => {});
         if (siteId) await query('DELETE FROM sites WHERE id = $1', [siteId]).catch(() => {});
-    });
+    }, 30000);
 
     test('GET /api/warehouses returns 401 without token', async () => {
         const res = await request(app).get('/api/warehouses');
@@ -38,7 +41,7 @@ describe('Warehouses + inventory', () => {
         expect(res.status).toBe(403);
     });
 
-    test('admin creates warehouse + item, duplicate item name is 409', async () => {
+    test('admin creates warehouse + item', async () => {
         const wh = await request(app)
             .post('/api/warehouses')
             .set('Authorization', `Bearer ${adminToken}`)
@@ -53,12 +56,6 @@ describe('Warehouses + inventory', () => {
             .send({ name: `راوتر اختبار ${stamp}`, unit: 'قطعة' });
         expect(item.status).toBe(201);
         itemId = item.body.data.id;
-
-        const dup = await request(app)
-            .post('/api/warehouses/items')
-            .set('Authorization', `Bearer ${adminToken}`)
-            .send({ name: `راوتر اختبار ${stamp}`, unit: 'قطعة' });
-        expect(dup.status).toBe(409);
     });
 
     test('movements: in adds, out cannot exceed stock, adjust sets target', async () => {
@@ -97,6 +94,116 @@ describe('Warehouses + inventory', () => {
         expect(detail.body.data.stock).toHaveLength(1);
         expect(Number(detail.body.data.stock[0].quantity)).toBe(3);
         expect(detail.body.data.stock[0].item_id).toBe(itemId);
+    });
+
+    test('category tree: seeded roots exist, admin adds subcategory, item attaches to subcategory only', async () => {
+        const cats = await request(app)
+            .get('/api/warehouses/categories')
+            .set('Authorization', `Bearer ${adminToken}`);
+        expect(cats.status).toBe(200);
+        const roots = cats.body.data.filter((c) => c.parent_id == null);
+        expect(roots.map((r) => r.name)).toContain('أجهزة');
+        expect(roots.map((r) => r.name)).toContain('أسلاك');
+        const devicesRoot = roots.find((r) => r.name === 'أجهزة');
+
+        const sub = await request(app)
+            .post('/api/warehouses/categories')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `هوائيات اختبار ${stamp}`, parent_id: devicesRoot.id });
+        expect(sub.status).toBe(201);
+        subCategoryId = sub.body.data.id;
+
+        // نوع يُربط بالفرع فقط
+        const item = await request(app)
+            .post('/api/warehouses/items')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `NanoStation اختبار ${stamp}`, unit: 'قطعة', category_id: subCategoryId });
+        expect(item.status).toBe(201);
+        item2Id = item.body.data.id;
+        expect(item.body.data.category_id).toBe(subCategoryId);
+
+        const dup = await request(app)
+            .post('/api/warehouses/items')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `NanoStation اختبار ${stamp}`, unit: 'قطعة', category_id: subCategoryId });
+        expect(dup.status).toBe(409);
+
+        // ربط نوع بالجذر مباشرة مرفوض
+        const bad = await request(app)
+            .post('/api/warehouses/items')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `صنف جذري خاطئ ${stamp}`, category_id: devicesRoot.id });
+        expect(bad.status).toBe(400);
+
+        // عمق ثالث للتصنيفات مرفوض (الأنواع هي المستوى الثالث)
+        const deep = await request(app)
+            .post('/api/warehouses/categories')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `عميق ${stamp}`, parent_id: subCategoryId });
+        expect(deep.status).toBe(400);
+    });
+
+    test('custody: issue to technician deducts stock, return restores it, double return is 409', async () => {
+        const forbidden = await request(app)
+            .post('/api/warehouses/custody')
+            .set('Authorization', `Bearer ${techToken}`)
+            .send({ technician_id: techId, warehouse_id: warehouseId, item_id: itemId, quantity: 1 });
+        expect(forbidden.status).toBe(403);
+
+        const issued = await request(app)
+            .post('/api/warehouses/custody')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ technician_id: techId, warehouse_id: warehouseId, item_id: itemId, quantity: 2, notes: 'عهدة اختبار' });
+        expect(issued.status).toBe(201);
+        expect(Number(issued.body.data.quantity_after)).toBe(1);
+        const custodyId = issued.body.data.id;
+
+        const active = await request(app)
+            .get(`/api/warehouses/custody?technician_id=${techId}&active=true`)
+            .set('Authorization', `Bearer ${adminToken}`);
+        expect(active.body.data.some((c) => c.id === custodyId)).toBe(true);
+
+        const returned = await request(app)
+            .post(`/api/warehouses/custody/${custodyId}/return`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({});
+        expect(returned.status).toBe(200);
+        expect(Number(returned.body.data.quantity_after)).toBe(3);
+
+        const again = await request(app)
+            .post(`/api/warehouses/custody/${custodyId}/return`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({});
+        expect(again.status).toBe(409);
+    });
+
+    test('units: seeded قطعة/متر exist, admin adds a unit, duplicate unit is 409', async () => {
+        const list = await request(app)
+            .get('/api/warehouses/units')
+            .set('Authorization', `Bearer ${adminToken}`);
+        expect(list.status).toBe(200);
+        expect(list.body.data.map((u) => u.name)).toContain('قطعة');
+        expect(list.body.data.map((u) => u.name)).toContain('متر');
+        const piece = list.body.data.find((u) => u.name === 'قطعة');
+
+        const created = await request(app)
+            .post('/api/warehouses/units')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `وحدة اختبار ${stamp}` });
+        expect(created.status).toBe(201);
+
+        const dup = await request(app)
+            .post('/api/warehouses/units')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ name: `وحدة اختبار ${stamp}` });
+        expect(dup.status).toBe(409);
+
+        const byTech = await request(app)
+            .post('/api/warehouses/units')
+            .set('Authorization', `Bearer ${techToken}`)
+            .send({ name: `وحدة فني ${stamp}` });
+        expect(byTech.status).toBe(403);
+        expect(piece).toBeTruthy();
     });
 
     test('delete warehouse with movements archives it instead of deleting', async () => {

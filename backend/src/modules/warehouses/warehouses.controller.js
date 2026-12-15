@@ -91,7 +91,121 @@ const createMovement = async (req, res) => {
     }
 };
 
+/** GET /api/warehouses/categories — شجرة التصنيفات (مسطحة مع parent/path) */
+const listCategories = async (req, res) => {
+    try {
+        success(res, await warehousesService.listCategories(req.query), 'تم جلب التصنيفات');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/warehouses/categories — المدير فقط (جذر أو فرع تحت رئيسي) */
+const createCategory = async (req, res) => {
+    try {
+        const category = await warehousesService.createCategory(req.body);
+        success(res, category, 'تمت إضافة التصنيف بنجاح', 201);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** PUT /api/warehouses/categories/:id — المدير فقط */
+const updateCategory = async (req, res) => {
+    try {
+        const category = await warehousesService.updateCategory(req.params.id, req.body);
+        if (!category) return error(res, 'التصنيف غير موجود', 404);
+        success(res, category, 'تم تحديث التصنيف');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** DELETE /api/warehouses/categories/:id — أرشفة المدير فقط */
+const archiveCategory = async (req, res) => {
+    try {
+        const category = await warehousesService.archiveCategory(req.params.id);
+        if (!category) return error(res, 'التصنيف غير موجود', 404);
+        success(res, category, 'تمت أرشفة التصنيف');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** GET /api/warehouses/custody — سجل عهد الفنيين */
+const listCustody = async (req, res) => {
+    try {
+        success(res, await warehousesService.listCustody(req.query), 'تم جلب العهد');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/warehouses/custody — تسليم عهدة لفني (تخصم من المخزن) — المدير فقط */
+const issueCustody = async (req, res) => {
+    try {
+        const custody = await warehousesService.issueCustody(req.body, req.user.id);
+        success(res, custody, 'تم تسليم العهدة للفني بنجاح', 201);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/warehouses/custody/:id/return — إرجاع عهدة للمخزن — المدير فقط */
+const returnCustody = async (req, res) => {
+    try {
+        const custody = await warehousesService.returnCustody(req.params.id, req.user.id);
+        success(res, custody, 'تم إرجاع العهدة للمخزن بنجاح');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** GET /api/warehouses/units — قائمة وحدات القياس */
+const listUnits = async (req, res) => {
+    try {
+        success(res, await warehousesService.listUnits(req.query), 'تم جلب الوحدات');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** POST /api/warehouses/units — المدير فقط */
+const createUnit = async (req, res) => {
+    try {
+        const unit = await warehousesService.createUnit(req.body);
+        success(res, unit, 'تمت إضافة الوحدة بنجاح', 201);
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** PUT /api/warehouses/units/:id — المدير فقط */
+const updateUnit = async (req, res) => {
+    try {
+        const unit = await warehousesService.updateUnit(req.params.id, req.body);
+        if (!unit) return error(res, 'الوحدة غير موجودة', 404);
+        success(res, unit, 'تم تحديث الوحدة');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
+/** DELETE /api/warehouses/units/:id — أرشفة المدير فقط */
+const archiveUnit = async (req, res) => {
+    try {
+        const unit = await warehousesService.archiveUnit(req.params.id);
+        if (!unit) return error(res, 'الوحدة غير موجودة', 404);
+        success(res, unit, 'تمت أرشفة الوحدة');
+    } catch (err) {
+        respondError(req, res, err);
+    }
+};
+
 module.exports = {
     listWarehouses, getWarehouse, createWarehouse, updateWarehouse, deleteWarehouse,
     listItems, createItem, createMovement,
+    listCategories, createCategory, updateCategory, archiveCategory,
+    listCustody, issueCustody, returnCustody,
+    listUnits, createUnit, updateUnit, archiveUnit,
 };

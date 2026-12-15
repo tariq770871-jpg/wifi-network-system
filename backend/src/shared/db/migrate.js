@@ -253,6 +253,63 @@ const migrations = [
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
     )`,
     `CREATE INDEX IF NOT EXISTS stock_movements_wh_item_idx ON stock_movements (warehouse_id, item_id)`,
+    // وحدات القياس للأصناف (قطعة/متر/علبة...) — قائمة يديرها المدير وتظهر في اختيار وحدة الصنف
+    `CREATE TABLE IF NOT EXISTS inventory_units (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(50) NOT NULL UNIQUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `INSERT INTO inventory_units (name, sort_order)
+        SELECT v.name, v.sort_order FROM (VALUES ('قطعة',1),('متر',2),('علبة',3),('رول',4),('كرتون',5),('كيلوغرام',6)) AS v(name, sort_order)
+        WHERE NOT EXISTS (SELECT 1 FROM inventory_units u WHERE u.name = v.name)`,
+    `ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS unit_id INTEGER REFERENCES inventory_units(id) ON DELETE SET NULL`,
+    `INSERT INTO inventory_units (name, sort_order)
+        SELECT DISTINCT TRIM(unit), 100 FROM inventory_items
+        WHERE unit IS NOT NULL AND TRIM(unit) <> ''
+        ON CONFLICT (name) DO NOTHING`,
+    `UPDATE inventory_items i SET unit_id = u.id FROM inventory_units u
+        WHERE i.unit_id IS NULL AND LOWER(TRIM(COALESCE(i.unit,''))) = LOWER(u.name)`,
+    `UPDATE inventory_items i SET unit = 'قطعة', unit_id = u.id FROM inventory_units u
+        WHERE (i.unit IS NULL OR TRIM(i.unit) = '') AND u.name = 'قطعة'`,
+    // شجرة التصنيفات: جذور ثابتة (أجهزة/أسلاك/توابع تركيب/معدات) ← فروع يضيفها المدير ← أنواع في inventory_items
+    `CREATE TABLE IF NOT EXISTS inventory_categories (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        parent_id INTEGER REFERENCES inventory_categories(id) ON DELETE CASCADE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS category_id INTEGER REFERENCES inventory_categories(id) ON DELETE SET NULL`,
+    `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'inventory_items_name_key') THEN
+            ALTER TABLE inventory_items DROP CONSTRAINT inventory_items_name_key;
+        END IF;
+    END $$`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_category_name_idx ON inventory_items (category_id, name)`,
+    `INSERT INTO inventory_categories (name, parent_id, sort_order)
+        SELECT v.name, NULL, v.sort_order FROM (VALUES ('أجهزة',1),('أسلاك',2),('توابع تركيب',3),('معدات',4)) AS v(name, sort_order)
+        WHERE NOT EXISTS (SELECT 1 FROM inventory_categories c WHERE c.parent_id IS NULL AND c.name = v.name)`,
+    // عهدة الفني: أصناف مسلمة لفني من مخزن (تخصم من كميته بحركة out، وتعود بحركة in عند الإرجاع)
+    `CREATE TABLE IF NOT EXISTS technician_custody (
+        id SERIAL PRIMARY KEY,
+        technician_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+        quantity NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
+        notes VARCHAR(500),
+        issued_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        issued_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        returned_at TIMESTAMP WITH TIME ZONE,
+        returned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS technician_custody_tech_idx ON technician_custody (technician_id, returned_at)`,
+    `ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS custody_id INTEGER REFERENCES technician_custody(id) ON DELETE SET NULL`,
 
     // ─── FEATURE: اكتشاف الأجهزة تلقائياً من MikroTik (Neighbors/ARP/DHCP/WiFi) ───
     // بيانات الاكتشاف: اسم الجهاز على الشبكة، المصدر، الراوتر المكتشِف، الواجهة، قوة الإشارة

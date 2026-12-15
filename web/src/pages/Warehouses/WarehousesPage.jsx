@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { warehousesApi } from '../../services/warehouses.service'
 import { sitesApi } from '../../services/sites.service'
+import { usersApi } from '../../services/users.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import EmptyState from '../../components/EmptyState'
@@ -114,10 +115,13 @@ function WarehouseFormModal({ warehouse, sites, onClose }) {
   )
 }
 
-function ItemFormModal({ onClose }) {
+function ItemFormModal({ categories = [], units = [], presetCategoryId = '', onClose }) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState({ name: '', unit: 'قطعة', notes: '' })
+  const defaultUnit = units.find((u) => u.name === 'قطعة') || units[0]
+  const [form, setForm] = useState({ name: '', unit_id: defaultUnit ? String(defaultUnit.id) : '', category_id: presetCategoryId ? String(presetCategoryId) : '', notes: '' })
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  const roots = categories.filter((c) => c.parent_id == null)
+  const subsOf = (pid) => categories.filter((c) => String(c.parent_id) === String(pid))
   const mutation = useMutation({
     mutationFn: (data) => warehousesApi.createItem(data),
     onSuccess: () => {
@@ -130,7 +134,12 @@ function ItemFormModal({ onClose }) {
   const submit = (e) => {
     e.preventDefault()
     if (!form.name.trim()) return toast.error('اسم الصنف مطلوب')
-    mutation.mutate({ name: form.name.trim(), unit: form.unit.trim() || 'قطعة', notes: form.notes.trim() || null })
+    mutation.mutate({
+      name: form.name.trim(),
+      unit_id: form.unit_id ? Number(form.unit_id) : null,
+      category_id: form.category_id ? Number(form.category_id) : null,
+      notes: form.notes.trim() || null,
+    })
   }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -149,20 +158,169 @@ function ItemFormModal({ onClose }) {
             <input id="item-name" className={inputCls} value={form.name} onChange={set('name')} placeholder="مثال: راوتر MikroTik / هوائي نانو / شاحن 12V / كيبل شبكة" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-unit">الوحدة</label>
-            <input id="item-unit" className={inputCls} value={form.unit} onChange={set('unit')} placeholder="قطعة / متر / علبة" list="item-units" />
-            <datalist id="item-units">
-              <option value="قطعة" />
-              <option value="متر" />
-              <option value="علبة" />
-              <option value="كرتون" />
-            </datalist>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-category">الفرع التصنيفي</label>
+            <select id="item-category" className={inputCls} value={form.category_id} onChange={set('category_id')}>
+              <option value="">بدون تصنيف</option>
+              {roots.map((r) => (
+                <optgroup key={r.id} label={r.name}>
+                  {subsOf(r.id).map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="item-unit">الوحدة *</label>
+            <select id="item-unit" className={inputCls} value={form.unit_id} onChange={set('unit_id')}>
+              {units.length === 0 && <option value="">لا توجد وحدات — أضف وحدة أولًا</option>}
+              {units.map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            </select>
           </div>
           <div className="flex items-center justify-end gap-2 pt-1">
             <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">إلغاء</button>
             <button type="submit" disabled={mutation.isPending} className="btn btn-success flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60">
               {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
               إضافة الصنف
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+function CategoryFormModal({ category, parent, onClose }) {
+  const isEdit = !!category
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState({ name: category?.name || '', is_active: category ? category.is_active !== false : true })
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  const mutation = useMutation({
+    mutationFn: (data) => (isEdit ? warehousesApi.updateCategory(category.id, data) : warehousesApi.createCategory(data)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouse-categories'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      toast.success(isEdit ? 'تم تحديث التصنيف' : 'تمت إضافة التصنيف')
+      onClose()
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الحفظ'),
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    if (!form.name.trim()) return toast.error('اسم التصنيف مطلوب')
+    mutation.mutate(isEdit
+      ? { name: form.name.trim(), is_active: form.is_active }
+      : { name: form.name.trim(), parent_id: parent?.id || null })
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50 modal-backdrop" onClick={onClose} />
+      <div className="relative card w-full max-w-md animate-fade-in-scale" role="dialog" aria-modal="true" aria-label={isEdit ? 'تعديل تصنيف' : 'إضافة تصنيف'}>
+        <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700/50">
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white">
+            {isEdit ? 'تعديل التصنيف' : parent ? `فرع جديد تحت «${parent.name}»` : 'تصنيف رئيسي جديد'}
+          </h2>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-lg" aria-label="إغلاق"><X size={18} /></button>
+        </div>
+        <form onSubmit={submit} className="p-5 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cat-name">اسم التصنيف *</label>
+            <input id="cat-name" className={inputCls} value={form.name} onChange={set('name')} placeholder="مثال: هوائيات / شواحن ومحولات" />
+          </div>
+          {isEdit && (
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={form.is_active} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))} className="w-4 h-4 accent-emerald-600" />
+              التصنيف نشط
+            </label>
+          )}
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">إلغاء</button>
+            <button type="submit" disabled={mutation.isPending} className="btn btn-success flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60">
+              {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+              {isEdit ? 'حفظ التعديلات' : 'إضافة التصنيف'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+function CustodyIssueModal({ technicians, warehouses, items, defaultWarehouseId, onClose }) {
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState({
+    technician_id: technicians[0] ? String(technicians[0].id) : '',
+    warehouse_id: defaultWarehouseId ? String(defaultWarehouseId) : (warehouses[0] ? String(warehouses[0].id) : ''),
+    item_id: items[0] ? String(items[0].id) : '',
+    quantity: '',
+    notes: '',
+  })
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+  const mutation = useMutation({
+    mutationFn: (data) => warehousesApi.issueCustody(data),
+    onSuccess: (resp) => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse-custody'] })
+      toast.success(`تم تسليم العهدة — المتبقي بالمخزن ${fmtQty(resp.data?.quantity_after)}`)
+      onClose()
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء تسليم العهدة'),
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    if (!form.technician_id) return toast.error('اختر الفني')
+    if (!form.warehouse_id || !form.item_id) return toast.error('اختر المخزن والصنف')
+    const q = Number(form.quantity)
+    if (!Number.isFinite(q) || q <= 0) return toast.error('أدخل كمية عهدة صحيحة أكبر من صفر')
+    mutation.mutate({
+      technician_id: Number(form.technician_id),
+      warehouse_id: Number(form.warehouse_id),
+      item_id: Number(form.item_id),
+      quantity: q,
+      notes: form.notes.trim() || null,
+    })
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50 modal-backdrop" onClick={onClose} />
+      <div className="relative card w-full max-w-md animate-fade-in-scale" role="dialog" aria-modal="true" aria-label="تسليم عهدة لفني">
+        <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700/50">
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white">تسليم عهدة لفني</h2>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-lg" aria-label="إغلاق"><X size={18} /></button>
+        </div>
+        <form onSubmit={submit} className="p-5 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-tech">الفني</label>
+            <select id="cust-tech" className={inputCls} value={form.technician_id} onChange={set('technician_id')}>
+              {technicians.length === 0 && <option value="">لا يوجد فنيون مسجلون</option>}
+              {technicians.map((t) => <option key={t.id} value={String(t.id)}>{t.full_name || t.username}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-wh">المخزن</label>
+            <select id="cust-wh" className={inputCls} value={form.warehouse_id} onChange={set('warehouse_id')}>
+              {warehouses.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-item">الصنف</label>
+            <select id="cust-item" className={inputCls} value={form.item_id} onChange={set('item_id')}>
+              {items.length === 0 && <option value="">لا توجد أصناف — أضف صنفًا أولًا</option>}
+              {items.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5" htmlFor="cust-qty">الكمية المسلمة *</label>
+            <input id="cust-qty" type="number" min="0" step="any" inputMode="decimal" dir="ltr" className={inputCls} value={form.quantity} onChange={set('quantity')} placeholder="مثال: 2" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">ملاحظة</label>
+            <input className={inputCls} value={form.notes} onChange={set('notes')} placeholder="مثال: عهدة أول تركيب هذا الشهر" />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">إلغاء</button>
+            <button type="submit" disabled={mutation.isPending || items.length === 0} className="btn btn-success flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60">
+              {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
+              تسليم العهدة
             </button>
           </div>
         </form>
@@ -297,6 +455,74 @@ export default function WarehousesPage() {
   })
   const sites = Array.isArray(sitesData) ? sitesData : []
 
+  const { data: categoriesData } = useQuery({
+    queryKey: ['warehouse-categories'],
+    queryFn: () => warehousesApi.getCategories().then((r) => r.data),
+  })
+  const categories = categoriesData || []
+  const categoryRoots = categories.filter((c) => c.parent_id == null)
+  const subsOf = (pid) => categories.filter((c) => String(c.parent_id) === String(pid))
+
+  const { data: unitsData } = useQuery({
+    queryKey: ['warehouse-units'],
+    queryFn: () => warehousesApi.getUnits().then((r) => r.data),
+  })
+  const units = unitsData || []
+
+  const { data: custodyData } = useQuery({
+    queryKey: ['warehouse-custody'],
+    queryFn: () => warehousesApi.getCustody({ active: 'true' }).then((r) => r.data),
+  })
+  const custodies = custodyData || []
+
+  const { data: techsData } = useQuery({
+    queryKey: ['custody-technicians'],
+    queryFn: () => usersApi.getAll({ limit: 200 }).then((r) => r.data?.items ?? r.data ?? []),
+  })
+  const technicians = (Array.isArray(techsData) ? techsData : []).filter((u) => u.role === 'technician')
+
+  const [categoryForm, setCategoryForm] = useState(false) // false | {category,parent}
+  const [itemPresetCategory, setItemPresetCategory] = useState('')
+  const [custodyOpen, setCustodyOpen] = useState(false)
+  const [newUnitName, setNewUnitName] = useState('')
+
+  const archiveCategoryMutation = useMutation({
+    mutationFn: (id) => warehousesApi.archiveCategory(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouse-categories'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse-items'] })
+      toast.success('تمت أرشفة التصنيف')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الأرشفة'),
+  })
+  const createUnitMutation = useMutation({
+    mutationFn: (name) => warehousesApi.createUnit({ name }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouse-units'] })
+      setNewUnitName('')
+      toast.success('تمت إضافة الوحدة')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء إضافة الوحدة'),
+  })
+  const archiveUnitMutation = useMutation({
+    mutationFn: (id) => warehousesApi.archiveUnit(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouse-units'] })
+      toast.success('تمت أرشفة الوحدة')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الأرشفة'),
+  })
+  const returnCustodyMutation = useMutation({
+    mutationFn: (id) => warehousesApi.returnCustody(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse-custody'] })
+      toast.success('تم إرجاع العهدة للمخزن')
+    },
+    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء الإرجاع'),
+  })
+
   const { data: warehouseDetail, isFetching: detailFetching } = useQuery({
     queryKey: ['warehouse', selectedId],
     queryFn: () => warehousesApi.getById(selectedId).then((r) => r.data),
@@ -332,7 +558,7 @@ export default function WarehousesPage() {
         </div>
         {isAdmin && (
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={() => setItemFormOpen(true)} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2">
+            <button onClick={() => { setItemPresetCategory(''); setItemFormOpen(true) }} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2">
               <Package size={16} /> صنف جديد
             </button>
             <button onClick={() => setWarehouseForm('new')} className="gradient-primary text-white px-4 py-2.5 rounded-xl text-sm font-semibold shadow-md shadow-primary/20 hover:opacity-90 transition-opacity flex items-center gap-2">
@@ -365,6 +591,84 @@ export default function WarehousesPage() {
             <p className="text-lg font-bold text-gray-900 dark:text-white">{fmtQty(totalQty)}</p>
           </div>
         </div>
+      </div>
+
+      {/* شجرة التصنيفات + الوحدات */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <section className="card p-4 sm:p-5 lg:col-span-2" aria-label="شجرة التصنيفات">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+            <h2 className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Boxes size={17} className="text-primary" /> شجرة التصنيفات</h2>
+            {isAdmin && (
+              <button onClick={() => setCategoryForm({ category: null, parent: null })} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10">
+                <Plus size={12} /> تصنيف رئيسي جديد
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            {categoryRoots.map((root) => (
+              <div key={root.id} className="rounded-xl border border-gray-100 dark:border-gray-700/60 p-3">
+                <div className="flex items-center justify-between gap-1">
+                  <h3 className="font-bold text-sm text-gray-900 dark:text-white">{root.name}</h3>
+                  {isAdmin && (
+                    <span className="flex items-center gap-0.5">
+                      <button onClick={() => setCategoryForm({ category: null, parent: root })} className="p-1.5 rounded-lg text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10" title="إضافة فرع" aria-label={`إضافة فرع تحت ${root.name}`}><Plus size={13} /></button>
+                      <button onClick={() => setCategoryForm({ category: root, parent: null })} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700" title="تعديل" aria-label={`تعديل ${root.name}`}><Pencil size={12} /></button>
+                    </span>
+                  )}
+                </div>
+                <ul className="mt-2 space-y-1">
+                  {subsOf(root.id).length === 0 && <li className="text-[11px] text-gray-400">لا فروع بعد</li>}
+                  {subsOf(root.id).map((sub) => (
+                    <li key={sub.id} className="flex items-center gap-1 rounded-lg bg-gray-50 dark:bg-gray-800/60 px-2 py-1.5">
+                      <span className="text-xs font-medium text-gray-800 dark:text-gray-100 flex-1 truncate">{sub.name}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-300 ring-1 ring-gray-200 dark:ring-gray-600">{sub.items_count ?? 0}</span>
+                      {isAdmin && (
+                        <>
+                          <button onClick={() => { setItemPresetCategory(String(sub.id)); setItemFormOpen(true) }} className="p-1 rounded-lg text-primary hover:bg-blue-50 dark:hover:bg-blue-500/10" title="إضافة نوع تحت هذا الفرع" aria-label={`إضافة نوع تحت ${sub.name}`}><Plus size={12} /></button>
+                          <button onClick={() => setCategoryForm({ category: sub, parent: null })} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700" title="تعديل" aria-label={`تعديل ${sub.name}`}><Pencil size={11} /></button>
+                          <button
+                            onClick={() => setConfirmDialog({ title: 'أرشفة التصنيف؟', message: `سيُؤرشَف الفرع «${sub.name}» ويختفي من قوائم الاختيار. الأنواع المرتبطة تبقى بسجلها.`, confirmLabel: 'نعم، أرشِف', tone: 'danger', run: () => archiveCategoryMutation.mutate(sub.id) })}
+                            className="p-1 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="أرشفة" aria-label={`أرشفة ${sub.name}`}
+                          ><Trash2 size={11} /></button>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card p-4 sm:p-5" aria-label="وحدات القياس">
+          <h2 className="font-bold text-gray-900 dark:text-white flex items-center gap-2 mb-3"><Package size={17} className="text-primary" /> وحدات القياس</h2>
+          <div className="flex flex-wrap gap-1.5">
+            {units.map((u) => (
+              <span key={u.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 ring-1 ring-gray-200 dark:ring-gray-600">
+                {u.name}
+                {isAdmin && (
+                  <button
+                    onClick={() => setConfirmDialog({ title: 'أرشفة الوحدة؟', message: `ستُؤرشَف وحدة «${u.name}» وتختفي من قوائم الاختيار. الأصناف المرتبطة بها تبقى بوحدتها المسجلة.`, confirmLabel: 'نعم، أرشِف', tone: 'danger', run: () => archiveUnitMutation.mutate(u.id) })}
+                    className="text-red-500 hover:text-red-600"
+                    aria-label={`أرشفة وحدة ${u.name}`}
+                  ><X size={11} /></button>
+                )}
+              </span>
+            ))}
+            {units.length === 0 && <span className="text-xs text-gray-400">لا توجد وحدات بعد</span>}
+          </div>
+          {isAdmin && (
+            <form
+              className="flex items-center gap-2 mt-3"
+              onSubmit={(e) => { e.preventDefault(); if (newUnitName.trim()) createUnitMutation.mutate(newUnitName.trim()) }}
+            >
+              <input value={newUnitName} onChange={(e) => setNewUnitName(e.target.value)} className={inputCls} placeholder="وحدة جديدة: مثال حبة / لفة" aria-label="اسم الوحدة الجديدة" />
+              <button type="submit" disabled={createUnitMutation.isPending || !newUnitName.trim()} className="btn btn-success px-3 py-2.5 rounded-xl text-sm font-medium disabled:opacity-60 flex items-center gap-1 whitespace-nowrap">
+                <Plus size={14} /> إضافة
+              </button>
+            </form>
+          )}
+        </section>
       </div>
 
       {/* البحث وإظهار المؤرشفة */}
@@ -500,6 +804,7 @@ export default function WarehousesPage() {
                   <thead>
                     <tr className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 text-xs">
                       <th className="px-3 py-2 text-right font-bold">الصنف</th>
+                      <th className="px-3 py-2 text-right font-bold">التصنيف</th>
                       <th className="px-3 py-2 text-right font-bold">الوحدة</th>
                       <th className="px-3 py-2 text-right font-bold">الكمية الحالية</th>
                       <th className="px-3 py-2 text-right font-bold">آخر حركة</th>
@@ -507,11 +812,12 @@ export default function WarehousesPage() {
                   </thead>
                   <tbody>
                     {(warehouseDetail.stock || []).length === 0 && (
-                      <tr><td colSpan={4} className="px-3 py-4 text-center text-gray-400">لا توجد أصناف مخزنة بعد — أضف حركة دخول لأول صنف</td></tr>
+                      <tr><td colSpan={5} className="px-3 py-4 text-center text-gray-400">لا توجد أصناف مخزنة بعد — أضف حركة دخول لأول صنف</td></tr>
                     )}
                     {(warehouseDetail.stock || []).map((row) => (
                       <tr key={row.item_id} className="border-t border-gray-100 dark:border-gray-700/50">
                         <td className="px-3 py-2 font-medium text-gray-800 dark:text-gray-100">{row.name}</td>
+                        <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{row.category_path || 'بدون تصنيف'}</td>
                         <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{row.unit}</td>
                         <td className="px-3 py-2 font-bold text-gray-900 dark:text-white">{fmtQty(row.quantity)}</td>
                         <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{row.last_movement_at ? String(row.last_movement_at).slice(0, 16).replace('T', ' ') : '—'}</td>
@@ -543,6 +849,46 @@ export default function WarehousesPage() {
         </section>
       )}
 
+      {/* العهد المسلمة للفنيين (نشطة) */}
+      <section className="card p-4 sm:p-5 space-y-3" aria-label="عهد الفنيين">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="font-bold text-gray-900 dark:text-white flex items-center gap-2"><Package size={17} className="text-primary" /> العهد المسلمة للفنيين</h2>
+          {isAdmin && (
+            <button onClick={() => setCustodyOpen(true)} className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium">
+              <Plus size={16} /> تسليم عهدة جديدة
+            </button>
+          )}
+        </div>
+        {custodies.length === 0 ? (
+          <p className="text-sm text-gray-400">لا توجد عهد نشطة حاليًا — تُسجَّل العهدات عند إضافة فني جديد أو من زر «تسليم عهدة جديدة» هنا.</p>
+        ) : (
+          <ul className="space-y-1.5 text-sm">
+            {custodies.map((c) => (
+              <li key={c.id} className="flex items-center gap-2 flex-wrap rounded-lg bg-gray-50 dark:bg-gray-800/60 px-3 py-2">
+                <span className="font-bold text-gray-900 dark:text-white">{c.technician_name}</span>
+                <span className="text-gray-600 dark:text-gray-300">{c.item_name} ({c.unit}) × {fmtQty(c.quantity)}</span>
+                <span className="text-gray-400 text-xs">{c.warehouse_name} — منذ {String(c.issued_at || '').slice(0, 16).replace('T', ' ')}</span>
+                {c.notes && <span className="text-gray-400 text-xs">— {c.notes}</span>}
+                {isAdmin && (
+                  <button
+                    onClick={() => setConfirmDialog({
+                      title: 'إرجاع العهدة للمخزن؟',
+                      message: `ستُعاد ${fmtQty(c.quantity)} من «${c.item_name}» إلى مخزن «${c.warehouse_name}» وتُغلق عهدة ${c.technician_name}.`,
+                      confirmLabel: 'نعم، إرجاع',
+                      tone: 'success',
+                      run: () => returnCustodyMutation.mutate(c.id),
+                    })}
+                    className="mr-auto flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                  >
+                    إرجاع للمخزن
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {warehouseForm && (
         <WarehouseFormModal
           warehouse={warehouseForm === 'new' ? null : warehouseForm}
@@ -550,7 +896,30 @@ export default function WarehousesPage() {
           onClose={() => setWarehouseForm(false)}
         />
       )}
-      {itemFormOpen && <ItemFormModal onClose={() => setItemFormOpen(false)} />}
+      {itemFormOpen && (
+        <ItemFormModal
+          categories={categories}
+          units={units}
+          presetCategoryId={itemPresetCategory}
+          onClose={() => setItemFormOpen(false)}
+        />
+      )}
+      {categoryForm && (
+        <CategoryFormModal
+          category={categoryForm.category}
+          parent={categoryForm.parent}
+          onClose={() => setCategoryForm(false)}
+        />
+      )}
+      {custodyOpen && (
+        <CustodyIssueModal
+          technicians={technicians}
+          warehouses={warehouses}
+          items={items}
+          defaultWarehouseId={selectedId}
+          onClose={() => setCustodyOpen(false)}
+        />
+      )}
       {movementOpen && warehouseDetail && (
         <MovementModal
           warehouse={warehouseDetail}

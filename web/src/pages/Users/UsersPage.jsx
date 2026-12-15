@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import { usersApi } from '../../services/users.service'
+import { warehousesApi } from '../../services/warehouses.service'
 import StatusBadge from '../../components/StatusBadge'
 import { TableSkeleton } from '../../components/Skeleton'
 import { useAuthStore } from '../../hooks/useAuth'
@@ -39,6 +40,8 @@ export default function UsersPage() {
   const [deletingUser, setDeletingUser] = useState(null)
   const [resetTarget, setResetTarget] = useState(null)
   const [resetPassword, setResetPassword] = useState('')
+  // FEATURE: عهدة الفني عند الإضافة — صفوف (مخزن/صنف/كمية) تُسلَّم بعد إنشاء الحساب بنجاح
+  const [custodyRows, setCustodyRows] = useState([{ warehouse_id: '', item_id: '', quantity: '', notes: '' }])
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.user)
   const location = useLocation()
@@ -56,6 +59,23 @@ export default function UsersPage() {
     queryFn: () => usersApi.getAll(search.trim() ? { search: search.trim() } : {}),
   })
   const users = Array.isArray(usersData?.data?.items) ? usersData.data.items : []
+
+  // قوائم المخازن/الأصناف لصفوف العهدة — تُجلب فقط عند فتح نموذج إضافة فني
+  const custodyEnabled = showAdd && addForm.role === 'technician'
+  const { data: custodyWarehousesData } = useQuery({
+    queryKey: ['custody-warehouses'],
+    queryFn: () => warehousesApi.getAll().then((r) => r.data),
+    enabled: custodyEnabled,
+  })
+  const custodyWarehouses = Array.isArray(custodyWarehousesData) ? custodyWarehousesData : []
+  const { data: custodyItemsData } = useQuery({
+    queryKey: ['custody-items'],
+    queryFn: () => warehousesApi.getItems().then((r) => r.data),
+    enabled: custodyEnabled,
+  })
+  const custodyItems = Array.isArray(custodyItemsData) ? custodyItemsData : []
+  const setCustodyRow = (idx, key, value) =>
+    setCustodyRows((rows) => rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)))
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }) => usersApi.update(id, data),
@@ -77,12 +97,38 @@ export default function UsersPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: (data) => usersApi.create(data),
-    onSuccess: () => {
+    mutationFn: async (payload) => {
+      const { __custodyRows, ...userData } = payload
+      const resp = await usersApi.create(userData)
+      const newUserId = resp?.data?.id
+      const rows = (userData.role === 'technician' && newUserId)
+        ? (__custodyRows || []).filter((r) => r.warehouse_id && r.item_id && Number(r.quantity) > 0)
+        : []
+      let failed = 0
+      for (const row of rows) {
+        try {
+          await warehousesApi.issueCustody({
+            technician_id: newUserId,
+            warehouse_id: Number(row.warehouse_id),
+            item_id: Number(row.item_id),
+            quantity: Number(row.quantity),
+            notes: row.notes || null,
+          })
+        } catch { failed += 1 }
+      }
+      return { failed, issued: rows.length - failed }
+    },
+    onSuccess: (result) => {
       invalidateUsersSync(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['warehouses'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      queryClient.invalidateQueries({ queryKey: ['warehouse-custody'] })
       setShowAdd(false)
       setAddForm({ username: '', password: '', full_name: '', role: 'technician', phone: '', email: '' })
+      setCustodyRows([{ warehouse_id: '', item_id: '', quantity: '', notes: '' }])
       toast.success('تم إنشاء المستخدم بنجاح — ظهر في القائمة الآن')
+      if (result?.issued > 0) toast.success(`تم تسليم ${result.issued} عهدة للفني الجديد`)
+      if (result?.failed > 0) toast.error(`تم إنشاء المستخدم لكن فشل تسليم ${result.failed} عهدة — سلّمها لاحقًا من تبويب المخازن`, { duration: 8000 })
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ'),
   })
@@ -128,7 +174,7 @@ export default function UsersPage() {
 
   const handleAddSubmit = (e) => {
     e.preventDefault()
-    createMutation.mutate(addForm)
+    createMutation.mutate({ ...addForm, __custodyRows: custodyRows })
   }
 
   const handleDeleteConfirm = () => {
@@ -143,6 +189,7 @@ export default function UsersPage() {
   const resetAddForm = () => {
     setShowAdd(false)
     setAddForm({ username: '', password: '', full_name: '', role: 'technician', phone: '', email: '' })
+    setCustodyRows([{ warehouse_id: '', item_id: '', quantity: '', notes: '' }])
   }
 
   const inputClass = "ui-input"
@@ -379,7 +426,7 @@ export default function UsersPage() {
       {/* Add User Modal */}
       {showAdd && (
         <div className="fixed inset-0 bg-black/40 dark:bg-black/60 modal-backdrop flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg border border-gray-200 dark:border-gray-700 animate-fade-in-scale">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-gray-700 animate-fade-in-scale">
             <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700/50">
               <div className="flex items-center gap-3">
                 <div className="gradient-primary p-2 rounded-lg text-white"><UserPlus size={18} /></div>
@@ -422,6 +469,40 @@ export default function UsersPage() {
                 <label htmlFor="add-email" className="block text-sm font-medium mb-1.5 text-gray-700 dark:text-gray-300">البريد الإلكتروني</label>
                 <input id="add-email" type="email" value={addForm.email} onChange={(e) => setAddForm({ ...addForm, email: e.target.value })} className={inputClass} placeholder="email@example.com" />
               </div>
+              {addForm.role === 'technician' && (
+                <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-gray-800 dark:text-gray-100">العهدة عند الاستلام (اختياري)</span>
+                    <button
+                      type="button"
+                      onClick={() => setCustodyRows((rows) => [...rows, { warehouse_id: '', item_id: '', quantity: '', notes: '' }])}
+                      className="text-xs font-bold text-primary hover:underline"
+                    >+ إضافة عهدة</button>
+                  </div>
+                  <p className="text-[11px] text-gray-400">تُخصم من مخزون المخزن المختار وتُسجَّل عهدة باسم الفني الجديد بعد إنشاء حسابه مباشرة.</p>
+                  {custodyRows.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-2 gap-2">
+                      <select value={row.warehouse_id} onChange={(e) => setCustodyRow(idx, 'warehouse_id', e.target.value)} className={inputClass} aria-label="مخزن العهدة">
+                        <option value="">المخزن…</option>
+                        {custodyWarehouses.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
+                      </select>
+                      <select value={row.item_id} onChange={(e) => setCustodyRow(idx, 'item_id', e.target.value)} className={inputClass} aria-label="صنف العهدة">
+                        <option value="">الصنف…</option>
+                        {custodyItems.map((i) => <option key={i.id} value={String(i.id)}>{i.name} ({i.unit_name || i.unit})</option>)}
+                      </select>
+                      <input type="number" min="0" step="any" inputMode="decimal" dir="ltr" value={row.quantity} onChange={(e) => setCustodyRow(idx, 'quantity', e.target.value)} className={inputClass} placeholder="الكمية" aria-label="كمية العهدة" />
+                      <div className="flex items-center gap-1.5">
+                        <input value={row.notes} onChange={(e) => setCustodyRow(idx, 'notes', e.target.value)} className={inputClass} placeholder="ملاحظة (اختياري)" aria-label="ملاحظة العهدة" />
+                        {custodyRows.length > 1 && (
+                          <button type="button" onClick={() => setCustodyRows((rows) => rows.filter((_, i) => i !== idx))} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg flex-shrink-0" aria-label="حذف سطر العهدة">
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex gap-3 pt-2">
                 <button type="submit" disabled={createMutation.isPending} className="btn-primary flex-1 text-white py-2.5 rounded-xl text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
                   {createMutation.isPending ? <><Loader2 size={16} className="animate-spin" /> جاري الإنشاء...</> : 'إنشاء المستخدم'}
