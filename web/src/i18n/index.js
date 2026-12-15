@@ -22,6 +22,7 @@ export const dictionaries = {
     'nav.devices': 'الأجهزة',
     'nav.ping': 'نبض / Ping',
     'nav.sites': 'الشبكات',
+    'nav.warehouses': 'المخازن',
     'nav.routes': 'المسارات',
     'nav.reports': 'التقارير',
     'nav.users': 'المستخدمين',

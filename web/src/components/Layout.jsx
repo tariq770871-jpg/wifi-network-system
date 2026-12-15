@@ -3,7 +3,7 @@ import { useAuthStore } from '../hooks/useAuth'
 import { useSiteStore } from '../hooks/useSiteStore'
 import { ticketsApi } from '../services/tickets.service'
 import { usersApi } from '../services/users.service'
-import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList, Gauge } from 'lucide-react'
+import { LayoutDashboard, Ticket, MapPin, Map, Router, BarChart3, LogOut, Menu, Settings, Users as UsersIcon, X, Sun, Moon, Bell, ChevronLeft, Search, Network, Shield, GitBranch, Activity, ScrollText, ClipboardList, Gauge, Warehouse } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -159,6 +159,8 @@ const allNavItems = [
   { path: '/devices/ping', labelKey: 'nav.ping', icon: Activity, roles: ['admin','support'] },
   // FEATURE: الشبكات/المواقع — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
   { path: '/sites', labelKey: 'nav.sites', icon: Network, roles: ['admin','support','technician'] },
+  // FEATURE: المخازن والجرد — القراءة لكل الأدوار (الكتابة للمدير فقط في الخلفية)
+  { path: '/warehouses', labelKey: 'nav.warehouses', icon: Warehouse, roles: ['admin','support','technician'] },
   // FEATURE: مسارات الشبكة — القراءة للجميع، ضبط العتبة والتأكيد للمدير/الدعم
   { path: '/routes', labelKey: 'nav.routes', icon: GitBranch, roles: ['admin','support','technician'] },
   { path: '/reports', labelKey: 'nav.reports', icon: BarChart3, roles: ['admin','support'] },

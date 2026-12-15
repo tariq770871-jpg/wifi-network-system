@@ -25,6 +25,8 @@ const AuditLogsPage = lazy(() => import('./pages/AuditLogs/AuditLogsPage'))
 const PerformancePage = lazy(() => import('./pages/Performance/PerformancePage'))
 // FEATURE: الشبكات/المواقع — صفحة إدارة الشبكات (مبدّل التنقل بين الشبكات في الهيدر)
 const SitesPage = lazy(() => import('./pages/Sites/SitesPage'))
+// FEATURE: المخازن والجرد — تبويب المخازن (أصناف وكميات بحركات دخول/صرف)
+const WarehousesPage = lazy(() => import('./pages/Warehouses/WarehousesPage'))
 // FEATURE: مسارات الشبكة — عتبة السقوط والتأكيد والتنبيهات الفورية
 const NetworkRoutesPage = lazy(() => import('./pages/NetworkRoutes/NetworkRoutesPage'))
 
@@ -130,6 +132,8 @@ function App() {
                 />
                 {/* FEATURE: الشبكات/المواقع — القراءة للجميع، الإضافة/التعديل/الحذف للمدير (مفروضة في الخلفية) */}
                 <Route path="/sites" element={<SitesPage />} />
+                {/* FEATURE: المخازن والجرد — القراءة للجميع، الكتابة للمدير فقط (مفروضة في الخلفية) */}
+                <Route path="/warehouses" element={<WarehousesPage />} />
                 <Route path="/routes" element={<NetworkRoutesPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<NotFoundPage />} />

@@ -218,6 +218,42 @@ const migrations = [
     `CREATE INDEX IF NOT EXISTS devices_site_idx ON devices (site_id)`,
     `CREATE INDEX IF NOT EXISTS devices_site_status_idx ON devices (site_id, status)`,
 
+    // ─── FEATURE: المخازن والجرد (أصناف + كميات بحركات دخول/صرف/تسوية) ───
+    // الكمية الحالية لكل صنف في مخزن = مجموع الحركات (in موجب، out سالب، adjust بدل موقّع)
+    `CREATE TABLE IF NOT EXISTS warehouses (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+        location_address VARCHAR(255),
+        manager_name VARCHAR(120),
+        manager_phone VARCHAR(30),
+        notes TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS inventory_items (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(150) NOT NULL UNIQUE,
+        unit VARCHAR(30) NOT NULL DEFAULT 'قطعة',
+        notes TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS stock_movements (
+        id SERIAL PRIMARY KEY,
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+        type VARCHAR(10) NOT NULL CHECK (type IN ('in', 'out', 'adjust')),
+        quantity NUMERIC(12,3) NOT NULL,
+        note VARCHAR(500),
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS stock_movements_wh_item_idx ON stock_movements (warehouse_id, item_id)`,
+
     // ─── FEATURE: اكتشاف الأجهزة تلقائياً من MikroTik (Neighbors/ARP/DHCP/WiFi) ───
     // بيانات الاكتشاف: اسم الجهاز على الشبكة، المصدر، الراوتر المكتشِف، الواجهة، قوة الإشارة
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS hostname VARCHAR(100)`,
