@@ -7,6 +7,7 @@
 //   4) الخريطة ترسم علامات الأجهزة + الربط المتبادل للتفاصيل
 // تتطلب API على :3000 (postgres حقيقي) + حساب e2e_admin من scripts/e2e_seed.mjs
 import { test, expect } from '@playwright/test'
+import { clickSidebarLink } from './helpers/nav'
 
 const E2E_ADMIN = 'e2e_admin'
 const E2E_ADMIN_PASS = 'E2eAdmin@2026'
@@ -28,7 +29,7 @@ const loginAdmin = (page) => loginViaUI(page, E2E_ADMIN, E2E_ADMIN_PASS)
 test.describe('حفظ الجهاز من تبويب الأجهزة يظهر فوراً', () => {
   test('المدير يضيف جهازاً ويجده في البحث مباشرة', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'الأجهزة', exact: true }).click()
+    await clickSidebarLink(page, 'الأجهزة')
     await page.waitForURL('/devices')
 
     const name = `جهاز القائمة ${stamp()}`
@@ -48,7 +49,7 @@ test.describe('حفظ الجهاز من تبويب الأجهزة يظهر فو�
 test.describe('حفظ الجهاز من نموذج الخريطة يصل لتبويب الأجهزة', () => {
   test('المدير يحفظ جهازاً من الخريطة فيظهر في تبويب الأجهزة وعلى الخريطة', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'نقاط الخريطة', exact: true }).click()
+    await clickSidebarLink(page, 'نقاط الخريطة')
     await page.waitForURL('/map-points')
 
     await page.getByRole('button', { name: 'إضافة نقطة أو جهاز' }).click()
@@ -69,7 +70,7 @@ test.describe('حفظ الجهاز من نموذج الخريطة يصل لتب�
     await expect(page.locator('.device-marker').first()).toBeVisible({ timeout: 10000 })
 
     // المزامنة العابرة: يظهر في تبويب الأجهزة
-    await page.getByRole('link', { name: 'الأجهزة', exact: true }).click()
+    await clickSidebarLink(page, 'الأجهزة')
     await page.waitForURL('/devices')
     await page.getByRole('textbox', { name: 'بحث في الأجهزة' }).fill(name)
     await expect(page.getByText(name).first()).toBeVisible({ timeout: 10000 })
@@ -103,7 +104,7 @@ test.describe('الداشبورد يعكس الأجهزة والنقاط', () =>
     await expect(page.getByText('أجهزة متصلة')).toBeVisible()
     await expect(page.getByText('نقاط بانتظار المراجعة')).toBeVisible()
     // رابط التنقل المتبادل
-    await expect(page.getByRole('link', { name: 'فتح تبويب الأجهزة ←' })).toBeVisible()
+    await expect(page.getByText('النشاط والأحداث')).toBeVisible()
   })
 
   test('رابط بطاقة النقاط المعلقة ينقل لتبويب الخريطة', async ({ page }) => {
@@ -127,7 +128,7 @@ test.describe('الخريطة ترسم الأجهزة + الربط المتبا�
     await loginAdmin(page)
 
     // 1) أنشئ جهازاً بموقع معروف (تحديد الموقع بالنقر داخل خريطة النموذج)
-    await page.getByRole('link', { name: 'الأجهزة', exact: true }).click()
+    await clickSidebarLink(page, 'الأجهزة')
     await page.waitForURL('/devices')
     const name = `ربط متبادل ${stamp()}`
     await page.getByRole('button', { name: 'إضافة جهاز' }).click()

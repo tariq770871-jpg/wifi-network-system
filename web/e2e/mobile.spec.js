@@ -11,6 +11,7 @@
 // (اسم الجهاز «iPhone 13» يستخدم webkit افتراضياً — غير مثبت محلياً — لذا نستخرج
 //  أبعاد الجهاز ونفرض browserName chromium لاختبار التخطيط والتفاعل)
 import { test, expect, devices } from '@playwright/test'
+import { clickSidebarLink } from './helpers/nav'
 
 const E2E_ADMIN = 'e2e_admin'
 const E2E_ADMIN_PASS = 'E2eAdmin@2026'
@@ -39,7 +40,8 @@ async function login(page) {
 async function navigateMobile(page, linkName, path) {
   await page.getByRole('button', { name: 'فتح القائمة الجانبية' }).click()
   // النطاق بالقائمة الجانبية فقط — شريط التنقل السريع يحمل روابط مكررة بنفس الاسم
-  await page.getByRole('navigation', { name: 'القائمة الجانبية' }).getByRole('link', { name: linkName, exact: true }).click()
+  const nav = page.getByRole('navigation', { name: 'القائمة الجانبية' })
+  await clickSidebarLink(page, linkName, { scope: nav })
   await page.waitForURL(path)
 }
 

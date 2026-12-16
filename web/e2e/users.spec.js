@@ -9,6 +9,7 @@
 //   6) انعكاس المزامنة: تبويب التذاكر يعرض البلاغات (نفس علّة القراءة) وقائمة الفنيين ليست فارغة
 // تتطلب API على :3000 (postgres حقيقي) + حسابات backend/scripts/e2e-seed.cjs
 import { test, expect } from '@playwright/test'
+import { clickSidebarLink } from './helpers/nav'
 
 const E2E_ADMIN = 'e2e_admin'
 const E2E_ADMIN_PASS = 'E2eAdmin@2026'
@@ -27,7 +28,7 @@ async function loginAdmin(page) {
 test.describe('تبويب المستخدمين — القائمة تظهر (الإصلاح الجذري)', () => {
   test('القائمة تعرض مستخدمين فعليين لا رسالة "لا يوجد مستخدمين"', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'المستخدمين', exact: true }).click()
+    await clickSidebarLink(page, 'المستخدمين')
     await page.waitForURL('/users')
 
     // جدول المستخدمين يحتوي صفوف بيانات فعلاً — كان فارغاً دائماً بسبب علّة القراءة
@@ -47,7 +48,7 @@ test.describe('تبويب المستخدمين — القائمة تظهر (ال
 test.describe('إضافة مستخدم بدور محدد يظهر فوراً', () => {
   test('إنشاء دعم فني جديد → يظهر في القائمة مباشرة', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'المستخدمين', exact: true }).click()
+    await clickSidebarLink(page, 'المستخدمين')
     await page.waitForURL('/users')
 
     const username = `e2e_added_${stamp()}`
@@ -70,7 +71,7 @@ test.describe('إضافة مستخدم بدور محدد يظهر فوراً', (
 test.describe('حذف مستخدم — الزر الجديد والحمايات', () => {
   test('المدير يحذف مستخدماً → يختفي من القائمة فوراً', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'المستخدمين', exact: true }).click()
+    await clickSidebarLink(page, 'المستخدمين')
     await page.waitForURL('/users')
 
     // جهّز مستخدماً للضحية عبر نموذج الإضافة (نفس التدفق الحقيقي)
@@ -98,7 +99,7 @@ test.describe('حذف مستخدم — الزر الجديد والحمايات'
 
   test('زر الحذف معطل لحسابي (حماية الذات) مع تلميح', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'المستخدمين', exact: true }).click()
+    await clickSidebarLink(page, 'المستخدمين')
     await page.waitForURL('/users')
 
     // اعثر على صف حسابي عبر البحث في الخادم (قد يكون في صفحات لاحقة)
@@ -139,7 +140,7 @@ test.describe('مزامنة القراءة — التذاكر ونقاط الخ�
 
   test('تبويب نقاط الخريطة يعرض النقاط إن وجدت دون انهيار', async ({ page }) => {
     await loginAdmin(page)
-    await page.getByRole('link', { name: 'نقاط الخريطة', exact: true }).click()
+    await clickSidebarLink(page, 'نقاط الخريطة')
     await page.waitForURL('/map-points')
     // الصفحة تعمل: علامات الأجهزة ظاهرة (أجهزة بموقع من الاختبارات السابقة)
     await expect(page.locator('.device-marker').first()).toBeVisible({ timeout: 10000 })

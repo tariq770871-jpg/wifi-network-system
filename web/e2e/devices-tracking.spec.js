@@ -2,6 +2,7 @@
 // --------------------------------------------------
 // تتطلب API على :3000 (postgres حقيقي) + حسابات backend/scripts/e2e-seed.cjs
 import { test, expect } from '@playwright/test'
+import { clickSidebarLink } from './helpers/nav'
 
 const API = process.env.E2E_API_URL || 'http://localhost:3000/api'
 const E2E_USER = 'e2e_runner'
@@ -33,7 +34,7 @@ test.describe('تبويب الأجهزة', () => {
   test('رابط الأجهزة ظاهر في القائمة وصفحتها تعمل بالبحث والتصفية', async ({ page, request }) => {
     await ensureUser(request)
     await loginViaUI(page)
-    await page.getByRole('link', { name: 'الأجهزة', exact: true }).click()
+    await clickSidebarLink(page, 'الأجهزة')
     await page.waitForURL('/devices')
     await expect(page.getByRole('heading', { name: 'الأجهزة' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'بحث في الأجهزة' })).toBeVisible()
@@ -91,7 +92,7 @@ test.describe('مسار GPS — صفحة التتبع للفني', () => {
   test('الفني يصل لصفحة التتبع ويجد زر البث وبطاقة الحالة', async ({ page, request }) => {
     await ensureUser(request)
     await loginViaUI(page)
-    await page.getByRole('link', { name: 'التتبع الحي' }).click()
+    await clickSidebarLink(page, 'التتبع الحي')
     await page.waitForURL('/tracking')
     await expect(page.getByRole('button', { name: 'بدء البث' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'البث متوقف' })).toBeVisible()
