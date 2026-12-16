@@ -213,6 +213,8 @@ const migrations = [
     END $$`,
     // ربط البلاغات والأجهزة بالشبكة (nullable — البيانات القديمة تبقى بلا شبكة وتظهر في "الكل")
     `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
+    // ملاحظات إتمام البلاغ في عمود مستقل بدل إلحاقها بنص الوصف الأصلي
+    `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS completion_notes TEXT`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
     `CREATE INDEX IF NOT EXISTS tickets_site_idx ON tickets (site_id)`,
     `CREATE INDEX IF NOT EXISTS devices_site_idx ON devices (site_id)`,

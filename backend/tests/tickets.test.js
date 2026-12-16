@@ -326,4 +326,224 @@ describe('Tickets API', () => {
         });
     });
     });
+
+    // ===== البحث الخادمي + الترقيم الفعلي + عدادات الحالات =====
+    describe('GET /api/tickets — بحث خادمي وترقيم وعدادات', () => {
+        test('search يفلتر على الخادم بالعنوان أو اسم العميل', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const tag = `بحث${Date.now()}`;
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: `${tag} عنوان`, customer_name: 'عميل أول' });
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ آخر', customer_name: `${tag} عميل ثان` });
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ غير مطابق', customer_name: 'شخص آخر' });
+
+            const res = await request(app)
+                .get(`/api/tickets?search=${encodeURIComponent(tag)}`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(res.status).toBe(200);
+            expect(res.body.data.items.length).toBe(2);
+            for (const t of res.body.data.items) {
+                expect(`${t.title} ${t.customer_name}`).toContain(tag);
+            }
+        });
+
+        test('search يهرب رموز LIKE — البحث بـ % لا يعيد كل البلاغات', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: `بلاغ بلا رمز ${Date.now()}`, customer_name: 'عميل' });
+
+            const res = await request(app)
+                .get('/api/tickets?search=%25')
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(res.status).toBe(200);
+            expect(res.body.data.items.length).toBe(0);
+        });
+
+        test('الترقيم يعيد total/pages صحيحة والعدادات تُحسب من كل النتائج لا من الصفحة الحالية', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const tag = `صفح${Date.now()}`;
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: `${tag} 1`, customer_name: 'عميل 1' });
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: `${tag} 2`, customer_name: 'عميل 2' });
+            await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: `${tag} 3`, customer_name: 'عميل 3', assigned_to: tech.id });
+
+            const page1 = await request(app)
+                .get(`/api/tickets?search=${encodeURIComponent(tag)}&limit=2&page=1`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(page1.status).toBe(200);
+            expect(page1.body.data.items.length).toBe(2);
+            expect(page1.body.data.pagination).toMatchObject({ page: 1, limit: 2, total: 3, pages: 2 });
+            // العدادات تشمل البلاغ الثالث غير الظاهر في الصفحة الأولى
+            expect(page1.body.data.counts).toMatchObject({
+                all: 3, pending: 2, assigned: 1, in_progress: 0, completed: 0, cancelled: 0,
+            });
+
+            const page2 = await request(app)
+                .get(`/api/tickets?search=${encodeURIComponent(tag)}&limit=2&page=2`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(page2.status).toBe(200);
+            expect(page2.body.data.items.length).toBe(1);
+
+            // مع فلتر الحالة: القائمة تتقلص لكن العدادات تبقى عبر كل الحالات
+            const filtered = await request(app)
+                .get(`/api/tickets?search=${encodeURIComponent(tag)}&status=pending&limit=2`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(filtered.status).toBe(200);
+            expect(filtered.body.data.pagination.total).toBe(2);
+            expect(filtered.body.data.items.length).toBe(2);
+            expect(filtered.body.data.counts).toMatchObject({ all: 3, pending: 2, assigned: 1 });
+        });
+    });
+
+    // ===== حراسة الانتقالات والتحقق من المعيَّن =====
+    describe('حراسة الانتقالات والتحقق من الفني', () => {
+        test('assign لمستخدم غير موجود أو ليس فنياً → 400', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const support = await createAuthenticatedUser({ role: 'support', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ تحقق المعيّن', customer_name: 'عميل' });
+            const id = created.body.data.id;
+
+            const ghost = await request(app).post(`/api/tickets/${id}/assign`)
+                .set('Authorization', `Bearer ${admin.token}`).send({ assigned_to: 999999 });
+            expect(ghost.status).toBe(400);
+
+            const notTech = await request(app).post(`/api/tickets/${id}/assign`)
+                .set('Authorization', `Bearer ${admin.token}`).send({ assigned_to: support.id });
+            expect(notTech.status).toBe(400);
+        });
+
+        test('إنشاء بلاغ بفني غير فني → 400', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const res = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ فني خاطئ', customer_name: 'عميل', assigned_to: admin.id });
+            expect(res.status).toBe(400);
+        });
+
+        test('الفني لا يكمل بلاغاً قبل بدء العمل → 409، ولا يكمله مرتين → 409', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ تسلسل الإكمال', customer_name: 'عميل', assigned_to: tech.id });
+            const id = created.body.data.id;
+
+            const early = await request(app).post(`/api/tickets/${id}/complete`)
+                .set('Authorization', `Bearer ${tech.token}`).send({});
+            expect(early.status).toBe(409);
+
+            await request(app).post(`/api/tickets/${id}/start`).set('Authorization', `Bearer ${tech.token}`);
+            const done = await request(app).post(`/api/tickets/${id}/complete`)
+                .set('Authorization', `Bearer ${tech.token}`).send({});
+            expect(done.status).toBe(200);
+
+            const again = await request(app).post(`/api/tickets/${id}/complete`)
+                .set('Authorization', `Bearer ${tech.token}`).send({});
+            expect(again.status).toBe(409);
+        });
+
+        test('start المكرر لا يخطئ (idempotent) وstart بعد الإكمال → 409', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ بدء مكرر', customer_name: 'عميل', assigned_to: tech.id });
+            const id = created.body.data.id;
+
+            const first = await request(app).post(`/api/tickets/${id}/start`).set('Authorization', `Bearer ${tech.token}`);
+            expect(first.status).toBe(200);
+            const second = await request(app).post(`/api/tickets/${id}/start`).set('Authorization', `Bearer ${tech.token}`);
+            expect(second.status).toBe(200);
+            expect(second.body.data.status).toBe('in_progress');
+
+            await request(app).post(`/api/tickets/${id}/complete`).set('Authorization', `Bearer ${tech.token}`).send({});
+            const afterDone = await request(app).post(`/api/tickets/${id}/start`).set('Authorization', `Bearer ${tech.token}`);
+            expect(afterDone.status).toBe(409);
+        });
+
+        test('assign لبلاغ مكتمل → 409', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const techA = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const techB = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ تعيين بعد الإكمال', customer_name: 'عميل', assigned_to: techA.id });
+            const id = created.body.data.id;
+            await request(app).post(`/api/tickets/${id}/start`).set('Authorization', `Bearer ${techA.token}`);
+            await request(app).post(`/api/tickets/${id}/complete`).set('Authorization', `Bearer ${techA.token}`).send({});
+
+            const res = await request(app).post(`/api/tickets/${id}/assign`)
+                .set('Authorization', `Bearer ${admin.token}`).send({ assigned_to: techB.id });
+            expect(res.status).toBe(409);
+        });
+
+        test('ملاحظات الإتمام تُحفظ في completion_notes والوصف الأصلي لا يتغير', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ ملاحظات الإتمام', customer_name: 'عميل', description: 'وصف أصلي', assigned_to: tech.id });
+            const id = created.body.data.id;
+            await request(app).post(`/api/tickets/${id}/start`).set('Authorization', `Bearer ${tech.token}`);
+            const completed = await request(app).post(`/api/tickets/${id}/complete`)
+                .set('Authorization', `Bearer ${tech.token}`).send({ notes: 'تم استبدال الراوتر' });
+
+            expect(completed.status).toBe(200);
+            expect(completed.body.data.completion_notes).toBe('تم استبدال الراوتر');
+            expect(completed.body.data.description).toBe('وصف أصلي');
+
+            const one = await request(app).get(`/api/tickets/${id}`).set('Authorization', `Bearer ${admin.token}`);
+            expect(one.body.data.completion_notes).toBe('تم استبدال الراوتر');
+        });
+    });
+
+    // ===== تعديل وحذف البلاغ =====
+    describe('PUT/DELETE /api/tickets/:id — التعديل والحذف', () => {
+        test('الدعم يعدّل الحقول ويمسح ربط الشبكة ويضبط completed_at عند الإكمال', async () => {
+            const support = await createAuthenticatedUser({ role: 'support', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${support.token}`)
+                .send({ title: 'بلاغ للتعديل', customer_name: 'عميل' });
+            const id = created.body.data.id;
+
+            const res = await request(app).put(`/api/tickets/${id}`)
+                .set('Authorization', `Bearer ${support.token}`)
+                .send({ title: 'عنوان محدّث', priority: 'urgent', customer_address: 'عنوان جديد', status: 'completed', site_id: null });
+            expect(res.status).toBe(200);
+            expect(res.body.data.title).toBe('عنوان محدّث');
+            expect(res.body.data.priority).toBe('urgent');
+            expect(res.body.data.customer_address).toBe('عنوان جديد');
+            expect(res.body.data.site_id).toBeNull();
+            expect(res.body.data.completed_at).not.toBeNull();
+
+            const empty = await request(app).put(`/api/tickets/${id}`)
+                .set('Authorization', `Bearer ${support.token}`).send({});
+            expect(empty.status).toBe(400);
+        });
+
+        test('الفني ممنوع من التعديل → 403، والدعم ممنوع من الحذف → 403، والمدير يحذف → 200', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'tick' });
+            const support = await createAuthenticatedUser({ role: 'support', prefix: 'tick' });
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'tick' });
+            const created = await request(app).post('/api/tickets').set('Authorization', `Bearer ${admin.token}`)
+                .send({ title: 'بلاغ للحذف', customer_name: 'عميل' });
+            const id = created.body.data.id;
+
+            const techEdit = await request(app).put(`/api/tickets/${id}`)
+                .set('Authorization', `Bearer ${tech.token}`).send({ title: 'محاولة فني' });
+            expect(techEdit.status).toBe(403);
+
+            const supportDelete = await request(app).delete(`/api/tickets/${id}`)
+                .set('Authorization', `Bearer ${support.token}`);
+            expect(supportDelete.status).toBe(403);
+
+            const adminDelete = await request(app).delete(`/api/tickets/${id}`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(adminDelete.status).toBe(200);
+
+            const gone = await request(app).get(`/api/tickets/${id}`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(gone.status).toBe(404);
+        });
+    });
 });

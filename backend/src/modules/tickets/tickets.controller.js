@@ -1,13 +1,50 @@
 const { query } = require('../../shared/db');
 const { success, error, respondError } = require('../../shared/utils/response');
 const { parsePagination, buildMeta } = require('../../shared/utils/pagination');
+const logger = require('../../shared/utils/logger');
+
+const TICKET_STATUSES = ['pending', 'assigned', 'in_progress', 'completed', 'cancelled'];
+const TERMINAL_STATUSES = ['completed', 'cancelled'];
+const STATUS_LABELS = { pending: 'قيد الانتظار', assigned: 'معين', in_progress: 'قيد التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' };
+
+// خطأ متوقع (4xx) برسالة عربية آمنة تصل للعميل كما هي
+const fail = (message, statusCode = 400) => {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    throw err;
+};
+
+// SECURITY: أخطاء الخادم (5xx) لا تُسرَّب للعميل — تُسجَّل داخلياً وتُرسل رسالة عامة
+const handleError = (req, res, err) => {
+    if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+        return respondError(req, res, err);
+    }
+    logger.error('Tickets controller error', { requestId: req.id, message: err.message, code: err.code });
+    return error(res, 'حدث خطأ في الخادم', 500);
+};
+
+const ensureTechnician = async (userId) => {
+    const result = await query('SELECT id, role, is_active FROM users WHERE id = $1', [userId]);
+    const user = result.rows[0];
+    if (!user || user.role !== 'technician' || user.is_active === false) {
+        fail('الفني المحدد غير موجود أو غير مفعّل', 400);
+    }
+};
+
+const ensureSite = async (siteId) => {
+    if (!siteId) return;
+    const result = await query('SELECT id FROM sites WHERE id = $1', [siteId]);
+    if (result.rows.length === 0) {
+        fail('الشبكة المحددة غير موجودة', 400);
+    }
+};
 
 /**
  * @swagger
  * /api/tickets:
  *   get:
  *     tags: [Tickets]
- *     summary: قائمة البلاغات
+ *     summary: قائمة البلاغات (بحث خادمي + ترقيم صفحات + عدادات حالات)
  *     security:
  *       - bearerAuth: []
  *     responses:
@@ -16,40 +53,71 @@ const { parsePagination, buildMeta } = require('../../shared/utils/pagination');
 const getAll = async (req, res) => {
     try {
         const { page, limit, offset } = parsePagination(req.query);
-        const conditions = [];
-        const params = [];
-        if (req.query.status) {
-            params.push(req.query.status);
-            conditions.push(`status = $${params.length}`);
+        // شروط القاعدة (بدون فلتر الحالة): تُستخدم لعدّادات الشرائح عبر كل الحالات
+        const baseConditions = [];
+        const baseParams = [];
+
+        const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+        if (search) {
+            // هروب رموز LIKE حتى لا يتصرف % أو _ كنطاقات بحث
+            const pattern = `%${search.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+            baseParams.push(pattern);
+            const p = `$${baseParams.length}`;
+            baseConditions.push(`(t.title ILIKE ${p} OR t.customer_name ILIKE ${p} OR t.customer_phone ILIKE ${p})`);
         }
         if (req.query.assigned_to) {
-            params.push(req.query.assigned_to);
-            conditions.push(`assigned_to = $${params.length}`);
+            baseParams.push(Number(req.query.assigned_to));
+            baseConditions.push(`t.assigned_to = $${baseParams.length}`);
         }
-        // FEATURE: فلترة حسب الشبكة/الموقع (?site_id=N) — مبدّل الشبكات في الواجهة
         // البلاغات بلا شبكة تظهر دائماً تحت أي فلتر (لا تختفي بصمت بعد إنشائها)
         if (req.query.site_id) {
-            params.push(Number(req.query.site_id));
-            conditions.push(`(site_id = $${params.length} OR site_id IS NULL)`);
+            baseParams.push(Number(req.query.site_id));
+            baseConditions.push(`(t.site_id = $${baseParams.length} OR t.site_id IS NULL)`);
         }
-        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-        const countResult = await query(`SELECT COUNT(*)::int AS total FROM tickets ${where}`, params);
-        // BUGFIX: JOIN مع users — الواجهة تعرض technician_name وكانت تظهر فارغة دائماً
-        // لأن SELECT * لا يُرجع اسم الفني (فقط assigned_to وهو معرف رقمي)
-        const result = await query(
-            `SELECT t.*, u.full_name AS technician_name, c.full_name AS creator_name,
-                    s.name AS site_name
-             FROM tickets t
-             LEFT JOIN users u ON u.id = t.assigned_to
-             LEFT JOIN users c ON c.id = t.created_by
-             LEFT JOIN sites s ON s.id = t.site_id
-             ${where.replace(/\bstatus\b/g, 't.status').replace(/\bassigned_to\b/g, 't.assigned_to').replace(/\bsite_id\b/g, 't.site_id')}
-             ORDER BY t.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-            [...params, limit, offset]
-        );
-        success(res, { items: result.rows, pagination: buildMeta(page, limit, countResult.rows[0].total) });
+
+        // شروط القائمة = القاعدة + فلتر الحالة
+        const listConditions = [...baseConditions];
+        const listParams = [...baseParams];
+        if (req.query.status) {
+            listParams.push(req.query.status);
+            listConditions.push(`t.status = $${listParams.length}`);
+        }
+        const baseWhere = baseConditions.length ? `WHERE ${baseConditions.join(' AND ')}` : '';
+        const listWhere = listConditions.length ? `WHERE ${listConditions.join(' AND ')}` : '';
+
+        const [countResult, countsResult, result] = await Promise.all([
+            query(`SELECT COUNT(*)::int AS total FROM tickets t ${listWhere}`, listParams),
+            query(`SELECT t.status, COUNT(*)::int AS count FROM tickets t ${baseWhere} GROUP BY t.status`, baseParams),
+            query(
+                `SELECT t.*, u.full_name AS technician_name, c.full_name AS creator_name,
+                        s.name AS site_name
+                 FROM tickets t
+                 LEFT JOIN users u ON u.id = t.assigned_to
+                 LEFT JOIN users c ON c.id = t.created_by
+                 LEFT JOIN sites s ON s.id = t.site_id
+                 ${listWhere}
+                 ORDER BY t.created_at DESC, t.id DESC
+                 LIMIT $${listParams.length + 1} OFFSET $${listParams.length + 2}`,
+                [...listParams, limit, offset]
+            ),
+        ]);
+
+        const counts = { all: 0 };
+        for (const s of TICKET_STATUSES) counts[s] = 0;
+        for (const row of countsResult.rows) {
+            if (Object.prototype.hasOwnProperty.call(counts, row.status) && row.status !== 'all') {
+                counts[row.status] = row.count;
+            }
+            counts.all += row.count;
+        }
+
+        success(res, {
+            items: result.rows,
+            pagination: buildMeta(page, limit, countResult.rows[0].total),
+            counts,
+        });
     } catch (err) {
-        respondError(req, res, err);
+        handleError(req, res, err);
     }
 };
 
@@ -88,7 +156,7 @@ const getById = async (req, res) => {
         }
         success(res, result.rows[0]);
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
@@ -100,35 +168,22 @@ const getById = async (req, res) => {
  *     summary: إنشاء بلاغ جديد
  *     security:
  *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [title, customer_name]
- *             properties:
- *               title: { type: string, example: 'انقطاع الإنترنت' }
- *               description: { type: string }
- *               customer_name: { type: string }
- *               customer_phone: { type: string }
- *               customer_address: { type: string }
- *               location_lat: { type: number }
- *               location_lng: { type: number }
- *               priority: { type: string, enum: [low, medium, high, urgent], default: medium }
- *               assigned_to: { type: integer }
  *     responses:
  *       201: { description: تم إنشاء البلاغ }
  */
 const create = async (req, res) => {
     try {
         const { title, description, customer_name, customer_phone, customer_address, location_lat, location_lng, priority, assigned_to, site_id } = req.body;
+        if (assigned_to != null && assigned_to !== '') {
+            await ensureTechnician(assigned_to);
+        }
+        await ensureSite(site_id);
         // UX: إنشاء بلاغ مع تعيين فني مباشرة → الحالة "معيّن" وليس "قيد الانتظار"
         const initialStatus = assigned_to ? 'assigned' : 'pending';
         const result = await query(
             `INSERT INTO tickets (title, description, customer_name, customer_phone, customer_address, location_lat, location_lng, priority, assigned_to, site_id, status, created_by)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-            [title, description, customer_name, customer_phone, customer_address, location_lat, location_lng, priority, assigned_to, site_id || null, initialStatus, req.user?.id]
+            [title, description, customer_name, customer_phone, customer_address, location_lat, location_lng, priority || 'medium', assigned_to || null, site_id || null, initialStatus, req.user?.id]
         );
         const ticket = result.rows[0];
         success(res, ticket, 'تم إنشاء البلاغ بنجاح', 201);
@@ -141,7 +196,7 @@ const create = async (req, res) => {
             });
         }
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
@@ -150,67 +205,66 @@ const create = async (req, res) => {
  * /api/tickets/{id}:
  *   put:
  *     tags: [Tickets]
- *     summary: تحديث بلاغ
+ *     summary: تحديث بلاغ (المدير والدعم فقط)
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - name: id
- *         in: path
- *         required: true
- *         schema: { type: integer }
- *     requestBody:
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               title: { type: string }
- *               description: { type: string }
- *               customer_name: { type: string }
- *               customer_phone: { type: string }
- *               priority: { type: string, enum: [low, medium, high, urgent] }
- *               status: { type: string, enum: [pending, assigned, in_progress, completed, cancelled] }
  *     responses:
  *       200: { description: تم التحديث }
  */
 const update = async (req, res) => {
     try {
         const { id } = req.params;
-        const { title, description, customer_name, customer_phone, priority, status, site_id } = req.body;
-        // BUGFIX: جلب الحالة القديمة قبل التحديث — الكود السابق كان يقارن
-        // ticket.status (الجديدة بعد UPDATE) بـ req.body.status فكانا متساويين
-        // دائماً والإشعار ticket:updated لم يُرسل مطلقاً
+        const allowedFields = ['title', 'description', 'customer_name', 'customer_phone', 'customer_address', 'priority', 'status', 'site_id'];
         const before = await query('SELECT status FROM tickets WHERE id = $1', [id]);
         if (before.rows.length === 0) {
             return error(res, 'البلاغ غير موجود', 404);
         }
         const oldStatus = before.rows[0].status;
+
+        if (req.body.site_id != null) {
+            await ensureSite(req.body.site_id);
+        }
+
+        const updates = [];
+        const params = [];
+        for (const field of allowedFields) {
+            if (req.body[field] !== undefined) {
+                params.push(req.body[field] === '' && field === 'site_id' ? null : req.body[field]);
+                updates.push(`${field} = $${params.length}`);
+            }
+        }
+        if (updates.length === 0) {
+            return error(res, 'لا توجد حقول للتحديث', 400);
+        }
+        // اتساق الطوابع الزمنية مع تغيير الحالة يدوياً من الإدارة
+        if (req.body.status && req.body.status !== oldStatus) {
+            if (req.body.status === 'completed') {
+                updates.push('completed_at = COALESCE(completed_at, NOW())');
+            } else {
+                updates.push('completed_at = NULL');
+            }
+            if (req.body.status === 'in_progress') {
+                updates.push('started_at = COALESCE(started_at, NOW())');
+            }
+        }
+        updates.push('updated_at = NOW()');
+        params.push(id);
         const result = await query(
-            `UPDATE tickets SET
-                title = COALESCE($1, title),
-                description = COALESCE($2, description),
-                customer_name = COALESCE($3, customer_name),
-                customer_phone = COALESCE($4, customer_phone),
-                priority = COALESCE($5, priority),
-                status = COALESCE($6, status),
-                site_id = COALESCE($7, site_id),
-                updated_at = NOW()
-             WHERE id = $8 RETURNING *`,
-            [title, description, customer_name, customer_phone, priority, status, site_id || null, id]
+            `UPDATE tickets SET ${updates.join(', ')} WHERE id = $${params.length} RETURNING *`,
+            params
         );
         const ticket = result.rows[0];
         success(res, ticket, 'تم تحديث البلاغ');
 
         // Emit real-time notification ONLY on actual status change
-        if (req.io && status && status !== oldStatus) {
-            const statusLabels = { pending: 'قيد الانتظار', assigned: 'معين', in_progress: 'قيد التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' };
+        if (req.io && req.body.status && req.body.status !== oldStatus) {
             req.io.to('admin').to('support').emit('ticket:updated', {
-                message: `تم تغيير حالة بلاغ "${ticket.title}" إلى ${statusLabels[status] || status}`,
+                message: `تم تغيير حالة بلاغ "${ticket.title}" إلى ${STATUS_LABELS[req.body.status] || req.body.status}`,
                 data: ticket,
             });
         }
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
@@ -219,14 +273,9 @@ const update = async (req, res) => {
  * /api/tickets/{id}:
  *   delete:
  *     tags: [Tickets]
- *     summary: حذف بلاغ
+ *     summary: حذف بلاغ (المدير فقط)
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - name: id
- *         in: path
- *         required: true
- *         schema: { type: integer }
  *     responses:
  *       200: { description: تم الحذف }
  */
@@ -239,7 +288,7 @@ const deleteAction = async (req, res) => {
         }
         success(res, null, 'تم حذف البلاغ');
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
@@ -251,20 +300,6 @@ const deleteAction = async (req, res) => {
  *     summary: تعيين فني للبلاغ
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - name: id
- *         in: path
- *         required: true
- *         schema: { type: integer }
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [assigned_to]
- *             properties:
- *               assigned_to: { type: integer, description: 'معرف الفني' }
  *     responses:
  *       200: { description: تم التعيين }
  */
@@ -276,13 +311,25 @@ const assign = async (req, res) => {
         if (!assigned_to) {
             return error(res, 'يجب تحديد الفني', 400);
         }
+        await ensureTechnician(assigned_to);
 
+        const existing = await query('SELECT status FROM tickets WHERE id = $1', [id]);
+        if (existing.rows.length === 0) {
+            return error(res, 'البلاغ غير موجود', 404);
+        }
+        if (TERMINAL_STATUSES.includes(existing.rows[0].status)) {
+            return error(res, 'لا يمكن تعيين فني لبلاغ مكتمل أو ملغي', 409);
+        }
+
+        // ATOMIC: شرط الحالة داخل UPDATE يمنع التعيين المتزامن مع إكمال/إلغاء البلاغ
         const result = await query(
-            'UPDATE tickets SET assigned_to = $1, status = $2, started_at = NOW(), updated_at = NOW() WHERE id = $3 RETURNING *',
-            [assigned_to, 'assigned', id]
+            `UPDATE tickets SET assigned_to = $1, status = 'assigned', updated_at = NOW()
+             WHERE id = $2 AND status NOT IN ('completed', 'cancelled')
+             RETURNING *`,
+            [assigned_to, id]
         );
         if (result.rows.length === 0) {
-            return error(res, 'البلاغ غير موجود', 404);
+            return error(res, 'لا يمكن تعيين فني لبلاغ مكتمل أو ملغي', 409);
         }
         const ticket = result.rows[0];
         success(res, ticket, 'تم تعيين الفني');
@@ -295,7 +342,7 @@ const assign = async (req, res) => {
             });
         }
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
@@ -307,11 +354,6 @@ const assign = async (req, res) => {
  *     summary: تبنّي البلاغ — الفني يعيّن نفسه على بلاغ لم يُعيَّن لأحد
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - name: id
- *         in: path
- *         required: true
- *         schema: { type: integer }
  *     responses:
  *       200: { description: تم تبنّي البلاغ وأصبح معيَّناً للفني }
  *       404: { description: البلاغ غير موجود }
@@ -350,7 +392,7 @@ const claim = async (req, res) => {
             });
         }
     } catch (err) {
-        respondError(req, res, err);
+        handleError(req, res, err);
     }
 };
 
@@ -362,11 +404,6 @@ const claim = async (req, res) => {
  *     summary: بدء العمل على البلاغ
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - name: id
- *         in: path
- *         required: true
- *         schema: { type: integer }
  *     responses:
  *       200: { description: تم بدء العمل }
  */
@@ -374,19 +411,30 @@ const start = async (req, res) => {
     try {
         const { id } = req.params;
         // SECURITY: الفني يعمل على بلاغه المعيَّن له فقط — لا بدء عمل على بلاغات الفنيين الآخرين
-        const existing = await query('SELECT assigned_to FROM tickets WHERE id = $1', [id]);
+        const existing = await query('SELECT assigned_to, status FROM tickets WHERE id = $1', [id]);
         if (existing.rows.length === 0) {
             return error(res, 'البلاغ غير موجود', 404);
         }
-        if (existing.rows[0].assigned_to !== req.user.id) {
+        const current = existing.rows[0];
+        if (current.assigned_to !== req.user.id) {
             return error(res, 'هذا البلاغ غير معيَّن لك — تواصل مع المدير', 403);
         }
+        if (TERMINAL_STATUSES.includes(current.status)) {
+            return error(res, 'لا يمكن بدء العمل على بلاغ مكتمل أو ملغي', 409);
+        }
+        if (current.status === 'in_progress') {
+            // Idempotent: نقر مزدوج على "بدء العمل" لا يعطي خطأ ولا يرسل إشعاراً مكرراً
+            const already = await query('SELECT * FROM tickets WHERE id = $1', [id]);
+            return success(res, already.rows[0], 'العمل على البلاغ جارٍ بالفعل');
+        }
         const result = await query(
-            "UPDATE tickets SET status = 'in_progress', started_at = COALESCE(started_at, NOW()), updated_at = NOW() WHERE id = $1 RETURNING *",
+            `UPDATE tickets SET status = 'in_progress', started_at = COALESCE(started_at, NOW()), updated_at = NOW()
+             WHERE id = $1 AND status IN ('pending', 'assigned')
+             RETURNING *`,
             [id]
         );
         if (result.rows.length === 0) {
-            return error(res, 'البلاغ غير موجود', 404);
+            return error(res, 'تعذّر بدء العمل — تغيّرت حالة البلاغ، حدّث الصفحة', 409);
         }
         const ticket = result.rows[0];
         success(res, ticket, 'تم بدء العمل');
@@ -399,7 +447,7 @@ const start = async (req, res) => {
             });
         }
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
@@ -408,21 +456,9 @@ const start = async (req, res) => {
  * /api/tickets/{id}/complete:
  *   post:
  *     tags: [Tickets]
- *     summary: إكمال البلاغ
+ *     summary: إكمال البلاغ مع ملاحظات الإكمال
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - name: id
- *         in: path
- *         required: true
- *         schema: { type: integer }
- *     requestBody:
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               notes: { type: string, description: 'ملاحظات الإكمال' }
  *     responses:
  *       200: { description: تم الإكمال }
  */
@@ -431,20 +467,35 @@ const complete = async (req, res) => {
         const { id } = req.params;
         const { notes } = req.body;
         // SECURITY: الفني يكمل بلاغه المعيَّن له فقط
-        const existing = await query('SELECT assigned_to FROM tickets WHERE id = $1', [id]);
+        const existing = await query('SELECT assigned_to, status FROM tickets WHERE id = $1', [id]);
         if (existing.rows.length === 0) {
             return error(res, 'البلاغ غير موجود', 404);
         }
-        if (existing.rows[0].assigned_to !== req.user.id) {
+        const current = existing.rows[0];
+        if (current.assigned_to !== req.user.id) {
             return error(res, 'هذا البلاغ غير معيَّن لك — تواصل مع المدير', 403);
         }
-        const noteText = notes ? '\n\nملاحظات الإكمال: ' + notes : '';
+        if (current.status === 'completed') {
+            return error(res, 'تم إكمال هذا البلاغ مسبقاً', 409);
+        }
+        if (current.status === 'cancelled') {
+            return error(res, 'لا يمكن إكمال بلاغ ملغي', 409);
+        }
+        if (current.status !== 'in_progress') {
+            return error(res, 'يجب بدء العمل على البلاغ قبل إكماله', 409);
+        }
+        const noteText = typeof notes === 'string' ? notes.trim() : '';
+        // ملاحظات الإتمام في عمودها المستقل — وصف البلاغ الأصلي يبقى كما هو
         const result = await query(
-            "UPDATE tickets SET status = 'completed', completed_at = NOW(), updated_at = NOW(), description = description || $1 WHERE id = $2 RETURNING *",
+            `UPDATE tickets
+             SET status = 'completed', completed_at = NOW(), updated_at = NOW(),
+                 completion_notes = COALESCE(NULLIF($1, ''), completion_notes)
+             WHERE id = $2 AND status = 'in_progress'
+             RETURNING *`,
             [noteText, id]
         );
         if (result.rows.length === 0) {
-            return error(res, 'البلاغ غير موجود', 404);
+            return error(res, 'تعذّر إكمال البلاغ — تغيّرت حالته، حدّث الصفحة', 409);
         }
         const ticket = result.rows[0];
         success(res, ticket, 'تم إكمال البلاغ');
@@ -457,7 +508,7 @@ const complete = async (req, res) => {
             });
         }
     } catch (err) {
-        error(res, err.message, 500);
+        handleError(req, res, err);
     }
 };
 
