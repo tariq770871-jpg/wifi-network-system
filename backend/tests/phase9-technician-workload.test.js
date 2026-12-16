@@ -108,4 +108,80 @@ describe('Technician workload (tickets + maintenance board)', () => {
             await query('DELETE FROM sites WHERE id = ANY($1)', [[siteA.rows[0].id, siteB.rows[0].id]]).catch(() => {});
         }
     }, 20000);
+
+    test('بلاغات الفني المعطّل تبقى في بطاقته (is_active=false) ولا تسقط في حوض «بلا إسناد»', async () => {
+        const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'workinactive' });
+        const inactiveTech = await createAuthenticatedUser({ role: 'technician', prefix: 'workinactive' });
+        const stamp = Date.now();
+
+        // نعطّل الفني بعد إنشائه ثم نُسند بلاغاً مفتوحاً إليه مباشرة (محاكاة بيانات قائمة)
+        await query('UPDATE users SET is_active = false WHERE id = $1', [inactiveTech.id]);
+        const ticket = await query(
+            `INSERT INTO tickets (title, customer_name, status, priority, assigned_to)
+             VALUES ($1, 'عميل معطّل', 'assigned', 'high', $2) RETURNING id`,
+            [`workinactive-${stamp}`, inactiveTech.id]
+        );
+        const ticketId = ticket.rows[0].id;
+
+        try {
+            const res = await request(app)
+                .get('/api/reports/technician-workload')
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(res.status).toBe(200);
+            const data = res.body.data;
+
+            const row = data.technicians.find((t) => t.id === inactiveTech.id);
+            expect(row).toBeDefined();
+            expect(row.is_active).toBe(false);
+            expect(row.open_count).toBe(1);
+            expect(row.tickets.map((t) => t.id)).toContain(ticketId);
+            expect(data.technicians.some((t) => t.id === admin.id)).toBe(false);
+            // ليس في حوض «بلا إسناد» — الحوض للمسند=null فقط
+            expect(data.unassigned.tickets.some((t) => t.id === ticketId)).toBe(false);
+        } finally {
+            await query('DELETE FROM tickets WHERE id = $1', [ticketId]).catch(() => {});
+        }
+    }, 30000);
+
+    test('عدّاد أجهزة الصيانة الحقيقي من COUNT(*) وليس من طول القائمة المحدودة بـ 20', async () => {
+        const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'workmaint' });
+        const stamp = Date.now();
+        const site = await query('INSERT INTO sites (name) VALUES ($1) RETURNING id', [`workmaint-site-${stamp}`]);
+        const siteId = site.rows[0].id;
+        const inserted = await query(
+            `INSERT INTO devices (name, status, site_id, maintenance_at)
+             SELECT $1 || '-' || g, 'offline', $2, NOW() - (g || ' hours')::interval
+             FROM generate_series(1, 22) AS g
+             RETURNING id`,
+            [`workmaint-${stamp}`, siteId]
+        );
+        const ids = inserted.rows.map((r) => r.id);
+
+        try {
+            const res = await request(app)
+                .get(`/api/reports/technician-workload?site_id=${siteId}`)
+                .set('Authorization', `Bearer ${admin.token}`);
+            expect(res.status).toBe(200);
+            const m = res.body.data.maintenance;
+
+            const expected = await query(
+                `SELECT COUNT(*)::int AS total FROM devices d
+                 WHERE d.maintenance_at IS NOT NULL AND d.deleted_at IS NULL
+                   AND COALESCE(d.is_home_device, false) = false
+                   AND (d.site_id = $1 OR d.site_id IS NULL)`,
+                [siteId]
+            );
+            expect(m.count).toBe(expected.rows[0].total);
+            expect(m.count).toBeGreaterThanOrEqual(22);
+            expect(m.devices).toHaveLength(20);
+            expect(m.shown).toBe(20);
+            expect(m.has_more).toBe(true);
+            // الأقدم صيانةً أولاً
+            const stamps = m.devices.map((d) => new Date(d.maintenance_at).getTime());
+            expect(stamps).toEqual([...stamps].sort((a, b) => a - b));
+        } finally {
+            await query('DELETE FROM devices WHERE id = ANY($1)', [ids]).catch(() => {});
+            await query('DELETE FROM sites WHERE id = $1', [siteId]).catch(() => {});
+        }
+    }, 30000);
 });

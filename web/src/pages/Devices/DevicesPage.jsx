@@ -357,6 +357,7 @@ export default function DevicesPage() {
     queryClient.invalidateQueries({ queryKey: ['devices-map'] })
     queryClient.invalidateQueries({ queryKey: ['map-points'] })
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
     queryClient.invalidateQueries({ queryKey: ['network-routes'] })
   }
 

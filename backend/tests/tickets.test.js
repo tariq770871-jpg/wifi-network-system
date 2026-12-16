@@ -1,5 +1,6 @@
 const request = require('supertest');
 const { app } = require('../src/app');
+const { query } = require('../src/shared/db');
 const { createAuthenticatedUser } = require('./helpers/auth');
 
 describe('Tickets API', () => {
@@ -545,5 +546,71 @@ describe('Tickets API', () => {
                 .set('Authorization', `Bearer ${admin.token}`);
             expect(gone.status).toBe(404);
         });
+    });
+
+    // ===== SECURITY: نطاق رؤية الفني — بلاغاته + حوض الانتظار غير المسند فقط =====
+    describe('SECURITY: نطاق البلاغات للفني', () => {
+        test('GET /tickets للفني يعيد بلاغاته + غير المسند قيد الانتظار فقط، ويمنع فتح بلاغ غيره', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'scope' });
+            const techA = await createAuthenticatedUser({ role: 'technician', prefix: 'scope' });
+            const techB = await createAuthenticatedUser({ role: 'technician', prefix: 'scope' });
+            const tag = `نطاق-${Date.now()}`;
+
+            const mk = async (title, extra = {}) => {
+                const res = await request(app)
+                    .post('/api/tickets')
+                    .set('Authorization', `Bearer ${admin.token}`)
+                    .send({ title: `${tag} ${title}`, customer_name: 'عميل النطاق', ...extra });
+                expect(res.status).toBe(201);
+                return res.body.data.id;
+            };
+            const ownId = await mk('ملك الفني', { assigned_to: techA.id });
+            const otherId = await mk('ملك فني آخر', { assigned_to: techB.id });
+            const poolId = await mk('حوض الانتظار');
+            // بلاغ غير مسند لكن حالته ليست pending — لا يظهر في حوض التبنّي
+            const nonPendingPoolId = await mk('غير مسند بحالة أخرى');
+            await request(app)
+                .put(`/api/tickets/${nonPendingPoolId}`)
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ status: 'assigned' });
+
+            try {
+                const list = await request(app)
+                    .get(`/api/tickets?search=${encodeURIComponent(tag)}&limit=100`)
+                    .set('Authorization', `Bearer ${techA.token}`);
+                expect(list.status).toBe(200);
+                const ids = list.body.data.items.map((t) => t.id);
+                expect(ids).toContain(ownId);
+                expect(ids).toContain(poolId);
+                expect(ids).not.toContain(otherId);
+                expect(ids).not.toContain(nonPendingPoolId);
+                expect(list.body.data.pagination.total).toBe(2);
+                expect(list.body.data.counts).toMatchObject({ all: 2, assigned: 1, pending: 1 });
+
+                // التفاصيل: بلاغه 200، حوض الانتظار 200، بلاغ فني آخر 403، وغير المسند بحالة أخرى 403
+                const ownRes = await request(app).get(`/api/tickets/${ownId}`)
+                    .set('Authorization', `Bearer ${techA.token}`);
+                expect(ownRes.status).toBe(200);
+                const poolRes = await request(app).get(`/api/tickets/${poolId}`)
+                    .set('Authorization', `Bearer ${techA.token}`);
+                expect(poolRes.status).toBe(200);
+                const otherRes = await request(app).get(`/api/tickets/${otherId}`)
+                    .set('Authorization', `Bearer ${techA.token}`);
+                expect(otherRes.status).toBe(403);
+                const nonPendingRes = await request(app).get(`/api/tickets/${nonPendingPoolId}`)
+                    .set('Authorization', `Bearer ${techA.token}`);
+                expect(nonPendingRes.status).toBe(403);
+
+                // المدير يرى الكل بلا تقييد
+                const adminList = await request(app)
+                    .get(`/api/tickets?search=${encodeURIComponent(tag)}&limit=100`)
+                    .set('Authorization', `Bearer ${admin.token}`);
+                expect(adminList.body.data.items.map((t) => t.id)).toEqual(
+                    expect.arrayContaining([ownId, otherId, poolId, nonPendingPoolId])
+                );
+            } finally {
+                await query('DELETE FROM tickets WHERE id = ANY($1)', [[ownId, otherId, poolId, nonPendingPoolId]]).catch(() => {});
+            }
+        }, 30000);
     });
 });

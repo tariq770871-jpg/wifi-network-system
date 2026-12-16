@@ -40,4 +40,16 @@ describe('Push notification building for scheduled events', () => {
         expect(pushService.buildNotification('device:offline', { id: 1 }).title).toContain('طفي');
         expect(pushService.buildNotification('device:online', { id: 1 }).title).toContain('عاد');
     });
+
+    test('ticket:created/updated with top-level id open the exact ticket (and never look like a device)', () => {
+        for (const event of ['ticket:created', 'ticket:updated']) {
+            const n = pushService.buildNotification(event, { id: 55, message: 'تحديث', data: { id: 55 } });
+            expect(n.data.url).toBe('/tickets?ticket=55');
+            expect(n.data.ticket_id).toBe(55);
+            expect(n.data.device_id).toBeNull();
+        }
+        const deleted = pushService.buildNotification('ticket:deleted', { id: 55, message: 'حذف' });
+        expect(deleted.data.url).toBe('/tickets');
+        expect(deleted.data.device_id).toBeNull();
+    });
 });

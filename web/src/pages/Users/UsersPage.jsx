@@ -27,6 +27,8 @@ const invalidateUsersSync = (queryClient) => {
   queryClient.invalidateQueries({ queryKey: ['users'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   queryClient.invalidateQueries({ queryKey: ['tickets'] })
+  // تعطيل/تغيير دور فني يغيّر بطاقاته وبادج «غير مفعّل» في لوحة المهام
+  queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
 }
 
 export default function UsersPage() {

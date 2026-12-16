@@ -35,6 +35,7 @@ export default function ReviewPanel({ canDelete = false }) {
       toast.success('تم إخراج الجهاز من المراجعة')
       qc.invalidateQueries({ queryKey: ['devices-review'] })
       qc.invalidateQueries({ queryKey: ['devices'] })
+      qc.invalidateQueries({ queryKey: ['technician-workload'] })
     },
     onError: (err) => toast.error(err?.response?.data?.error || 'فشل تحديث الحالة'),
   })
@@ -52,6 +53,7 @@ export default function ReviewPanel({ canDelete = false }) {
       qc.invalidateQueries({ queryKey: ['devices-review'] })
       qc.invalidateQueries({ queryKey: ['devices'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['technician-workload'] })
     },
     onError: (err) => toast.error(err?.response?.data?.error || err?.message || 'فشل حذف الجهاز'),
   })
@@ -83,6 +85,7 @@ export default function ReviewPanel({ canDelete = false }) {
       qc.invalidateQueries({ queryKey: ['devices-review'] })
       qc.invalidateQueries({ queryKey: ['devices'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['technician-workload'] })
     },
     onError: (err) => toast.error(err?.response?.data?.error || 'فشل الإسناد'),
   })

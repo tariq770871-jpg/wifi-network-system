@@ -1,42 +1,35 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { reportsApi } from '../../services/reports.service'
-import { ticketsApi } from '../../services/tickets.service'
 import { sitesApi } from '../../services/sites.service'
-import TaskCreateModal from './TaskCreateModal'
+import { usersApi } from '../../services/users.service'
+import NewTicketModal from '../../components/NewTicketModal'
 import { useAuthStore } from '../../hooks/useAuth'
+import { STALE } from '../../lib/queryTimes'
+import {
+  TICKET_STATUS_LABELS,
+  TICKET_PRIORITY_LABELS,
+  TICKET_PRIORITY_CHIPS,
+} from '../../lib/ticketLabels'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { CardsSkeleton } from '../../components/Skeleton'
-import { ClipboardList, Wrench, Inbox, UserRound, Plus, Phone } from 'lucide-react'
-import toast from 'react-hot-toast'
-import { formatDate } from '../../utils/formatDate'
+import {
+  ClipboardList, Wrench, Inbox, UserRound, Plus, Phone, RefreshCw, AlertCircle, Loader2, ExternalLink,
+} from 'lucide-react'
+import { formatDate, formatDateTime } from '../../utils/formatDate'
 
-const STATUS_LABELS = {
-  pending: 'قيد الانتظار',
-  assigned: 'مُسندة',
-  in_progress: 'قيد التنفيذ',
-  completed: 'مكتمل',
-  cancelled: 'ملغي',
-}
-
-const PRIORITY_CHIPS = {
-  urgent: 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/20',
-  high: 'bg-orange-50 text-orange-700 ring-orange-600/20 dark:bg-orange-500/10 dark:text-orange-400 dark:ring-orange-500/20',
-  medium: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/20',
-  low: 'bg-gray-100 text-gray-600 ring-gray-500/20 dark:bg-gray-700 dark:text-gray-300 dark:ring-gray-600/40',
-}
-
-const PRIORITY_LABELS = { urgent: 'عاجل', high: 'عالٍ', medium: 'متوسط', low: 'منخفض' }
-
+// العمر هنا محسوب من آخر تحديث للبلاغ (updated_at) وليس من تاريخ الإنشاء
 function formatAge(hours) {
   const h = Number(hours) || 0
-  if (h < 1) return 'الآن'
-  if (h < 24) return `منذ ${Math.floor(h)} ساعة`
-  return `منذ ${Math.floor(h / 24)} يوم`
+  if (h < 1) return 'بلا تحديث منذ أقل من ساعة'
+  if (h < 24) return `بلا تحديث منذ ${Math.floor(h)} ساعة`
+  const days = Math.floor(h / 24)
+  return `بلا تحديث منذ ${days} ${days === 1 ? 'يوم' : 'أيام'}`
 }
 
 function TicketRow({ ticket }) {
+  const lastUpdate = ticket.updated_at || ticket.created_at
   return (
     <Link
       to={`/tickets?ticket=${ticket.id}`}
@@ -45,13 +38,19 @@ function TicketRow({ ticket }) {
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-gray-900 dark:text-white truncate">{ticket.title || `بلاغ #${ticket.id}`}</span>
         <StatusBadge tone={toneForStatus(ticket.status)} className="flex-shrink-0">
-          {STATUS_LABELS[ticket.status] || ticket.status}
+          {TICKET_STATUS_LABELS[ticket.status] || ticket.status}
         </StatusBadge>
       </div>
       <div className="flex items-center gap-2 mt-1.5 flex-wrap text-[11px]">
-        <span className={`inline-flex px-2 py-0.5 rounded-md font-bold ring-1 ${PRIORITY_CHIPS[ticket.priority] || PRIORITY_CHIPS.low}`}>
-          {PRIORITY_LABELS[ticket.priority] || ticket.priority}
+        <span className={`inline-flex px-2 py-0.5 rounded-md font-bold ring-1 ${TICKET_PRIORITY_CHIPS[ticket.priority] || TICKET_PRIORITY_CHIPS.low}`}>
+          {TICKET_PRIORITY_LABELS[ticket.priority] || ticket.priority}
         </span>
+        {ticket.customer_name && (
+          <span className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-300">
+            <UserRound size={11} />
+            {ticket.customer_name}
+          </span>
+        )}
         {ticket.site_name && <span className="text-gray-500 dark:text-gray-400">{ticket.site_name}</span>}
         {ticket.customer_phone && (
           <span className="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400">
@@ -59,7 +58,10 @@ function TicketRow({ ticket }) {
             <span className="tnum" dir="ltr">{ticket.customer_phone}</span>
           </span>
         )}
-        <span className={ticket.stale ? 'text-red-500 dark:text-red-400 font-bold' : 'text-gray-400 dark:text-gray-500'}>
+        <span
+          className={ticket.stale ? 'text-red-500 dark:text-red-400 font-bold' : 'text-gray-400 dark:text-gray-500'}
+          title={lastUpdate ? `آخر تحديث: ${formatDateTime(lastUpdate)}` : undefined}
+        >
           {formatAge(ticket.age_hours)}{ticket.stale ? ' — عالقة' : ''}
         </span>
       </div>
@@ -69,11 +71,11 @@ function TicketRow({ ticket }) {
 
 export default function TechnicianTasksPage() {
   const user = useAuthStore((s) => s.user)
-  const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   // فلتر شبكة خاص باللوحة يبدأ من «كل الشبكات» — لا ترث فلتر المبدّل العام بصمت
   const [boardSiteId, setBoardSiteId] = useState('')
   const isTechnician = user?.role === 'technician'
+  const canManage = user?.role === 'admin' || user?.role === 'support'
   const siteParam = boardSiteId ? { site_id: boardSiteId } : {}
 
   const { data: sitesRaw } = useQuery({
@@ -82,19 +84,17 @@ export default function TechnicianTasksPage() {
   })
   const siteOptions = sitesRaw?.data?.items || sitesRaw?.data || []
 
-  const createMut = useMutation({
-    mutationFn: (payload) => ticketsApi.create(payload),
-    onSuccess: () => {
-      toast.success('تم إنشاء المهمة')
-      setCreateOpen(false)
-      queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-    },
-    onError: (err) => toast.error(err?.response?.data?.error || 'فشل إنشاء المهمة'),
+  // الفنيون النشطون فقط لخيارات الإسناد في نموذج الإنشاء (للمدير/الدعم)
+  const { data: usersRaw } = useQuery({
+    queryKey: ['users'],
+    queryFn: () => usersApi.getAll({ limit: 100 }),
+    enabled: canManage,
+    staleTime: STALE.STATIC,
   })
+  const allUsers = Array.isArray(usersRaw?.data?.items) ? usersRaw.data.items : []
+  const assignableTechnicians = allUsers.filter((u) => u.role === 'technician' && u.is_active !== false)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['technician-workload', boardSiteId],
     queryFn: () => reportsApi.getTechnicianWorkload(siteParam),
   })
@@ -102,7 +102,9 @@ export default function TechnicianTasksPage() {
   const workload = data?.data || null
   const technicians = workload?.technicians || []
   const unassigned = workload?.unassigned || { open_count: 0, tickets: [] }
-  const maintenance = workload?.maintenance || { count: 0, devices: [] }
+  const maintenance = workload?.maintenance || { count: 0, shown: 0, has_more: false, devices: [] }
+  // مهلة «عالقة» تُقرأ من الخادم ولا تُثبَّت في الواجهة
+  const staleHours = Number(workload?.stale_hours) || 48
 
   const totalOpen = technicians.reduce((a, t) => a + t.open_count, 0) + unassigned.open_count
   const totalStale = technicians.reduce((a, t) => a + t.stale_count, 0)
@@ -111,7 +113,7 @@ export default function TechnicianTasksPage() {
   const summary = [
     { label: 'مهام مفتوحة', value: totalOpen },
     { label: 'قيد التنفيذ', value: totalInProgress },
-    { label: 'عالقة (48 ساعة+)', value: totalStale },
+    { label: `عالقة (بلا تحديث ${staleHours} ساعة+)`, value: totalStale },
     { label: 'أجهزة بصيانة', value: maintenance.count },
   ]
 
@@ -119,33 +121,50 @@ export default function TechnicianTasksPage() {
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-          <ClipboardList size={24} className="text-primary" />
-          {isTechnician ? 'مهامي' : 'جدول مهام الفنيين'}
-        </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          {isTechnician
-            ? 'بلاغاتك المسندة مرتبة حسب الأولوية والأقدمية — اضغط أي مهمة لفتحها'
-            : 'بلاغات مفتوحة مجمّعة لكل فني (بالأولوية والأقدمية) + حوض بلا إسناد وأجهزة صيانة — اضغط أي مهمة لفتحها'}
-        </p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+            <ClipboardList size={24} className="text-primary" />
+            {isTechnician ? 'مهامي' : 'جدول مهام الفنيين'}
+          </h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            {isTechnician
+              ? 'بلاغاتك المسندة مرتبة حسب الأولوية والأقدمية — اضغط أي مهمة لفتحها'
+              : 'بلاغات مفتوحة مجمّعة لكل فني (بالأولوية والأقدمية) + حوض بلا إسناد وأجهزة صيانة — اضغط أي مهمة لفتحها'}
+          </p>
+          <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+            آخر تحديث للبيانات: {workload?.generated_at ? formatDateTime(workload.generated_at) : '—'}
+          </p>
         </div>
-        <select
-          value={boardSiteId}
-          onChange={(e) => setBoardSiteId(e.target.value)}
-          aria-label="تصفية اللوحة بالشبكة"
-          className="px-3 py-2.5 rounded-xl text-sm border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent"
-        >
-          <option value="">كل الشبكات</option>
-          {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
-        </select>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium"
-        >
-          <Plus size={16} />
-          إنشاء مهمة
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={boardSiteId}
+            onChange={(e) => setBoardSiteId(e.target.value)}
+            aria-label="تصفية اللوحة بالشبكة"
+            className="px-3 py-2.5 rounded-xl text-sm border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent"
+          >
+            <option value="">كل الشبكات</option>
+            {siteOptions.map((s) => <option key={s.id} value={String(s.id)}>{s.name || `شبكة ${s.id}`}</option>)}
+          </select>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            aria-label="تحديث اللوحة"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+          >
+            {isFetching ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+            تحديث
+          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="btn btn-success flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium"
+            >
+              <Plus size={16} />
+              إنشاء مهمة
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -157,17 +176,40 @@ export default function TechnicianTasksPage() {
         ))}
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <div className="card p-8 text-center space-y-3" role="alert">
+          <AlertCircle className="mx-auto text-red-500 dark:text-red-400" size={28} />
+          <p className="text-sm font-semibold text-gray-900 dark:text-white">تعذّر جلب جدول المهام</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {error?.response?.data?.error || 'حدث خطأ أثناء الاتصال بالخادم'}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+          >
+            {isFetching ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : isLoading ? (
         <CardsSkeleton count={3} />
       ) : (
         <>
           {!isTechnician && unassigned.open_count > 0 && (
             <section className="card overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-amber-100 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-500/5 flex items-center gap-2">
+              <div className="px-5 py-3.5 border-b border-amber-100 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-500/5 flex items-center gap-2 flex-wrap">
                 <Inbox size={16} className="text-amber-600 dark:text-amber-400" />
                 <h2 className="font-bold text-sm text-gray-900 dark:text-white">بلاغات بلا إسناد</h2>
                 <span className="text-xs tnum text-amber-600 dark:text-amber-400 font-bold">({unassigned.open_count})</span>
-                <span className="text-[11px] text-gray-400">— تُسند من صفحة البلاغات</span>
+                <Link
+                  to="/tickets?status=pending"
+                  className="text-[11px] font-semibold text-primary hover:underline ms-auto inline-flex items-center gap-1"
+                >
+                  تُسند من صفحة البلاغات
+                  <ExternalLink size={11} />
+                </Link>
               </div>
               <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-2">
                 {unassigned.tickets.map((t) => <TicketRow key={t.id} ticket={t} />)}
@@ -188,11 +230,22 @@ export default function TechnicianTasksPage() {
                       {tech.full_name?.[0] || <UserRound size={16} />}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="font-bold text-sm text-gray-900 dark:text-white truncate">{tech.full_name}</div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-bold text-sm text-gray-900 dark:text-white truncate">{tech.full_name}</span>
+                        {tech.is_active === false && (
+                          <StatusBadge tone="warning" size="sm">غير مفعّل</StatusBadge>
+                        )}
+                      </div>
                       <div className="text-[11px] text-gray-400 dark:text-gray-500 truncate" dir="ltr" style={{ textAlign: 'right' }}>@{tech.username}</div>
+                      {tech.oldest_open_at && (
+                        <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5" title="أقدم آخر تحديث بين المهام المفتوحة لهذا الفني">
+                          أقدم تحديث للمهام: {formatDate(tech.oldest_open_at)}
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
                       <StatusBadge tone={tech.stale_count > 0 ? 'danger' : 'success'}>{tech.open_count} مفتوحة</StatusBadge>
+                      {tech.in_progress > 0 && <StatusBadge tone="info">{tech.in_progress} قيد التنفيذ</StatusBadge>}
                       {tech.stale_count > 0 && <StatusBadge tone="warning">{tech.stale_count} عالقة</StatusBadge>}
                     </div>
                   </div>
@@ -210,10 +263,20 @@ export default function TechnicianTasksPage() {
 
           {maintenance.count > 0 && (
             <section className="card overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-gray-100 dark:border-gray-700/50 flex items-center gap-2">
+              <div className="px-5 py-3.5 border-b border-gray-100 dark:border-gray-700/50 flex items-center gap-2 flex-wrap">
                 <Wrench size={16} className="text-amber-600 dark:text-amber-400" />
                 <h2 className="font-bold text-sm text-gray-900 dark:text-white">أجهزة قيد الصيانة</h2>
-                <span className="text-xs tnum text-gray-400">({maintenance.count})</span>
+                <span className="text-xs tnum text-gray-400">
+                  ({maintenance.count})
+                  {maintenance.has_more ? ` — يظهر ${maintenance.shown} فقط` : ''}
+                </span>
+                <Link
+                  to="/devices?device_filter=maintenance_today"
+                  className="text-xs font-semibold text-primary hover:underline ms-auto inline-flex items-center gap-1"
+                >
+                  كل أجهزة الصيانة
+                  <ExternalLink size={12} />
+                </Link>
               </div>
               <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-2">
                 {maintenance.devices.map((d) => (
@@ -234,19 +297,21 @@ export default function TechnicianTasksPage() {
                   </Link>
                 ))}
               </div>
+              {maintenance.has_more && (
+                <div className="px-5 pb-4 text-[11px] text-gray-500 dark:text-gray-400">
+                  يُعرض أقدم {maintenance.shown} جهاز من أصل {maintenance.count} — عرض الكل من صفحة الأجهزة.
+                </div>
+              )}
             </section>
           )}
         </>
       )}
 
       {createOpen && (
-        <TaskCreateModal
-          technicians={technicians}
-          currentUser={user}
+        <NewTicketModal
+          technicians={assignableTechnicians}
           defaultSiteId={boardSiteId}
-          saving={createMut.isPending}
           onClose={() => setCreateOpen(false)}
-          onSubmit={(payload) => createMut.mutate(payload)}
         />
       )}
     </div>

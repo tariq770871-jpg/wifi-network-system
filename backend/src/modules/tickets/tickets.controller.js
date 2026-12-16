@@ -39,6 +39,14 @@ const ensureSite = async (siteId) => {
     }
 };
 
+// إشعار تحديث البلاغ: الإدارة/الدعم + الفني المعيَّن فقط (غرفة المستخدم الشخصية)
+const emitTicketUpdated = (io, ticket, message) => {
+    if (!io || !ticket) return;
+    let channel = io.to('admin').to('support');
+    if (ticket.assigned_to != null) channel = channel.to(`user:${ticket.assigned_to}`);
+    channel.emit('ticket:updated', { id: ticket.id, message, data: ticket });
+};
+
 /**
  * @swagger
  * /api/tickets:
@@ -73,6 +81,11 @@ const getAll = async (req, res) => {
         if (req.query.site_id) {
             baseParams.push(Number(req.query.site_id));
             baseConditions.push(`(t.site_id = $${baseParams.length} OR t.site_id IS NULL)`);
+        }
+        // SECURITY: الفني يرى بلاغاته + حوض الانتظار غير المسند فقط (لتمكين التبنّي)
+        if (req.user.role === 'technician') {
+            baseParams.push(req.user.id);
+            baseConditions.push(`(t.assigned_to = $${baseParams.length} OR (t.assigned_to IS NULL AND t.status = 'pending'))`);
         }
 
         // شروط القائمة = القاعدة + فلتر الحالة
@@ -154,7 +167,14 @@ const getById = async (req, res) => {
         if (result.rows.length === 0) {
             return error(res, 'البلاغ غير موجود', 404);
         }
-        success(res, result.rows[0]);
+        const ticket = result.rows[0];
+        // SECURITY: الفني لا يفتح إلا بلاغه أو بلاغ انتظار غير مسند (قابل للتبنّي)
+        if (req.user.role === 'technician'
+            && ticket.assigned_to !== req.user.id
+            && !(ticket.assigned_to == null && ticket.status === 'pending')) {
+            return error(res, 'ليس لديك صلاحية الوصول إلى هذا البلاغ', 403);
+        }
+        success(res, ticket);
     } catch (err) {
         handleError(req, res, err);
     }
@@ -188,9 +208,14 @@ const create = async (req, res) => {
         const ticket = result.rows[0];
         success(res, ticket, 'تم إنشاء البلاغ بنجاح', 201);
 
-        // Emit real-time notification — الفنيون أيضاً: يرون البلاغ فوراً وينطلقون للإصلاح
+        // Emit real-time notification — البلاغ غير المسند يصل لكل الفنيين (للتبنّي)،
+        // والبلاغ المسند يصل للفني المعيَّن فقط عبر غرفته الشخصية (خصوصية بيانات العملاء)
         if (req.io) {
-            req.io.to('admin').to('support').to('technician').emit('ticket:created', {
+            let channel = req.io.to('admin').to('support');
+            if (ticket.assigned_to != null) channel = channel.to(`user:${ticket.assigned_to}`);
+            else if (ticket.status === 'pending') channel = channel.to('technician');
+            channel.emit('ticket:created', {
+                id: ticket.id,
                 message: `بلاغ جديد: ${ticket.title} — العميل: ${ticket.customer_name}`,
                 data: ticket,
             });
@@ -256,13 +281,15 @@ const update = async (req, res) => {
         const ticket = result.rows[0];
         success(res, ticket, 'تم تحديث البلاغ');
 
-        // Emit real-time notification ONLY on actual status change
-        if (req.io && req.body.status && req.body.status !== oldStatus) {
-            req.io.to('admin').to('support').emit('ticket:updated', {
-                message: `تم تغيير حالة بلاغ "${ticket.title}" إلى ${STATUS_LABELS[req.body.status] || req.body.status}`,
-                data: ticket,
-            });
-        }
+        // Emit real-time notification — أي تعديل (حالة/أولوية/بيانات) يحدّث اللوحات المفتوحة
+        const statusChanged = req.body.status && req.body.status !== oldStatus;
+        emitTicketUpdated(
+            req.io,
+            ticket,
+            statusChanged
+                ? `تم تغيير حالة بلاغ "${ticket.title}" إلى ${STATUS_LABELS[req.body.status] || req.body.status}`
+                : `تم تحديث البلاغ: ${ticket.title}`
+        );
     } catch (err) {
         handleError(req, res, err);
     }
@@ -286,7 +313,17 @@ const deleteAction = async (req, res) => {
         if (result.rows.length === 0) {
             return error(res, 'البلاغ غير موجود', 404);
         }
+        const ticket = result.rows[0];
         success(res, null, 'تم حذف البلاغ');
+        // إخطار اللوحات المفتوحة كي لا تبقى المهمة المحذوفة ظاهرة في جدول المهام
+        if (req.io) {
+            let channel = req.io.to('admin').to('support');
+            if (ticket.assigned_to != null) channel = channel.to(`user:${ticket.assigned_to}`);
+            channel.emit('ticket:deleted', {
+                id: ticket.id,
+                message: `تم حذف البلاغ: ${ticket.title}`,
+            });
+        }
     } catch (err) {
         handleError(req, res, err);
     }
@@ -335,12 +372,7 @@ const assign = async (req, res) => {
         success(res, ticket, 'تم تعيين الفني');
 
         // Emit real-time notification
-        if (req.io) {
-            req.io.to('admin').to('support').emit('ticket:updated', {
-                message: `تم تعيين فني للبلاغ: ${ticket.title}`,
-                data: ticket,
-            });
-        }
+        emitTicketUpdated(req.io, ticket, `تم تعيين فني للبلاغ: ${ticket.title}`);
     } catch (err) {
         handleError(req, res, err);
     }
@@ -385,12 +417,7 @@ const claim = async (req, res) => {
         success(res, ticket, 'تم تبنّي البلاغ — أصبح معيَّناً لك');
 
         // Emit real-time notification — الإدارة والدعم يريان من تبنّى البلاغ فوراً
-        if (req.io) {
-            req.io.to('admin').to('support').emit('ticket:updated', {
-                message: `الفني ${req.user.full_name || req.user.username} تبنّى البلاغ: ${ticket.title}`,
-                data: ticket,
-            });
-        }
+        emitTicketUpdated(req.io, ticket, `الفني ${req.user.full_name || req.user.username} تبنّى البلاغ: ${ticket.title}`);
     } catch (err) {
         handleError(req, res, err);
     }
@@ -440,12 +467,7 @@ const start = async (req, res) => {
         success(res, ticket, 'تم بدء العمل');
 
         // Emit real-time notification
-        if (req.io) {
-            req.io.to('admin').to('support').emit('ticket:updated', {
-                message: `بدأ العمل على البلاغ: ${ticket.title}`,
-                data: ticket,
-            });
-        }
+        emitTicketUpdated(req.io, ticket, `بدأ العمل على البلاغ: ${ticket.title}`);
     } catch (err) {
         handleError(req, res, err);
     }
@@ -501,12 +523,7 @@ const complete = async (req, res) => {
         success(res, ticket, 'تم إكمال البلاغ');
 
         // Emit real-time notification
-        if (req.io) {
-            req.io.to('admin').to('support').emit('ticket:updated', {
-                message: `تم إكمال البلاغ: ${ticket.title}`,
-                data: ticket,
-            });
-        }
+        emitTicketUpdated(req.io, ticket, `تم إكمال البلاغ: ${ticket.title}`);
     } catch (err) {
         handleError(req, res, err);
     }

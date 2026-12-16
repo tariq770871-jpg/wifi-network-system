@@ -110,7 +110,12 @@ async function sendToRoles(roles, payload) {
 
 /** تحويل حدث Socket إلى إشعار Push يحمل معرّف الجهاز ورابطه المباشر */
 function buildNotification(event, payload = {}) {
-    const deviceId = payload.device_id ?? payload.id ?? null;
+    // أحداث البلاغات ترسل المعرّف في id (أو data.id) — لا نعتبره device_id
+    const isTicketEvent = String(event).startsWith('ticket:');
+    const ticketId = isTicketEvent
+        ? (payload.ticket_id ?? payload.id ?? payload.data?.id ?? null)
+        : (payload.ticket_id ?? null);
+    const deviceId = payload.device_id ?? (isTicketEvent ? null : (payload.id ?? null));
     const routeId = payload.route_id ?? null;
     const name = payload.name || '';
     const message = payload.message || '';
@@ -141,7 +146,7 @@ function buildNotification(event, payload = {}) {
         url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
     } else if (event === 'ticket:stale') {
         title = 'تذكرة عالقة بدون حركة';
-        url = payload.ticket_id != null ? `/tickets?ticket=${payload.ticket_id}` : '/tickets';
+        url = ticketId != null ? `/tickets?ticket=${ticketId}` : '/tickets';
     } else if (event === 'router:down') {
         title = 'راوتر لا يستجيب';
         url = deviceId != null ? `/devices?device=${deviceId}` : '/devices';
@@ -171,9 +176,10 @@ function buildNotification(event, payload = {}) {
         } else {
             url = routeId != null ? `/network-routes?route=${routeId}` : '/network-routes';
         }
-    } else if (event === 'ticket:created' || event === 'ticket:updated') {
-        title = event === 'ticket:created' ? 'تذكرة دعم جديدة' : 'تحديث على تذكرة دعم';
-        url = payload.ticket_id != null ? `/tickets?ticket=${payload.ticket_id}` : '/tickets';
+    } else if (event === 'ticket:created' || event === 'ticket:updated' || event === 'ticket:deleted') {
+        title = event === 'ticket:created' ? 'تذكرة دعم جديدة'
+            : event === 'ticket:deleted' ? 'حُذفت تذكرة دعم' : 'تحديث على تذكرة دعم';
+        url = ticketId != null && event !== 'ticket:deleted' ? `/tickets?ticket=${ticketId}` : '/tickets';
     }
 
     return {
@@ -181,10 +187,11 @@ function buildNotification(event, payload = {}) {
         body: body || title,
         icon: '/icon-192.png',
         badge: '/icon-192.png',
-        tag: `wifi-${event}-${deviceId ?? routeId ?? ''}`,
+        tag: `wifi-${event}-${ticketId ?? deviceId ?? routeId ?? ''}`,
         renotify: true,
         data: {
             event,
+            ticket_id: ticketId != null ? Number(ticketId) : null,
             device_id: deviceId != null ? Number(deviceId) : null,
             route_id: routeId != null ? Number(routeId) : null,
             name,

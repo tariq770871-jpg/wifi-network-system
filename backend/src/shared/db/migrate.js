@@ -217,6 +217,10 @@ const migrations = [
     `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS completion_notes TEXT`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL`,
     `CREATE INDEX IF NOT EXISTS tickets_site_idx ON tickets (site_id)`,
+    // فهارس لوحة مهام الفنيين والبلاغات: الحالة، الإسناد، آخر تحديث، وأجهزة الصيانة
+    `CREATE INDEX IF NOT EXISTS tickets_status_idx ON tickets (status)`,
+    `CREATE INDEX IF NOT EXISTS tickets_assigned_to_idx ON tickets (assigned_to)`,
+    `CREATE INDEX IF NOT EXISTS tickets_updated_at_idx ON tickets (updated_at)`,
     `CREATE INDEX IF NOT EXISTS devices_site_idx ON devices (site_id)`,
     `CREATE INDEX IF NOT EXISTS devices_site_status_idx ON devices (site_id, status)`,
 
@@ -404,6 +408,8 @@ const migrations = [
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS offline_since TIMESTAMPTZ`,
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS maintenance_at TIMESTAMPTZ`,
     `CREATE INDEX IF NOT EXISTS devices_offline_since_idx ON devices (offline_since)`,
+    // فهرس لوحة مهام الفنيين (أجهزة الصيانة) — بعد التأكد من وجود العمود
+    `CREATE INDEX IF NOT EXISTS devices_maintenance_at_idx ON devices (maintenance_at) WHERE maintenance_at IS NOT NULL`,
     // ─── FEATURE: تصنيف "جهاز منزلي" (مستثنى من الصيانة الميدانية) ───
     // يبقى الجهاز ظاهراً في قائمة الأجهزة، لكنه يختفي من مرشحي الصيانة.
     `ALTER TABLE devices ADD COLUMN IF NOT EXISTS is_home_device BOOLEAN NOT NULL DEFAULT false`,

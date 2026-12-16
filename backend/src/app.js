@@ -17,6 +17,7 @@ const { i18n } = require('./shared/i18n');
 const { runMigrationsOnBoot, migrationState } = require('./shared/db/migrate');
 const { startSchedulers, getSchedulerHeartbeat } = require('./shared/services/scheduler.service');
 const { setIo } = require('./shared/realtime');
+const { query } = require('./shared/db');
 
 const errorHandler = require('./shared/middleware/errorHandler');
 const docsAuth = require('./shared/middleware/docs-auth');
@@ -118,7 +119,7 @@ setIo(io);
 
 // SECURITY: مصادقة إلزامية على مصافحة Socket.IO — لا اتصالات مجهولة
 // يقبل: handshake.auth.token أو ترويسة Authorization أو كوكي الجلسة HttpOnly
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   try {
     const bearer = (socket.handshake.headers?.authorization || '').replace(/^Bearer\s+/i, '');
     let cookieToken = null;
@@ -130,7 +131,11 @@ io.use((socket, next) => {
     const token = socket.handshake.auth?.token || bearer || cookieToken;
     if (!token) return next(new Error('unauthorized'));
     const payload = jwt.verify(token, config.jwt.secret);
-    socket.data.user = { userId: payload.userId, username: payload.username, role: payload.role };
+    // SECURITY: نتحقق من المستخدم ودوره وحالته من قاعدة البيانات (لا نثق بغرف JWT القديمة)
+    const result = await query('SELECT id, username, role, is_active FROM users WHERE id = $1', [payload.userId]);
+    const user = result.rows[0];
+    if (!user || user.is_active === false) return next(new Error('unauthorized'));
+    socket.data.user = { userId: user.id, username: user.username, role: user.role };
     next();
   } catch {
     next(new Error('unauthorized'));
@@ -145,7 +150,9 @@ app.use((req, res, next) => {
 
 // Socket.IO connection handling
 io.on('connection', (socket) => {
-  const { role } = socket.data.user || {};
+  const { role, userId } = socket.data.user || {};
+  // غرفة المستخدم الشخصية: تسمح بإشعار الفني المعيَّن ببلاغه دون بثّه لبقية الفنيين
+  if (userId != null) socket.join(`user:${userId}`);
 
   socket.on('join_room', (room) => {
     // SECURITY: يُسمح بالانضمام لغرفة دوره فقط — لا انتحال غرف admin/support
@@ -210,7 +217,6 @@ app.use(morgan(':id :method :url :status :res[content-length] - :response-time m
 }));
 
 // Health check: يتضمن فحص قاعدة البيانات
-const { query } = require('./shared/db');
 app.get('/health', async (req, res) => {
     let db = 'ok';
     let schema = 'unknown';

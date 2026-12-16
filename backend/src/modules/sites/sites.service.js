@@ -12,15 +12,30 @@ const { query } = require('../../shared/db');
 const { parsePagination, buildMeta } = require('../../shared/utils/pagination');
 const mikrotik = require('../devices/mikrotik.service');
 
-/** لا تُعرض كلمة المرور المشفّرة في أي استجابة — فقط علم يفيد بوجودها */
-function sanitizeSite(row) {
+/**
+ * تعقيم استجابة الشبكة:
+ * - لا تُعرض كلمة المرور المشفّرة ولا مجزّئ توكن الدفع لأي دور.
+ * - الفني لا يرى بيانات ربط MikroTik الداخلية (المضيف/المستخدم/المنفذ) ولا ملاحظات الإدارة.
+ */
+function sanitizeSite(row, role = 'admin') {
     if (!row) return null;
-    const { mikrotik_password_encrypted, ...safe } = row;
-    return { ...safe, mikrotik_has_password: !!mikrotik_password_encrypted };
+    const safe = { ...row };
+    delete safe.mikrotik_password_encrypted;
+    delete safe.discovery_push_token_hash;
+    safe.mikrotik_has_password = !!row.mikrotik_password_encrypted;
+    if (role === 'technician') {
+        delete safe.mikrotik_host;
+        delete safe.mikrotik_port;
+        delete safe.mikrotik_username;
+        delete safe.mikrotik_mode;
+        delete safe.mikrotik_has_password;
+        delete safe.notes;
+    }
+    return safe;
 }
 
 /** قائمة الشبكات مع عدد البلاغات والأجهزة المرتبطة بكل شبكة */
-async function listSites(queryParams = {}) {
+async function listSites(queryParams = {}, role = 'admin') {
     const { page, limit, offset } = parsePagination(queryParams, 500);
     const conditions = [];
     const params = [];
@@ -53,13 +68,13 @@ async function listSites(queryParams = {}) {
         [...params, limit, offset]
     );
     return {
-        items: result.rows.map(sanitizeSite),
+        items: result.rows.map((row) => sanitizeSite(row, role)),
         pagination: buildMeta(page, limit, countResult.rows[0].total),
     };
 }
 
 /** جلب شبكة واحدة */
-async function getSite(id) {
+async function getSite(id, role = 'admin') {
     const result = await query(
         `SELECT s.*, u.full_name AS created_by_username,
                 (SELECT COUNT(*)::int FROM tickets t WHERE t.site_id = s.id) AS tickets_count,
@@ -69,7 +84,7 @@ async function getSite(id) {
          WHERE s.id = $1`,
         [id]
     );
-    return sanitizeSite(result.rows[0]);
+    return sanitizeSite(result.rows[0], role);
 }
 
 /** إنشاء شبكة مع ربط MikroTik اختياري */

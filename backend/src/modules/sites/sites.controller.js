@@ -7,7 +7,7 @@ const sitesService = require('./sites.service');
 /** GET /api/sites — القائمة مع عدادات البلاغات والأجهزة */
 const listSites = async (req, res) => {
     try {
-        const sites = await sitesService.listSites(req.query);
+        const sites = await sitesService.listSites(req.query, req.user.role);
         success(res, sites, 'تم جلب قائمة الشبكات');
     } catch (err) {
         respondError(req, res, err);
@@ -17,7 +17,7 @@ const listSites = async (req, res) => {
 /** GET /api/sites/:id */
 const getSite = async (req, res) => {
     try {
-        const site = await sitesService.getSite(req.params.id);
+        const site = await sitesService.getSite(req.params.id, req.user.role);
         if (!site) return error(res, 'الشبكة غير موجودة', 404);
         success(res, site, 'تم جلب الشبكة');
     } catch (err) {
@@ -57,7 +57,7 @@ const updateSite = async (req, res) => {
             return error(res, 'اسم الشبكة مطلوب', 400);
         }
         if (req.body.mikrotik_enabled === true) {
-            const current = await sitesService.getSite(req.params.id);
+            const current = await sitesService.getSite(req.params.id, 'admin');
             if (!current) return error(res, 'الشبكة غير موجودة', 404);
             const host = req.body.mikrotik_host !== undefined ? req.body.mikrotik_host : current.mikrotik_host;
             if (!String(host || '').trim()) {

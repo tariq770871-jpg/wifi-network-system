@@ -1,5 +1,6 @@
 const { query } = require('../../shared/db');
 const { success, error, respondError } = require('../../shared/utils/response');
+const logger = require('../../shared/utils/logger');
 const { buildReportData } = require('./reports.service');
 const scheduledReports = require('./scheduled-reports.service');
 
@@ -232,7 +233,9 @@ const buildReport = async (req, res) => {
         });
         success(res, out);
     } catch (err) {
-        error(res, err.message, 500);
+        // SECURITY: أخطاء البناء الداخلية لا تُسرَّب للعميل — تُسجَّل وتُرسل رسالة عامة
+        logger.error('Report build error', { requestId: req.id, message: err.message, code: err.code });
+        return error(res, 'تعذّر بناء التقرير — حاول مجدداً', 500);
     }
 };
 
@@ -245,10 +248,20 @@ const getTechnicianWorkload = async (req, res) => {
         const staleHours = parseInt(process.env.STALE_TICKET_HOURS, 10) || 48;
         const isTechnician = req.user.role === 'technician';
 
+        // الفني: نفسه فقط. المدير/الدعم: كل الفنيين النشطين + أي مستخدم ما زالت له
+        // بلاغات مفتوحة (فني معطّل أو تغيّر دوره) حتى لا تختفي بلاغاته داخل حوض «بلا إسناد»
+        const techWhere = isTechnician
+            ? 'u.id = $1'
+            : `((u.role = 'technician' AND u.is_active = true)
+                OR u.id IN (
+                    SELECT DISTINCT t.assigned_to FROM tickets t
+                    WHERE t.assigned_to IS NOT NULL AND t.status IN ('pending', 'assigned', 'in_progress')
+                ))`;
         const techRows = (await query(
-            `SELECT id, full_name, username FROM users
-             WHERE role = 'technician' AND ${isTechnician ? 'id = $1' : 'is_active = true'}
-             ORDER BY full_name`,
+            `SELECT u.id, u.full_name, u.username, u.role, (u.is_active IS NOT FALSE) AS is_active
+             FROM users u
+             WHERE ${techWhere}
+             ORDER BY (u.is_active IS NOT FALSE) DESC, u.full_name`,
             isTechnician ? [req.user.id] : []
         )).rows;
 
@@ -257,6 +270,7 @@ const getTechnicianWorkload = async (req, res) => {
         if (siteId) { ticketParams.push(siteId); ticketWhere += ` AND (t.site_id = $${ticketParams.length} OR t.site_id IS NULL)`; }
         if (isTechnician) { ticketParams.push(req.user.id); ticketWhere += ` AND t.assigned_to = $${ticketParams.length}`; }
 
+        // لا حدّ صامت هنا: اللوحة تعرض كل البلاغات المفتوحة في النطاق المحدد
         const ticketRows = (await query(
             `SELECT t.id, t.title, t.status, t.priority, t.customer_name, t.customer_phone, t.assigned_to, t.site_id,
                     s.name AS site_name, t.created_at, t.updated_at,
@@ -265,8 +279,7 @@ const getTechnicianWorkload = async (req, res) => {
              LEFT JOIN sites s ON s.id = t.site_id
              WHERE ${ticketWhere}
              ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
-                      COALESCE(t.updated_at, t.created_at) ASC
-             LIMIT 500`,
+                      COALESCE(t.updated_at, t.created_at) ASC`,
             ticketParams
         )).rows;
 
@@ -290,6 +303,8 @@ const getTechnicianWorkload = async (req, res) => {
                 id: tech.id,
                 full_name: tech.full_name,
                 username: tech.username,
+                role: tech.role,
+                is_active: tech.is_active !== false,
                 open_count: 0,
                 in_progress: 0,
                 stale_count: 0,
@@ -300,14 +315,20 @@ const getTechnicianWorkload = async (req, res) => {
         const unassigned = { open_count: 0, tickets: [] };
         for (const row of ticketRows) {
             const ticket = shapeTicket(row);
-            const bucket = row.assigned_to != null ? byTechnician.get(row.assigned_to) : null;
-            if (bucket) {
-                bucket.tickets.push(ticket);
-                bucket.open_count += 1;
-                if (ticket.status === 'in_progress') bucket.in_progress += 1;
-                if (ticket.stale) bucket.stale_count += 1;
-                const stamp = row.updated_at || row.created_at;
-                if (stamp && (!bucket.oldest_open_at || new Date(stamp) < new Date(bucket.oldest_open_at))) bucket.oldest_open_at = stamp;
+            if (row.assigned_to != null) {
+                const bucket = byTechnician.get(row.assigned_to);
+                if (bucket) {
+                    bucket.tickets.push(ticket);
+                    bucket.open_count += 1;
+                    if (ticket.status === 'in_progress') bucket.in_progress += 1;
+                    if (ticket.stale) bucket.stale_count += 1;
+                    const stamp = row.updated_at || row.created_at;
+                    if (stamp && (!bucket.oldest_open_at || new Date(stamp) < new Date(bucket.oldest_open_at))) bucket.oldest_open_at = stamp;
+                } else if (!isTechnician) {
+                    // حالة نادرة (مرجع مستخدم مفقود): لا نخفي البلاغ — يظهر في حوض بلا إسناد
+                    unassigned.tickets.push(ticket);
+                    unassigned.open_count += 1;
+                }
             } else if (!isTechnician) {
                 unassigned.tickets.push(ticket);
                 unassigned.open_count += 1;
@@ -317,25 +338,38 @@ const getTechnicianWorkload = async (req, res) => {
         const maintParams = [];
         let maintWhere = `d.maintenance_at IS NOT NULL AND d.deleted_at IS NULL AND COALESCE(d.is_home_device, false) = false`;
         if (siteId) { maintParams.push(siteId); maintWhere += ` AND (d.site_id = $${maintParams.length} OR d.site_id IS NULL)`; }
-        const maintRows = (await query(
-            `SELECT d.id, d.name, d.ip_address, d.maintenance_at, s.name AS site_name, r.name AS route_name
-             FROM devices d
-             LEFT JOIN sites s ON s.id = d.site_id
-             LEFT JOIN network_routes r ON r.id = d.route_id
-             WHERE ${maintWhere}
-             ORDER BY d.maintenance_at ASC LIMIT 20`,
-            maintParams
-        )).rows;
+        // العدد الحقيقي من COUNT(*) وليس من طول القائمة المحدودة بـ 20
+        const [maintCountResult, maintRowsResult] = await Promise.all([
+            query(`SELECT COUNT(*)::int AS total FROM devices d WHERE ${maintWhere}`, maintParams),
+            query(
+                `SELECT d.id, d.name, d.ip_address, d.maintenance_at, s.name AS site_name, r.name AS route_name
+                 FROM devices d
+                 LEFT JOIN sites s ON s.id = d.site_id
+                 LEFT JOIN network_routes r ON r.id = d.route_id
+                 WHERE ${maintWhere}
+                 ORDER BY d.maintenance_at ASC, d.id ASC LIMIT 20`,
+                maintParams
+            ),
+        ]);
+        const maintRows = maintRowsResult.rows;
+        const maintenanceTotal = maintCountResult.rows[0].total;
 
         success(res, {
             generated_at: new Date().toISOString(),
             stale_hours: staleHours,
             technicians: [...byTechnician.values()],
             unassigned,
-            maintenance: { count: maintRows.length, devices: maintRows },
+            maintenance: {
+                count: maintenanceTotal,
+                shown: maintRows.length,
+                has_more: maintenanceTotal > maintRows.length,
+                devices: maintRows,
+            },
         });
     } catch (err) {
-        error(res, err.message, 500);
+        // SECURITY: لا تُسرَّب تفاصيل أخطاء قاعدة البيانات للعميل
+        logger.error('Technician workload error', { requestId: req.id, message: err.message, code: err.code });
+        return error(res, 'تعذّر جلب جدول المهام — حاول مجدداً', 500);
     }
 };
 

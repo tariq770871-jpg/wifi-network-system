@@ -344,4 +344,73 @@ describe('Sites API — الشبكات/المواقع', () => {
             expect(mikrotik.testConnection).not.toHaveBeenCalled();
         });
     });
+
+    describe('SECURITY: تعقيم استجابة الشبكات حسب الدور', () => {
+        test('الفني لا يرى بيانات MikroTik الداخلية ولا الملاحظات ولا مجزّئ التوكن', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'sitesec' });
+            const tech = await createAuthenticatedUser({ role: 'technician', prefix: 'sitesec' });
+            const created = await request(app)
+                .post('/api/sites')
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({
+                    name: `شبكة تعقيم ${Date.now()}`,
+                    location: 'صنعاء',
+                    notes: 'ملاحظة إدارية داخلية لا تظهر للفني',
+                    mikrotik_enabled: true,
+                    mikrotik_host: '10.9.8.7',
+                    mikrotik_port: 8728,
+                    mikrotik_username: 'monitor',
+                    mikrotik_password: 'SecretPass123',
+                });
+            expect(created.status).toBe(201);
+            const siteId = created.body.data.id;
+            await query(
+                `UPDATE sites SET discovery_push_token_hash = 'hashed-push-token-secret' WHERE id = $1`,
+                [siteId]
+            );
+
+            try {
+                // المدير: يرى بيانات الربط الإدارية لكن ليس كلمة المرور المشفّرة ولا مجزّئ التوكن
+                const adminList = await request(app)
+                    .get('/api/sites?include_inactive=true&limit=500')
+                    .set('Authorization', `Bearer ${admin.token}`);
+                expect(adminList.status).toBe(200);
+                const adminRow = adminList.body.data.items.find((s) => s.id === siteId);
+                expect(adminRow).toBeDefined();
+                expect(adminRow.mikrotik_host).toBe('10.9.8.7');
+                expect(adminRow.mikrotik_username).toBe('monitor');
+                expect(adminRow.discovery_push_token_hash).toBeUndefined();
+                expect(adminRow.mikrotik_password_encrypted).toBeUndefined();
+                expect(adminRow.mikrotik_has_password).toBe(true);
+
+                // الفني: الحد الأدنى فقط — لا مضيف/مستخدم/منفذ/وضع ولا ملاحظات ولا توكن
+                const techList = await request(app)
+                    .get('/api/sites?limit=500')
+                    .set('Authorization', `Bearer ${tech.token}`);
+                expect(techList.status).toBe(200);
+                const techRow = techList.body.data.items.find((s) => s.id === siteId);
+                expect(techRow).toBeDefined();
+                expect(techRow.name).toBe(adminRow.name);
+                expect(techRow.mikrotik_host).toBeUndefined();
+                expect(techRow.mikrotik_port).toBeUndefined();
+                expect(techRow.mikrotik_username).toBeUndefined();
+                expect(techRow.mikrotik_mode).toBeUndefined();
+                expect(techRow.notes).toBeUndefined();
+                expect(techRow.discovery_push_token_hash).toBeUndefined();
+                expect(techRow.mikrotik_password_encrypted).toBeUndefined();
+                expect(techRow.mikrotik_has_password).toBeUndefined();
+
+                // نفس التعقيم على المسار الفردي GET /sites/:id
+                const techOne = await request(app)
+                    .get(`/api/sites/${siteId}`)
+                    .set('Authorization', `Bearer ${tech.token}`);
+                expect(techOne.status).toBe(200);
+                expect(techOne.body.data.mikrotik_host).toBeUndefined();
+                expect(techOne.body.data.notes).toBeUndefined();
+                expect(techOne.body.data.discovery_push_token_hash).toBeUndefined();
+            } finally {
+                await query('DELETE FROM sites WHERE id = $1', [siteId]).catch(() => {});
+            }
+        });
+    });
 });

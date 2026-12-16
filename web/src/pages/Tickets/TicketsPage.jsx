@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ticketsApi } from '../../services/tickets.service'
 import { usersApi } from '../../services/users.service'
@@ -7,22 +7,24 @@ import { sitesApi } from '../../services/sites.service'
 import { useAuthStore } from '../../hooks/useAuth'
 import { useSiteStore } from '../../hooks/useSiteStore'
 import { STALE } from '../../lib/queryTimes'
+import { TICKET_STATUS_LABELS as statusLabels, TICKET_PRIORITY_CONFIG as priorityConfig } from '../../lib/ticketLabels'
+import NewTicketModal from '../../components/NewTicketModal'
 import StatusBadge, { toneForStatus } from '../../components/StatusBadge'
 import { TableSkeleton } from '../../components/Skeleton'
 import EmptyState from '../../components/EmptyState'
 import {
   Search, Filter, Ticket, Inbox, Loader2, UserCheck, Plus, X, Play, CheckCircle2, AlertCircle,
-  Network, Eye, Pencil, Trash2, Save, ChevronRight, ChevronLeft, MapPin, MessageSquareText,
+  Network, Eye, Pencil, Trash2, Save, ChevronRight, ChevronLeft, MapPin, MessageSquareText, RefreshCw,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 const PAGE_SIZE = 20
-const statusLabels = { pending: 'قيد الانتظار', assigned: 'معين', in_progress: 'قيد التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' }
-const priorityConfig = {
-  low: { label: 'منخفض', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
-  medium: { label: 'متوسط', color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-500/10' },
-  high: { label: 'عالي', color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-50 dark:bg-orange-500/10' },
-  urgent: { label: 'عاجل', color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-500/10' },
+
+// إبطال موحّد لكل ما يتأثر بتغيير بلاغ: القائمة، الداشبورد، ولوحة مهام الفنيين
+const invalidateTicketViews = (queryClient) => {
+  queryClient.invalidateQueries({ queryKey: ['tickets'] })
+  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
 }
 
 const formatDateTime = (value) => {
@@ -35,183 +37,16 @@ const formatDateTime = (value) => {
 const fieldClass = 'input-field w-full px-4 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-gray-400'
 const labelClass = 'block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5'
 
-// ===== نموذج إضافة بلاغ جديد — للمدير والدعم الفني فقط =====
-function NewTicketModal({ technicians, defaultSiteId, onClose }) {
-  const queryClient = useQueryClient()
-  const [form, setForm] = useState({
-    title: '',
-    customer_name: '',
-    customer_phone: '',
-    customer_address: '',
-    description: '',
-    priority: 'medium',
-    assigned_to: '',
-    // FEATURE: الشبكة تُسبق مختارة تلقائياً إن كان المبدّل أعلى الشاشة على شبكة محددة
-    site_id: defaultSiteId && defaultSiteId !== 'all' ? String(defaultSiteId) : '',
-  })
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
-
-  // FEATURE: قائمة الشبكات لنموذج البلاغ
-  const { data: sitesRaw } = useQuery({ queryKey: ['sites'], queryFn: () => sitesApi.getAll() })
-  const sites = Array.isArray(sitesRaw?.data?.items) ? sitesRaw.data.items : []
-
-  const createMutation = useMutation({
-    mutationFn: (data) => ticketsApi.create(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      toast.success('تم إنشاء البلاغ بنجاح — أصبح مرئياً للفنيين')
-      onClose()
-    },
-    onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ أثناء إنشاء البلاغ'),
-  })
-
-  const submit = (e) => {
-    e.preventDefault()
-    if (!form.title.trim()) return toast.error('عنوان البلاغ مطلوب')
-    if (!form.customer_name.trim()) return toast.error('اسم العميل مطلوب')
-    createMutation.mutate({
-      ...form,
-      assigned_to: form.assigned_to ? Number(form.assigned_to) : undefined,
-      site_id: form.site_id ? Number(form.site_id) : undefined,
-    })
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50 modal-backdrop" onClick={onClose} />
-      <div className="relative card w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in-scale" role="dialog" aria-modal="true" aria-label="إضافة بلاغ جديد">
-        {/* رأس النافذة */}
-        <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700/50 sticky top-0 bg-white dark:bg-gray-800 rounded-t-2xl">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl gradient-primary flex items-center justify-center">
-              <Ticket size={18} className="text-white" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">بلاغ جديد</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">سيظهر فوراً للفنيين للانطلاق للإصلاح</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors" aria-label="إغلاق">
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* النموذج */}
-        <form onSubmit={submit} className="p-5 space-y-4">
-          <div>
-            <label htmlFor="new-ticket-title" className={labelClass}>عنوان البلاغ *</label>
-            <input
-              id="new-ticket-title"
-              type="text" value={form.title} onChange={set('title')} maxLength={200}
-              placeholder="مثال: انقطاع الإنترنت في منطقة..."
-              className={fieldClass}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="new-ticket-customer" className={labelClass}>اسم العميل *</label>
-              <input
-                id="new-ticket-customer"
-                type="text" value={form.customer_name} onChange={set('customer_name')} maxLength={100}
-                placeholder="اسم صاحب البلاغ"
-                className={fieldClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="new-ticket-phone" className={labelClass}>هاتف العميل</label>
-              <input
-                id="new-ticket-phone"
-                type="tel" value={form.customer_phone} onChange={set('customer_phone')} maxLength={20}
-                placeholder="05xxxxxxxx" dir="ltr"
-                className={`${fieldClass} text-right`}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="new-ticket-address" className={labelClass}>عنوان العميل</label>
-            <input
-              id="new-ticket-address"
-              type="text" value={form.customer_address} onChange={set('customer_address')} maxLength={255}
-              placeholder="المدينة / الحي / وصف الموقع"
-              className={fieldClass}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="new-ticket-description" className={labelClass}>وصف الخلل</label>
-            <textarea
-              id="new-ticket-description"
-              value={form.description} onChange={set('description')} rows={3} maxLength={5000}
-              placeholder="تفاصيل المشكلة كما وردت من العميل..."
-              className={`${fieldClass} resize-none`}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="new-ticket-priority" className={labelClass}>الأولوية</label>
-              <select
-                id="new-ticket-priority"
-                value={form.priority} onChange={set('priority')}
-                className={`${fieldClass} cursor-pointer`}
-              >
-                {Object.entries(priorityConfig).map(([key, p]) => (<option key={key} value={key}>{p.label}</option>))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="new-ticket-assignee" className={labelClass}>تعيين فني (اختياري)</label>
-              <select
-                id="new-ticket-assignee"
-                value={form.assigned_to} onChange={set('assigned_to')}
-                className={`${fieldClass} cursor-pointer`}
-              >
-                <option value="">بدون تعيين — لاحقاً</option>
-                {technicians.map((t) => (<option key={t.id} value={t.id}>{t.full_name}</option>))}
-              </select>
-            </div>
-          </div>
-
-          {/* FEATURE: اختيار الشبكة — ربط البلاغ بشبكة/موقع محدد */}
-          <div>
-            <label htmlFor="new-ticket-site" className={labelClass}>الشبكة (اختياري)</label>
-            <select
-              id="new-ticket-site"
-              value={form.site_id} onChange={set('site_id')}
-              className={`${fieldClass} cursor-pointer`}
-            >
-              <option value="">بدون شبكة</option>
-              {sites.map((s) => (<option key={s.id} value={String(s.id)}>{s.name}</option>))}
-            </select>
-          </div>
-
-          {/* أزرار الحفظ */}
-          <div className="flex gap-3 pt-2">
-            <button
-              type="submit" disabled={createMutation.isPending}
-              className="flex-1 gradient-primary text-white py-2.5 rounded-xl text-sm font-semibold shadow-md shadow-primary/20 hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {createMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-              إنشاء البلاغ
-            </button>
-            <button
-              type="button" onClick={onClose}
-              className="px-6 py-2.5 rounded-xl text-sm font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
-            >
-              إلغاء
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}
-
 // ===== نافذة ملاحظات الإكمال — الفني يكتب ملاحظاته قبل إغلاق البلاغ =====
 function CompleteTicketModal({ ticket, isPending, onClose, onSubmit }) {
   const [notes, setNotes] = useState('')
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !isPending) onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isPending, onClose])
   const submit = (e) => {
     e.preventDefault()
     onSubmit(notes)
@@ -283,15 +118,24 @@ function TicketDetailModal({ ticketId, canManage, isAdmin, onClose }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [form, setForm] = useState(null)
 
-  const { data, isLoading } = useQuery({
+  // لا نعيد المحاولة تلقائياً على أخطاء 4xx (403/404) حتى تظهر حالة الخطأ مع زر إعادة المحاولة فوراً
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['ticket', ticketId],
     queryFn: () => ticketsApi.getById(ticketId),
+    retry: (failureCount, err) => {
+      const status = err?.response?.status
+      if (status && status >= 400 && status < 500) return false
+      return failureCount < 1
+    },
   })
   const ticket = data?.data
+  const loadError = (isError || (!isLoading && !ticket))
+    ? (error?.response?.data?.error || 'تعذّر تحميل تفاصيل البلاغ')
+    : null
 
   const { data: sitesRaw } = useQuery({
-    queryKey: ['sites'],
-    queryFn: () => sitesApi.getAll(),
+    queryKey: ['sites', 'all'],
+    queryFn: () => sitesApi.getAll({ limit: 500 }),
     enabled: canManage,
   })
   const sites = Array.isArray(sitesRaw?.data?.items) ? sitesRaw.data.items : []
@@ -299,8 +143,7 @@ function TicketDetailModal({ ticketId, canManage, isAdmin, onClose }) {
   const updateMutation = useMutation({
     mutationFn: (payload) => ticketsApi.update(ticketId, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(queryClient)
       queryClient.invalidateQueries({ queryKey: ['ticket', ticketId] })
       toast.success('تم تحديث البلاغ')
       setEditing(false)
@@ -311,14 +154,25 @@ function TicketDetailModal({ ticketId, canManage, isAdmin, onClose }) {
   const deleteMutation = useMutation({
     mutationFn: () => ticketsApi.delete(ticketId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(queryClient)
       queryClient.removeQueries({ queryKey: ['ticket', ticketId] })
       toast.success('تم حذف البلاغ')
       onClose()
     },
     onError: (err) => toast.error(err.response?.data?.error || 'تعذّر حذف البلاغ'),
   })
+
+  // إغلاق بمفتاح Escape: في وضع التعديل يُلغى التعديل، وفي العرض تُغلق النافذة
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (updateMutation.isPending || deleteMutation.isPending) return
+      if (editing) setEditing(false)
+      else onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [editing, updateMutation.isPending, deleteMutation.isPending, onClose])
 
   const startEdit = () => {
     if (!ticket) return
@@ -378,9 +232,23 @@ function TicketDetailModal({ ticketId, canManage, isAdmin, onClose }) {
         </div>
 
         <div className="p-5 overflow-y-auto">
-          {isLoading || !ticket ? (
+          {isLoading ? (
             <div className="py-10 flex items-center justify-center text-gray-400">
               <Loader2 className="animate-spin" size={22} />
+            </div>
+          ) : loadError ? (
+            <div className="py-8 text-center space-y-3" role="alert">
+              <AlertCircle className="mx-auto text-red-500 dark:text-red-400" size={26} />
+              <p className="text-sm font-medium text-gray-900 dark:text-white">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                {isFetching ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+                إعادة المحاولة
+              </button>
             </div>
           ) : editing ? (
             <form onSubmit={submitEdit} className="space-y-4">
@@ -510,7 +378,7 @@ function TicketDetailModal({ ticketId, canManage, isAdmin, onClose }) {
           )}
         </div>
 
-        {!editing && ticket && (
+        {!editing && ticket && !loadError && (
           <div className="p-4 border-t border-gray-100 dark:border-gray-700/50 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {canManage && (
@@ -563,15 +431,34 @@ export default function TicketsPage() {
   const [selectedTicketId, setSelectedTicketId] = useState(null)
   const [completingTicket, setCompletingTicket] = useState(null)
 
-  // FEATURE: رابط عميق من بطاقات الداشبورد (?status=pending) يفتح القائمة مبدئيًا بحالة البلاغ المطلوبة
+  // روابط عميقة: ?status=pending يفلتر القائمة، و?ticket=ID يفتح نافذة تفاصيل البلاغ مباشرة
+  // (تأتي من إشعارات Push ونتائج البحث ولوحة مهام الفنيين وبطاقات الداشبورد)
   const location = useLocation()
+  const navigate = useNavigate()
   useEffect(() => {
-    const s = new URLSearchParams(location.search).get('status')
+    const params = new URLSearchParams(location.search)
+    const s = params.get('status')
     if (s && ['pending', 'assigned', 'in_progress', 'completed', 'cancelled'].includes(s)) {
       setStatusFilter(s)
       setPage(1)
     }
+    const ticketParam = params.get('ticket')
+    const ticketId = Number(ticketParam)
+    if (ticketParam && Number.isInteger(ticketId) && ticketId > 0) {
+      setSelectedTicketId(ticketId)
+    }
   }, [location.search])
+
+  // إغلاق نافذة التفاصيل مع تنظيف ?ticket من العنوان حتى لا يعيد الرابط فتحها عند التحديث
+  const closeSelectedTicket = () => {
+    setSelectedTicketId(null)
+    const params = new URLSearchParams(location.search)
+    if (params.has('ticket')) {
+      params.delete('ticket')
+      const qs = params.toString()
+      navigate(`/tickets${qs ? `?${qs}` : ''}`, { replace: true })
+    }
+  }
 
   // البحث الخادمي بمهلة قصيرة — لا نرسل طلباً مع كل ضغطة مفتاح
   useEffect(() => {
@@ -613,7 +500,8 @@ export default function TicketsPage() {
 
   const { data: usersRaw } = useQuery({
     queryKey: ['users'],
-    queryFn: usersApi.getAll,
+    // الحد الأقصى لقائمة المستخدمين حتى لا يُقتطع بعض الفنيين من قائمة الإسناد
+    queryFn: () => usersApi.getAll({ limit: 100 }),
     enabled: canManage,
     // قائمة الفنيين للإسناد ثابتة نسبياً — 5 دقائق (تُبطل فوراً عند أي تعديل مستخدمين)
     staleTime: STALE.STATIC,
@@ -622,8 +510,7 @@ export default function TicketsPage() {
   const assignMutation = useMutation({
     mutationFn: ({ id, technicianId }) => ticketsApi.assign(id, technicianId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(queryClient)
       toast.success('تم تعيين الفني بنجاح')
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ'),
@@ -633,8 +520,7 @@ export default function TicketsPage() {
   const claimMutation = useMutation({
     mutationFn: (id) => ticketsApi.claim(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(queryClient)
       toast.success('تم تبنّي البلاغ — أصبح معيَّناً لك')
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ'),
@@ -643,8 +529,7 @@ export default function TicketsPage() {
   const startMutation = useMutation({
     mutationFn: (id) => ticketsApi.start(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(queryClient)
       toast.success('تم بدء العمل على البلاغ')
     },
     onError: (err) => toast.error(err.response?.data?.error || 'حدث خطأ'),
@@ -653,8 +538,7 @@ export default function TicketsPage() {
   const completeMutation = useMutation({
     mutationFn: ({ id, notes }) => ticketsApi.complete(id, notes),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(queryClient)
       toast.success('تم إكمال البلاغ — أحسنت!')
       setCompletingTicket(null)
     },
@@ -1044,7 +928,7 @@ export default function TicketsPage() {
           ticketId={selectedTicketId}
           canManage={canManage}
           isAdmin={isAdmin}
-          onClose={() => setSelectedTicketId(null)}
+          onClose={closeSelectedTicket}
         />
       )}
 

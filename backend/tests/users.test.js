@@ -499,4 +499,32 @@ describe('Users API', () => {
             expect(badSource.status).toBe(400);
         });
     });
+
+    // ===== SECURITY: الحساب المعطّل يفقد الوصول فوراً ولا يستطيع تسجيل الدخول =====
+    describe('SECURITY: فحص is_active عند المصادقة والدخول', () => {
+        test('تعطيل المستخدم يُبطل رمزه الحالي (401) ويمنع تسجيل دخول جديد (403)', async () => {
+            const admin = await createAuthenticatedUser({ role: 'admin', prefix: 'deact' });
+            const victim = await createAuthenticatedUser({ role: 'technician', prefix: 'deact' });
+
+            const disabled = await request(app)
+                .put(`/api/users/${victim.id}`)
+                .set('Authorization', `Bearer ${admin.token}`)
+                .send({ is_active: false });
+            expect(disabled.status).toBe(200);
+            expect(disabled.body.data.is_active).toBe(false);
+
+            const withOldToken = await request(app)
+                .get('/api/tickets')
+                .set('Authorization', `Bearer ${victim.token}`);
+            expect(withOldToken.status).toBe(401);
+            expect(withOldToken.body.success).toBe(false);
+
+            const login = await request(app)
+                .post('/api/auth/login')
+                .send({ username: victim.username, password: 'secret123' });
+            expect(login.status).toBe(403);
+            expect(login.body.success).toBe(false);
+            expect(login.body.error).toContain('غير مفعّل');
+        });
+    });
 });

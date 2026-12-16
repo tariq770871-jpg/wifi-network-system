@@ -320,6 +320,7 @@ export default function Layout() {
       const interval = setInterval(() => {
         queryClient.invalidateQueries({ queryKey: ['tickets'] })
         queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+        queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
         queryClient.invalidateQueries({ queryKey: ['devices'] })
         queryClient.invalidateQueries({ queryKey: ['devices-map'] })
         queryClient.invalidateQueries({ queryKey: ['map-points'] })
@@ -340,22 +341,42 @@ export default function Layout() {
         queryClient.invalidateQueries({ queryKey: ['devices'] })
         queryClient.invalidateQueries({ queryKey: ['devices-map'] })
         queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+        // تغيّر حالة الأجهزة (صيانة/طفي) ينعكس على قائمة أجهزة الصيانة في لوحة المهام
+        queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
         queryClient.invalidateQueries({ queryKey: ['network-routes'] })
       }, 3000)
+    }
+
+    const invalidateTicketViews = (event) => {
+      queryClient.invalidateQueries({ queryKey: ['tickets'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['technician-workload'] })
+      if (event?.id != null) {
+        queryClient.invalidateQueries({ queryKey: ['ticket', event.id] })
+      }
     }
 
     const onTicketCreated = (event) => {
       toast.success(event.message, { position: 'top-left', duration: TOAST_MS })
       addNotification(event.message, event?.id != null ? `/tickets?ticket=${event.id}` : '/tickets')
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(event)
     }
 
     const onTicketUpdated = (event) => {
       toast.success(event.message, { position: 'top-left', duration: TOAST_MS })
       addNotification(event.message, event?.id != null ? `/tickets?ticket=${event.id}` : '/tickets')
-      queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateTicketViews(event)
+    }
+
+    // حذف بلاغ (مدير) — يختفي فوراً من جدول المهام والبلاغات المفتوحة
+    const onTicketDeleted = (event) => {
+      const message = event?.message || 'تم حذف البلاغ'
+      toast.success(message, { position: 'top-left', duration: TOAST_MS })
+      addNotification(message, '/tickets')
+      invalidateTicketViews(event)
+      if (event?.id != null) {
+        queryClient.removeQueries({ queryKey: ['ticket', event.id] })
+      }
     }
 
     // FEATURE: إشعارات الأجهزة — إضافة جهاز / جهاز طفي (من اكتشاف MikroTik)
@@ -404,6 +425,7 @@ export default function Layout() {
 
     socket.on('ticket:created', onTicketCreated)
     socket.on('ticket:updated', onTicketUpdated)
+    socket.on('ticket:deleted', onTicketDeleted)
     socket.on('device:created', onDeviceEvent)
     socket.on('device:offline', onDeviceEvent)
     socket.on('device:online', onDeviceEvent)
@@ -414,6 +436,7 @@ export default function Layout() {
     return () => {
       socket.off('ticket:created', onTicketCreated)
       socket.off('ticket:updated', onTicketUpdated)
+      socket.off('ticket:deleted', onTicketDeleted)
       socket.off('device:created', onDeviceEvent)
       socket.off('device:offline', onDeviceEvent)
       socket.off('device:online', onDeviceEvent)

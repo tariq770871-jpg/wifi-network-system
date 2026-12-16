@@ -52,13 +52,14 @@ export default function GlobalSearch() {
   })
   const ticketsQ = useQuery({
     queryKey: ['global-search', 'tickets', term],
-    queryFn: () => ticketsApi.getAll({ limit: 100 }),
+    // بحث خادمي مباشر بحد 3 نتائج بدل جلب 100 بلاغ وتصفيتها في المتصفح
+    queryFn: () => ticketsApi.getAll({ search: term, limit: 3 }),
     enabled: ready,
     staleTime: 30000,
   })
   const sitesQ = useQuery({
-    queryKey: ['sites'],
-    queryFn: () => sitesApi.getAll(),
+    queryKey: ['sites', 'all'],
+    queryFn: () => sitesApi.getAll({ limit: 500 }),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -67,9 +68,7 @@ export default function GlobalSearch() {
   const devices = items(devicesQ.data).slice(0, 3)
   const users = canUsers ? items(usersQ.data).slice(0, 3) : []
   const sites = items(sitesQ.data).filter((s) => `${s.name} ${s.location || ''}`.toLowerCase().includes(term.toLowerCase())).slice(0, 3)
-  const allTickets = items(ticketsQ.data)
-  const tickets = allTickets.filter((t) => [t.title, t.customer_name, t.description, t.id]
-    .some((v) => String(v ?? '').toLowerCase().includes(term.toLowerCase()))).slice(0, 3)
+  const tickets = items(ticketsQ.data).slice(0, 3)
   const total = devices.length + users.length + sites.length + tickets.length
   const loading = ready && (devicesQ.isFetching || (canUsers && usersQ.isFetching) || ticketsQ.isFetching)
   const showPanel = focused && text.trim().length > 0
@@ -160,7 +159,7 @@ export default function GlobalSearch() {
                 ))}
                 {tickets.length > 0 && <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-gray-400">البلاغات</div>}
                 {tickets.map((t) => (
-                  <button key={t.id} type="button" className={rowCls} onClick={() => go('/tickets')}>
+                  <button key={t.id} type="button" className={rowCls} onClick={() => go(`/tickets?ticket=${t.id}`)}>
                     <span className={badgeCls}><Ticket size={15} /></span>
                     <span className="flex-1 min-w-0 truncate">{t.title || t.customer_name || `بلاغ #${t.id}`}</span>
                   </button>
