@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ticketsApi } from '../../services/tickets.service'
 import { usersApi } from '../../services/users.service'
@@ -189,6 +190,12 @@ function NewTicketModal({ technicians, defaultSiteId, onClose }) {
 export default function TicketsPage() {
   const [filter, setFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  // FEATURE: رابط عميق من بطاقات الداشبورد (?status=pending) يفتح القائمة مبدئيًا بحالة البلاغ المطلوبة
+  const location = useLocation()
+  useEffect(() => {
+    const s = new URLSearchParams(location.search).get('status')
+    if (s && ['pending', 'assigned', 'in_progress', 'completed', 'cancelled'].includes(s)) setStatusFilter(s)
+  }, [location.search])
   const [showNewModal, setShowNewModal] = useState(false)
   const queryClient = useQueryClient()
   const { user } = useAuthStore()

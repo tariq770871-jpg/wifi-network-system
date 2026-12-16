@@ -167,6 +167,9 @@ export default function DevicesPage() {
     const filterFromUrl = params.get('device_filter')
     const allowedDeviceFilters = new Set(['active','offline_24h','offline_gt_24h','offline_today','maintenance_today','home_devices','external_devices','installed_this_month','pending_approval','duplicates'])
     if (filterFromUrl && allowedDeviceFilters.has(filterFromUrl)) setDeviceFilter(filterFromUrl)
+    // FEATURE: روابط بطاقات الداشبورد (?status=online/offline) تُفعّل فلتر الحالة مباشرة
+    const statusFromUrl = params.get('status')
+    if (statusFromUrl === 'online' || statusFromUrl === 'offline') setStatusFilter(statusFromUrl)
     // FEATURE: الضغط على مسار في صفحة المسارات يفتح أجهزته مع فلتر المسار جاهزاً
     const routeId = params.get('route_id')
     if (routeId === 'none' || /^\d+$/.test(routeId || '')) setRouteFilter(routeId)

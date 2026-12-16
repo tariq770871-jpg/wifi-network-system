@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 
 // FEATURE: بطاقة إحصائية قابلة للنقر للانتقال السريع للتبويب المرتبط (إن وُجد to)
-export default function StatCard({ title, value, icon: Icon, color = 'blue', index = 0, to }) {
+export default function StatCard({ title, value, icon: Icon, color = 'blue', index = 0, to, barPercent }) {
   const configs = {
     blue: {
       gradient: 'gradient-blue',
@@ -50,16 +50,18 @@ export default function StatCard({ title, value, icon: Icon, color = 'blue', ind
       <div className="flex items-start justify-between">
         <div className="space-y-2">
           <p className="text-[11px] sm:text-sm font-medium text-gray-500 dark:text-gray-400">{title}</p>
-          <p className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white tracking-tight">{value}</p>
+          <p className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white tracking-tight">{typeof value === 'number' ? value.toLocaleString('en-US') : value}</p>
         </div>
         <div className={`${configs[color]?.gradient || cfg.gradient} p-2 sm:p-3 rounded-xl shadow-md text-white group-hover:scale-105 transition-transform duration-300`}>
           <Icon size={18} className="sm:w-[22px] sm:h-[22px]" />
         </div>
       </div>
-      {/* Subtle accent bar */}
-      <div className={`mt-2.5 sm:mt-4 h-1 rounded-full ${cfg.bg}`}>
-        <div className={`h-full rounded-full ${cfg.gradient} w-2/3 opacity-60 group-hover:w-full group-hover:opacity-100 transition-all duration-500`} />
-      </div>
+      {/* شريط نسبة حقيقية اختياري — بلا قيمة لا يظهر أي شريط زخرفي مضلل */}
+      {typeof barPercent === 'number' && (
+        <div className={`mt-2.5 sm:mt-4 h-1 rounded-full ${cfg.bg}`}>
+          <div className={`h-full rounded-full ${cfg.gradient} opacity-80 transition-all duration-500`} style={{ width: `${Math.max(0, Math.min(100, barPercent))}%` }} />
+        </div>
+      )}
     </Wrapper>
   )
 }

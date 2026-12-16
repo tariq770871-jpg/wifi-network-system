@@ -71,6 +71,15 @@ export default function MapPointsPage() {
     }
   }, [location.state, navigate])
 
+  // FEATURE: رابط بطاقة الداشبورد (?status=pending) يفتح قائمة الانتظار مبدئيًا
+  useEffect(() => {
+    const s = new URLSearchParams(location.search).get('status')
+    if (['pending', 'approved', 'rejected'].includes(s || '')) {
+      setFilter(s)
+      setShowPending(true)
+    }
+  }, [location.search])
+
   // جسر آمن بين popup الخريطة وتنقل React Router (داخل leaflet popup لا يصل سياق الراوتر بسهولة)
   useEffect(() => {
     window.__openDeviceDetails = (id) => navigate('/devices', { state: { focusDeviceId: id } })

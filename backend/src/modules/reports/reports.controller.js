@@ -52,7 +52,8 @@ const getDashboardStats = async (req, res) => {
             SELECT
                 COUNT(*) as total,
                 COUNT(CASE WHEN is_active THEN 1 END) as active,
-                COUNT(CASE WHEN tracking_enabled THEN 1 END) as tracking
+                COUNT(CASE WHEN tracking_enabled THEN 1 END) as tracking_enabled,
+                (SELECT COUNT(DISTINCT user_id)::int FROM tracking_logs WHERE created_at >= NOW() - INTERVAL '5 minutes') as tracking
             FROM users
             WHERE role = 'technician'
         `);
@@ -94,7 +95,7 @@ const getDashboardStats = async (req, res) => {
                 COUNT(*)::int AS total,
                 COUNT(CASE WHEN status = 'online' THEN 1 END)::int AS online,
                 COUNT(CASE WHEN status = 'offline' THEN 1 END)::int AS offline,
-                COUNT(CASE WHEN maintenance_at IS NOT NULL THEN 1 END)::int AS maintenance,
+                COUNT(CASE WHEN maintenance_at IS NOT NULL AND COALESCE(is_home_device, false) = false THEN 1 END)::int AS maintenance,
                 COUNT(CASE WHEN location_lat IS NOT NULL AND location_lng IS NOT NULL THEN 1 END)::int AS with_location,
                 COUNT(CASE WHEN is_mikrotik_linked THEN 1 END)::int AS mikrotik_linked,
                 COUNT(CASE WHEN d.installed_at >= date_trunc('month', CURRENT_TIMESTAMP)
@@ -108,8 +109,9 @@ const getDashboardStats = async (req, res) => {
         const mapPointsStats = await query(`
             SELECT status, COUNT(*)::int AS count
             FROM map_points
+            ${siteId ? 'WHERE site_id = $1' : ''}
             GROUP BY status
-        `);
+        `, ticketsParams);
 
         success(res, {
             tickets: ticketsStats.rows,
@@ -136,7 +138,26 @@ const getDashboardStats = async (req, res) => {
                   ${siteId ? 'AND d.site_id = $1' : ''}
                 ORDER BY COALESCE(d.offline_since, d.last_seen) DESC NULLS LAST
                 LIMIT 8
-            `, ticketsParams)).rows
+            `, ticketsParams)).rows,
+            sync: (await query(`
+                SELECT status, routers_total, routers_ok, routers_failed, seen_count, finished_at, started_at
+                FROM discovery_sync_log ORDER BY id DESC LIMIT 1
+            `)).rows[0] || null,
+            low_stock: (await query(`
+                SELECT COUNT(*)::int AS items, COUNT(DISTINCT warehouse_id)::int AS warehouses
+                FROM (
+                    SELECT m.warehouse_id, i.min_quantity AS min_q,
+                           SUM(CASE WHEN m.voided_at IS NOT NULL THEN 0
+                                    WHEN m.type IN ('out','damage') THEN -m.quantity
+                                    ELSE m.quantity END) AS qty
+                    FROM stock_movements m
+                    JOIN inventory_items i ON i.id = m.item_id
+                    JOIN warehouses w ON w.id = m.warehouse_id
+                    WHERE i.min_quantity > 0 ${siteId ? 'AND w.site_id = $1' : ''}
+                    GROUP BY m.warehouse_id, m.item_id, i.min_quantity
+                ) s
+                WHERE s.qty <= s.min_q
+            `, ticketsParams)).rows[0] || { items: 0, warehouses: 0 }
         });
     } catch (err) {
         error(res, err.message, 500);
