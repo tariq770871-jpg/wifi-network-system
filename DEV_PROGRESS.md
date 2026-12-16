@@ -18,6 +18,20 @@
 - **مستودع GitHub:** `https://github.com/tariq770871-jpg/wifi-network-system.git`
 
 ## آخر تطوير (يُحدَّث بالحرف بعد كل تطوير)
+### 2026-12-16 — دفعة تدقيق لوحة مهام الفنيين والبلاغات (P0–P2)
+- **المسار:** `C:\Users\lenovo\wifi-network-system-dev` (الفرع `main`) → GitHub → الإنتاج `C:\Users\lenovo\wifi-network-system`.
+- **commit:** `9341938` — `feat(tasks,tickets): harden technician tasks audit fixes (P0-P2)`.
+- **CI:** جميع الوظائف ناجحة (Backend Lint/Tests، Web Build، Security Audit/Secret Scan، Docker Build، E2E Playwright).
+- **ما تم:**
+  1. **أمان:** إخفاء حقول MikroTik/الملاحظات ومجزّئ توكن الدفع عن الفنيين في `sites.service.js`؛ تقييد `GET /tickets` و`GET /tickets/:id` للفني على بلاغاته + حوض الانتظار غير المسند (403 لغيرها)؛ رفض الحسابات المعطّلة (`is_active=false`) في middleware المصادقة وتسجيل الدخول ومصافحة Socket.IO مع التحقق من الدور الحالي من قاعدة البيانات.
+  2. **إشعارات:** غرف شخصية `user:<id>` للفني المعيَّن؛ إشعارات البلاغات تصل للإدارة/الدعم + الفني المعني فقط؛ حدث `ticket:deleted` جديد؛ إصلاح روابط Push للبلاغات (`/tickets?ticket=<id>`) ووسومها وعدم الخلط مع `device_id`.
+  3. **لوحة مهام الفنيين:** حالة خطأ مع زر «إعادة المحاولة»، زر تحديث يدوي ووقت التوليد، عدّاد صيانة حقيقي `COUNT(*)` مع `shown/has_more`، إظهار الفنيين المعطّلين الذين لهم بلاغات مفتوحة وبادج «غير مفعّل»، `stale_hours` من API، روابط عميقة، ونصوص تسميات موحّدة.
+  4. **الواجهة:** نموذج `NewTicketModal` مشترك بين البلاغات والمهام (للمدير والدعم فقط، زر «إنشاء مهمة» مخفي عن الفني)؛ `?ticket=<id>` لفتح تفاصيل البلاغ مع تنظيف الرابط عند الإغلاق؛ حالة خطأ/إعادة محاولة في نافذة التفاصيل؛ إغلاق Escape؛ إبطال `technician-workload` في كل المسارات والأحداث؛ بحث خادمي للبلاغات في البحث الشامل؛ قوائم كاملة للمستخدمين (100) والشبكات (500).
+  5. **الخلفية:** رسائل 500 آمنة مع تسجيل الأخطاء في التقارير؛ فهارس جديدة `tickets_status_idx` و`tickets_assigned_to_idx` و`tickets_updated_at_idx` و`devices_maintenance_at_idx`.
+  6. **الاختبارات:** اختبارات خلفية جديدة (إجمالي 50 مجموعة / 408 اختبارًا ناجحة، lint نظيف) + `web/e2e/technician-tasks.spec.js` (إجمالي 40/40 E2E ناجحة محليًا على 3001+4173).
+- **النشر:** نسخة DB احتياطية `backups/db/wifi_network_20261216_055345_before_tasks_batch.dump`؛ `git pull` إلى `9341938`؛ بناء `web`؛ إعادة تشغيل الخلفية عبر `restart-prod-backend.ps1`؛ التحقق: `/health` (محليًا وعبر Tailscale) `ok / schema=current / migration=done`، الفهارس الأربعة موجودة، الحزمة الجديدة `index-DKgp4Jd_.js` تُخدَم.
+- **التالي:** تركيب توكن الدفع على الراوترات (يتطلب دخول Full)، قاعدة اهتزاز الاتصال (≥4 انقطاعات خلال 60 دقيقة ⇒ صيانة)، ثم تدقيق صفحة الأجهزة.
+
 - **التاريخ/الوقت:** 2026-12-10 04:10:00 +03:00
 - **المسار الذي تم العمل منه:** `C:\Users\lenovo\wifi-network-system-dev` (نسخة التطوير)
 - **الفرع:** `feat/devices-duplicate-filter` (مرفوع على GitHub، بانتظار PR/CI/الدمج إلى `main`)
